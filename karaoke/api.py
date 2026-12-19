@@ -1,0 +1,229 @@
+"""HTTP API.
+
+POST   /jobs                    upload audio + lyrics -> 202 {id, ...}
+GET    /jobs                    list jobs
+GET    /jobs/{id}               status, stage, error, review list, file links
+GET    /jobs/{id}/timing        the timing document (JSON)
+PUT    /jobs/{id}/timing        corrected timing -> re-render only (no AI)
+GET    /jobs/{id}/files/{name}  karaoke.mp4, karaoke.ass, timing.json, instrumental.wav, vocals.wav, lyrics_used.txt
+GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from timing.json
+DELETE /jobs/{id}
+GET    /health
+GET    /                        a small upload form
+
+Set KARAOKE_API_KEY to require an "X-API-Key" header (or ?key= for links opened in a browser).
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import shutil
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Callable
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
+
+from . import pipeline, timing, web
+from .jobs import ACTIVE, JobStore
+from .lyrics import LyricsError, parse
+
+AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif"}
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
+FILES = {
+    "karaoke.mp4": "video/mp4",
+    "karaoke.ass": "text/plain; charset=utf-8",
+    "timing.json": "application/json",
+    "instrumental.wav": "audio/wav",
+    "vocals.wav": "audio/wav",
+    "lyrics_used.txt": "text/plain; charset=utf-8",
+}
+MAX_UPLOAD = int(float(os.environ.get("KARAOKE_MAX_UPLOAD_MB", "80")) * 1024 * 1024)
+MAX_IMAGE = 15 * 1024 * 1024
+MAX_LYRICS = 20000
+
+Runner = Callable[[str, Path, Callable[[str], None]], None]
+
+
+def create_app(data_dir: str | Path | None = None, run: Runner | None = None, rerender: Runner | None = None,
+               workers: int | None = None) -> FastAPI:
+    data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
+    store = JobStore(data, workers=workers or int(os.environ.get("KARAOKE_WORKERS", "1")))
+
+    def default_run(job_id, d, progress):
+        doc = pipeline.run(d, store.cache_dir, progress)
+        store.update(job_id, review=doc["review"], changes=doc["changes"])
+
+    def default_rerender(job_id, d, progress):
+        doc = json.loads((d / "timing.json").read_text(encoding="utf-8"))
+        pipeline.render(d, doc, progress=progress)
+
+    actions = {"run": run or default_run, "render": rerender or default_rerender}
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        store.resume(actions)  # re-queue jobs a restart interrupted
+        yield
+        store.shutdown()
+
+    app = FastAPI(title="karaoke-generator", version="0.1.0", lifespan=lifespan)
+    app.state.store = store
+
+    def auth(request: Request):
+        key = os.environ.get("KARAOKE_API_KEY")
+        if not key:
+            return
+        given = request.headers.get("x-api-key") or request.query_params.get("key") or ""
+        if not secrets.compare_digest(given.encode(), key.encode()):
+            raise HTTPException(401, "missing or wrong API key")
+
+    def job_or_404(job_id: str) -> dict:
+        try:
+            return store.get(job_id)
+        except KeyError:
+            raise HTTPException(404, "no such job") from None
+
+    def public(job: dict, request: Request) -> dict:
+        d = store.dir(job["id"])
+        base = str(request.base_url).rstrip("/") + f"/jobs/{job['id']}"
+        keep = ("id", "status", "stage", "error", "created", "updated", "finished", "options", "review", "changes")
+        out = {k: job.get(k) for k in keep}
+        out["files"] = {n: f"{base}/files/{n}" for n in FILES if (d / n).exists()}
+        out["player"] = f"{base}/player" if (d / "timing.json").exists() else None
+        return out
+
+    async def save_upload(up: UploadFile, dst: Path, limit: int) -> None:
+        size = 0
+        with open(dst, "wb") as f:
+            while chunk := await up.read(1 << 20):
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(413, f"{up.filename or 'file'} is larger than {limit // (1024 * 1024)} MB")
+                f.write(chunk)
+        if size == 0:
+            raise HTTPException(400, f"{up.filename or 'file'} is empty")
+
+    @app.get("/health")
+    def health():
+        return {"ok": True}
+
+    @app.get("/", response_class=HTMLResponse)
+    def index():
+        return web.INDEX_HTML
+
+    @app.post("/jobs", status_code=202, dependencies=[Depends(auth)])
+    async def create_job(
+        request: Request,
+        audio: UploadFile = File(...),
+        lyrics: str = Form(...),
+        rights_confirmed: bool = Form(False),
+        title: str = Form(""),
+        artist: str = Form(""),
+        guide_vocal: float = Form(0.0),
+        resolution: str = Form("1080p"),
+        llm_review: bool = Form(False),
+        highlight: str = Form("#FFC840"),
+        text_color: str = Form("#FFFFFF"),
+        background: UploadFile | None = File(None),
+    ):
+        if not rights_confirmed:
+            raise HTTPException(400, "set rights_confirmed=true: only upload music and lyrics you have the rights to")
+        if len(lyrics) > MAX_LYRICS:
+            raise HTTPException(400, "lyrics are too long")
+        try:
+            parse(lyrics)
+            opts = pipeline.Options(title=title, artist=artist, guide_vocal=guide_vocal, resolution=resolution,
+                                    llm_review=llm_review, highlight=highlight, text_color=text_color).check()
+        except (LyricsError, ValueError) as e:
+            raise HTTPException(400, str(e)) from None
+        ext = Path(audio.filename or "").suffix.lower()
+        if ext not in AUDIO_EXT:
+            raise HTTPException(400, f"audio must be one of {sorted(AUDIO_EXT)}")
+        bg_ext = None
+        if background is not None and background.filename:
+            bg_ext = Path(background.filename).suffix.lower()
+            if bg_ext not in IMAGE_EXT:
+                raise HTTPException(400, f"background must be one of {sorted(IMAGE_EXT)}")
+
+        job_id, d = store.new()
+        try:
+            await save_upload(audio, d / f"input{ext}", MAX_UPLOAD)
+            if bg_ext:
+                await save_upload(background, d / f"background_upload{bg_ext}", MAX_IMAGE)
+        except HTTPException:
+            shutil.rmtree(d, ignore_errors=True)
+            raise
+        (d / "lyrics.txt").write_text(lyrics, encoding="utf-8")
+        (d / "options.json").write_text(json.dumps(opts.to_dict(), indent=1))
+        now = time.time()
+        store.save({"id": job_id, "status": "queued", "created": now, "updated": now, "options": opts.to_dict()})
+        store.submit(job_id, "run", actions["run"])
+        return public(store.get(job_id), request)
+
+    @app.get("/jobs", dependencies=[Depends(auth)])
+    def list_jobs(request: Request):
+        return [public(j, request) for j in store.list()]
+
+    @app.get("/jobs/{job_id}", dependencies=[Depends(auth)])
+    def get_job(job_id: str, request: Request):
+        return public(job_or_404(job_id), request)
+
+    @app.get("/jobs/{job_id}/timing", dependencies=[Depends(auth)])
+    def get_timing(job_id: str):
+        job_or_404(job_id)
+        p = store.dir(job_id) / "timing.json"
+        if not p.exists():
+            raise HTTPException(409, "timing is not ready yet")
+        return json.loads(p.read_text(encoding="utf-8"))
+
+    @app.put("/jobs/{job_id}/timing", status_code=202, dependencies=[Depends(auth)])
+    async def put_timing(job_id: str, request: Request):
+        job = job_or_404(job_id)
+        if job["status"] in ACTIVE:
+            raise HTTPException(409, "job is still running")
+        d = store.dir(job_id)
+        if not (d / "timing.json").exists() or not (d / "instrumental.wav").exists():
+            raise HTTPException(409, "this job has no timing to edit (did it fail before aligning?)")
+        old = json.loads((d / "timing.json").read_text(encoding="utf-8"))
+        try:
+            doc = await request.json()
+            doc = timing.validate(doc, duration=old["duration"])
+        except (ValueError, timing.TimingError) as e:
+            raise HTTPException(400, f"invalid timing: {e}") from None
+        doc["pauses"] = old.get("pauses", [])
+        doc["changes"] = old.get("changes", []) + [{"by": "user", "field": "timing", "at": time.time()}]
+        pipeline.write_timing(d, doc)
+        store.update(job_id, review=doc["review"], changes=doc["changes"])
+        store.submit(job_id, "render", actions["render"])
+        return public(store.get(job_id), request)
+
+    @app.get("/jobs/{job_id}/files/{name}", dependencies=[Depends(auth)])
+    def get_file(job_id: str, name: str):
+        job_or_404(job_id)
+        if name not in FILES:
+            raise HTTPException(404, "no such file")
+        p = store.dir(job_id) / name
+        if not p.exists():
+            raise HTTPException(404, "file not ready")
+        return FileResponse(p, media_type=FILES[name], filename=name)
+
+    @app.get("/jobs/{job_id}/player", response_class=HTMLResponse, dependencies=[Depends(auth)])
+    def player(job_id: str, request: Request):
+        job_or_404(job_id)
+        if not (store.dir(job_id) / "timing.json").exists():
+            raise HTTPException(409, "timing is not ready yet")
+        key = request.query_params.get("key", "")
+        return web.player_html(job_id, key)
+
+    @app.delete("/jobs/{job_id}", status_code=204, dependencies=[Depends(auth)])
+    def delete_job(job_id: str):
+        job_or_404(job_id)
+        try:
+            store.delete(job_id)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from None
+
+    return app

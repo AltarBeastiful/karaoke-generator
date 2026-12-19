@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "karaoke-generator"
+version = "0.1.0"
+description = "Turn a song you own plus its lyrics into a karaoke video: stem separation, word-level lyric sync and video rendering behind a small web API."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "python-multipart>=0.0.9",
+  "numpy>=1.24",
+  "soundfile>=0.12",
+  "pillow>=10",
+]
+
+[project.optional-dependencies]
+# The two neural networks. Left out of the base install so the web layer and
+# the unit tests run without PyTorch.
+ml = ["torch>=2.1", "torchaudio>=2.1", "demucs>=4.0"]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+karaoke = "karaoke.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["karaoke*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: needs the ML models, ffmpeg and a real song (see README)"]
+addopts = "-m 'not slow'"

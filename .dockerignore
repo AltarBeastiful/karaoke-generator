@@ -1,0 +1,7 @@
+.git
+data
+tests
+**/__pycache__
+*.wav
+*.mp3
+*.mp4

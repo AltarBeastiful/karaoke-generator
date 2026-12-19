@@ -1,0 +1,55 @@
+import pytest
+
+from karaoke import timing
+from karaoke.align import TimedWord
+from karaoke.lyrics import parse
+
+
+def test_build_sections_ends_and_review():
+    lines = parse("one two\nthree four\n\nfive six")
+    aligned = [
+        [TimedWord("one", 1.0, 1.2, 0.5), TimedWord("two", 1.5, 1.6, 0.5)],
+        [TimedWord("three", 2.0, 2.3, 0.5, ["split_across_pause"]), TimedWord("four", 2.5, 2.6, 0.5)],
+        [TimedWord("five", 3.0, 3.2, 0.5), TimedWord("six", 9.0, 9.3, 0.5)],
+    ]
+    doc = timing.build(lines, aligned, [[1.65, 1.95], [3.3, 8.9]], 12.0, "T", "A")
+    words = [w for ln in doc["lines"] for w in ln["words"]]
+    assert words[0]["end"] == 1.5  # runs to the next word
+    assert words[1]["end"] == 1.65  # stops at the pause
+    assert words[4]["end"] == 3.3
+    assert [ln["section"] for ln in doc["lines"]] == [0, 0, 1]  # blank line starts a section
+    assert doc["review"] == [{"line": 1, "word": 0, "text": "three", "start": 2.0, "reasons": ["split_across_pause"]}]
+
+
+def test_gap_starts_a_section(doc):
+    for ln in doc["lines"]:
+        ln.pop("section")
+    timing.assign_sections(doc["lines"])
+    assert [ln["section"] for ln in doc["lines"]] == [0, 0, 1, 1]
+
+
+def test_long_lines_split_at_the_biggest_gap():
+    ws = [{"text": t, "start": s, "end": s + 0.3} for t, s in
+          [("Running", 1.0), ("fast", 1.4), ("right", 1.8), ("through", 2.2), ("the", 3.4), ("night", 3.8),
+           ("come", 4.2), ("on", 4.6)]]
+    ln = {"text": "Running fast right through the night come on and on", "words": ws}
+    out, blocks = timing.split_long_lines([ln], [0], max_chars=30)
+    assert [o["text"] for o in out] == ["Running fast right through", "the night come on"]
+    assert blocks == [0] * len(out)
+
+
+def test_validate_accepts_and_normalises(doc):
+    out = timing.validate(doc)
+    assert out["review"] == []
+
+
+@pytest.mark.parametrize("mutate,msg", [
+    (lambda d: d["lines"][0]["words"][1].update(start=1.0, end=1.1), "before the previous"),
+    (lambda d: d["lines"][0]["words"][0].update(start=5.0, end=4.0), "out of range"),
+    (lambda d: d["lines"][0]["words"][0].pop("start"), "needs text"),
+    (lambda d: d.update(lines=[]), "non-empty"),
+])
+def test_validate_rejects(doc, mutate, msg):
+    mutate(doc)
+    with pytest.raises(timing.TimingError, match=msg):
+        timing.validate(doc)

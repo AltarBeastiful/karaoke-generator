@@ -1,0 +1,99 @@
+"""Command line: run the pipeline on one song, serve the API, or fetch the models."""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+from pathlib import Path
+
+
+def cmd_make(a) -> int:
+    from . import pipeline
+
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    src = Path(a.audio)
+    shutil.copyfile(src, out / f"input{src.suffix.lower()}")
+    shutil.copyfile(a.lyrics, out / "lyrics.txt")
+    if a.background:
+        bg = Path(a.background)
+        shutil.copyfile(bg, out / f"background_upload{bg.suffix.lower()}")
+    opts = pipeline.Options(title=a.title, artist=a.artist, guide_vocal=a.guide, resolution=a.resolution,
+                            llm_review=a.llm_review).check()
+    (out / "options.json").write_text(json.dumps(opts.to_dict(), indent=1))
+    doc = pipeline.run(out, Path(a.cache), progress=lambda s: print(f"- {s}", file=sys.stderr))
+    for r in doc["review"]:
+        print(f"check: line {r['line'] + 1} word {r['word'] + 1} {r['text']!r} at {r['start']:.2f}s "
+              f"({', '.join(r['reasons'])})", file=sys.stderr)
+    for c in doc["changes"]:
+        print(f"change: {json.dumps(c)}", file=sys.stderr)
+    print(out / "karaoke.mp4")
+    return 0
+
+
+def cmd_render(a) -> int:
+    from . import pipeline, timing
+
+    out = Path(a.dir)
+    doc = timing.validate(json.loads((out / "timing.json").read_text(encoding="utf-8")))
+    pipeline.write_timing(out, doc)
+    pipeline.render(out, doc)
+    print(out / "karaoke.mp4")
+    return 0
+
+
+def cmd_serve(a) -> int:
+    import uvicorn
+
+    from .api import create_app
+
+    uvicorn.run(create_app(a.data), host=a.host, port=a.port)
+    return 0
+
+
+def cmd_fetch_models(_a) -> int:
+    from . import align, separate
+
+    separate.preload()
+    align.vocab()
+    print("models ready")
+    return 0
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="karaoke")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    m = sub.add_parser("make", help="audio + lyrics -> karaoke video")
+    m.add_argument("audio")
+    m.add_argument("lyrics", help="text file, one sung line per line")
+    m.add_argument("-o", "--out", default="out")
+    m.add_argument("--title", default="")
+    m.add_argument("--artist", default="")
+    m.add_argument("--guide", type=float, default=0.0, help="guide vocal level, e.g. 0.12")
+    m.add_argument("--resolution", default="1080p", choices=["1080p", "720p"])
+    m.add_argument("--background", help="optional background image")
+    m.add_argument("--llm-review", action="store_true", help="let KARAOKE_LLM_CMD review lyrics split and flagged timings")
+    m.add_argument("--cache", default="data/stems")
+    m.set_defaults(fn=cmd_make)
+
+    r = sub.add_parser("render", help="re-render a 'make' output folder after editing its timing.json")
+    r.add_argument("dir")
+    r.set_defaults(fn=cmd_render)
+
+    s = sub.add_parser("serve", help="run the web API")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--data", default=None, help="data folder (default $KARAOKE_DATA or ./data)")
+    s.set_defaults(fn=cmd_serve)
+
+    f = sub.add_parser("fetch-models", help="download the model weights (for Docker builds)")
+    f.set_defaults(fn=cmd_fetch_models)
+
+    a = p.parse_args(argv)
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

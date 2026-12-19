@@ -1,0 +1,134 @@
+# karaoke-generator
+
+Turn a song you own and its lyrics into a karaoke video, automatically:
+
+- the **instrumental** and **vocal** tracks, separated;
+- **word-by-word lyric timing**, with the words that need a human check flagged;
+- a **1080p or 720p MP4**: words light up as they are sung, the next line waits underneath, countdowns before each section, an optional quiet guide vocal;
+- the editable `.ass` subtitle file, `timing.json`, and a browser preview page.
+
+It runs as a small web API (FastAPI) or from the command line. You supply both the audio and the lyrics. Nothing is downloaded from streaming sites and no lyrics are transcribed or invented.
+
+## What is AI and what is not
+
+| Step | AI? | What runs |
+|---|---|---|
+| Decode the upload | no | ffmpeg |
+| Separate vocals / instrumental | **yes** | [Demucs](https://github.com/facebookresearch/demucs) `htdemucs` |
+| Find pauses in the singing | no | level threshold on the vocal stem (`karaoke/vad.py`) |
+| Time every word | **yes, partly** | Meta's MMS forced-alignment model (torchaudio) gives per-frame letter probabilities; a CTC Viterbi pass (`karaoke/align.py`, plain numpy) places the known letters over the whole song |
+| Timing rules | no | words don't straddle pauses, highlight lengths, line splitting, sections (`karaoke/align.py`, `karaoke/timing.py`) |
+| Tidy the lyrics split, check flagged words | **optional LLM**, off by default | any CLI that reads a prompt on stdin (default: headless Claude Code) — see below |
+| Subtitles, background, video | no | `karaoke/subtitles.py`, `karaoke/media.py`, ffmpeg + libass |
+
+## Quick start
+
+Requirements: Python 3.10+, ffmpeg built with libass, fontconfig. Inter is used if installed, otherwise DejaVu Sans.
+
+```bash
+pip install -e ".[ml]"           # the [ml] extra pulls in PyTorch, torchaudio and Demucs
+karaoke fetch-models              # optional: download the two models now (~1.3 GB)
+
+# one song from the command line
+karaoke make song.mp3 lyrics.txt -o out --title "My Song" --artist "Me" --guide 0.12
+# -> out/karaoke.mp4, out/karaoke.ass, out/timing.json, out/instrumental.wav, out/vocals.wav
+
+# edit out/timing.json by hand, then re-render without re-running the models
+karaoke render out
+
+# the web API (with an upload form at http://127.0.0.1:8000/)
+karaoke serve --port 8000
+```
+
+`lyrics.txt` is one sung line per line. Blank lines and labels like `[Chorus]` start a new on-screen section; they are optional, because sections are also detected from gaps in the singing.
+
+Model weights are fetched on first use from `dl.fbaipublicfiles.com` (Demucs) and `download.pytorch.org` (alignment model).
+
+### Docker
+
+```bash
+docker build -t karaoke-generator .          # bakes the models into the image
+docker run -p 8000:8000 -v $PWD/data:/data -e KARAOKE_API_KEY=change-me karaoke-generator
+```
+
+## API
+
+| Method | Path | |
+|---|---|---|
+| `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `background` (image file). Returns `202` with the job. |
+| `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`), `stage`, `error`, `review` (flagged words), `changes`, `files`, `player` |
+| `GET` | `/jobs/{id}/timing` | the timing document |
+| `PUT` | `/jobs/{id}/timing` | corrected timing document → validated, then **re-render only** (no AI, ~1 min) |
+| `GET` | `/jobs/{id}/files/{name}` | `karaoke.mp4`, `karaoke.ass`, `timing.json`, `instrumental.wav`, `vocals.wav`, `lyrics_used.txt` |
+| `GET` | `/jobs/{id}/player` | instant browser preview: instrumental + live lyrics from `timing.json`, flagged words outlined |
+| `GET` | `/jobs` · `DELETE /jobs/{id}` · `GET /health` | |
+
+```bash
+curl -H "X-API-Key: $KEY" -F audio=@song.mp3 -F lyrics="<lyrics.txt" -F rights_confirmed=true \
+     -F title="My Song" -F artist="Me" http://localhost:8000/jobs
+curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
+```
+
+### Configuration
+
+| Variable | Default | |
+|---|---|---|
+| `KARAOKE_DATA` | `./data` | jobs and the stem cache |
+| `KARAOKE_API_KEY` | unset | when set, required as `X-API-Key` header (or `?key=` for browser links) |
+| `KARAOKE_WORKERS` | `1` | jobs processed in parallel |
+| `KARAOKE_MAX_SECONDS` | `720` | longest accepted song |
+| `KARAOKE_MAX_UPLOAD_MB` | `80` | largest accepted upload |
+| `KARAOKE_LLM_CMD` | `claude -p --output-format json` | command used when a job asks for `llm_review` |
+| `KARAOKE_LLM_TIMEOUT` | `180` | seconds |
+| `KARAOKE_DEMUCS_MODEL` | `htdemucs` | any Demucs model name |
+
+Stems are cached by a hash of the decoded audio, so re-timing or re-styling a song never runs Demucs again.
+
+## The timing document and the review list
+
+`timing.json` holds every word's `start`/`end` (seconds), the detected `pauses`, display `section`s, a `review` list and a `changes` log (who changed what: `llm` or `user`). Words are flagged for review when:
+
+- `split_across_pause`: the aligner put part of a word before a clear pause and the rest after; the pipeline already moved the start to where the pause ends, but it is worth a look;
+- `not_alignable`: the word has no Latin letters (e.g. a number), so it was placed next to its neighbours;
+- `long_word`: a single word was aligned over more than 3 seconds.
+
+The aligner is a speech model applied to singing. On the test song every word was within about 0.1 s of a hand-checked timing except one, which came out 0.25–0.5 s off depending on the run and was **not** flagged. Preview in `/player`, fix such words in `timing.json`, `PUT` it back.
+
+## Optional LLM review
+
+Off by default. With `llm_review=true` (or `karaoke make --llm-review`), the pipeline asks an LLM for two narrow things and **checks every answer before using it**:
+
+1. **Lyrics split** — re-break pasted lyrics into one sung phrase per line and blocks. Accepted only if the words are exactly the uploader's words in the same order (only line breaks, case and punctuation may change).
+2. **Timing fixes** — for flagged words only, with their neighbours and nearby pauses as context. A new start is accepted only within 3 s of the old one, between its neighbours and outside every pause.
+
+Anything rejected or failing (timeout, not JSON) leaves the automatic result untouched; accepted and rejected proposals are logged in `changes`.
+
+The model is reached through a command that reads the prompt on stdin and prints the answer, so any CLI works. The default is headless Claude Code (`claude -p`), which uses whatever login that CLI has, for example your Claude subscription. That suits a server you run for yourself. If other people will use the service, run Claude Code with an API key (`ANTHROPIC_API_KEY`) instead, and check Anthropic's usage terms. The LLM never hears the audio: it reasons from the same numbers a person would read in `timing.json`.
+
+## Performance
+
+Measured on a 4-CPU cloud server without a GPU, for a 2-minute song:
+
+| Step | Time |
+|---|---|
+| Demucs separation | ~45 s |
+| Alignment (model + Viterbi) | ~20 s |
+| Whole pipeline, 1080p, first run (includes loading the models) | ~2 min |
+| Whole pipeline, 720p | ~1.5 min |
+
+A GPU brings separation down to a few seconds. Re-rendering after a timing edit skips both models.
+
+## Limits
+
+- Lyrics must be in Latin script (accents are fine); romanise other scripts first.
+- One machine: jobs run in a thread pool and are stored as folders. Swap `karaoke/jobs.py` for Redis/RQ or Celery to spread work over several workers.
+- Only upload music and lyrics you have the rights to; the API requires `rights_confirmed=true`.
+
+## Development
+
+```bash
+pip install -e ".[dev]"        # no PyTorch needed for the unit tests
+pytest
+# full pipeline on a real song (needs [ml], ffmpeg and the models):
+KARAOKE_E2E_AUDIO=song.mp3 KARAOKE_E2E_LYRICS=lyrics.txt pytest -m slow
+```

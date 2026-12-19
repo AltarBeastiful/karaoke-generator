@@ -1,0 +1,221 @@
+"""Word-level forced alignment of the supplied lyrics against the vocal stem.
+
+AI part: Meta's MMS forced-alignment acoustic model (via torchaudio) turns the
+vocal audio into per-frame letter probabilities.  Everything after that is
+deterministic: a CTC Viterbi pass finds the single best placement of the known
+letters over the whole song, with pauses in the vocal track used as a soft
+hint that nobody is singing there.
+"""
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from . import vad
+from .lyrics import Line
+
+FRAME = vad.HOP  # 20 ms per emission frame
+SR = 16000
+CHUNK_S = 30.0  # emissions are computed in windows to bound memory on long songs
+CONTEXT_S = 1.0
+QUIET_PENALTY = 6.0  # log-prob penalty for emitting a letter inside a detected pause
+SPLIT_GAP_S = 0.4  # a word's letters separated by a pause at least this long count as "split"
+
+_model = None
+_lock = threading.Lock()
+
+
+class AlignmentError(RuntimeError):
+    pass
+
+
+def _load():
+    global _model
+    with _lock:
+        if _model is None:
+            import torchaudio
+
+            bundle = torchaudio.pipelines.MMS_FA
+            model = bundle.get_model(with_star=False).eval()
+            _model = (bundle, model, bundle.get_dict())
+    return _model
+
+
+def vocab() -> dict[str, int]:
+    return _load()[2]
+
+
+def emissions(audio: np.ndarray, sr: int) -> np.ndarray:
+    """Log-probabilities (frames x vocab) at 50 frames/s for the whole track."""
+    import torch
+    import torchaudio
+
+    _, model, _ = _load()
+    if audio.ndim == 2:
+        audio = audio.mean(axis=1)
+    wav = torchaudio.functional.resample(torch.from_numpy(audio.astype(np.float32)), sr, SR)
+    n_total = int(np.ceil(wav.shape[0] / SR / FRAME))
+    out = None
+    hop = int(CHUNK_S * SR)
+    ctx = int(CONTEXT_S * SR)
+    for s in range(0, wav.shape[0], hop):
+        a, b = max(0, s - ctx), min(wav.shape[0], s + hop + ctx)
+        with torch.inference_mode():
+            em, _ = model(wav[a:b].unsqueeze(0))
+        lp = torch.log_softmax(em[0], dim=-1).numpy()
+        if out is None:
+            out = np.full((n_total, lp.shape[1]), -1e4, dtype=np.float32)
+            out[:, 0] = 0.0  # default to blank where nothing was computed
+        step = (b - a) / SR / lp.shape[0]
+        times = a / SR + (np.arange(lp.shape[0]) + 0.5) * step
+        keep = (times >= s / SR) & (times < (s + hop) / SR)
+        idx = np.clip((times[keep] / FRAME).astype(int), 0, n_total - 1)
+        out[idx] = lp[keep]
+    return out
+
+
+def viterbi(logp: np.ndarray, tokens: list[int], blank: int = 0) -> np.ndarray:
+    """CTC Viterbi alignment. Returns the token index (or -1 for blank) of every frame."""
+    T = logp.shape[0]
+    if not tokens:
+        raise AlignmentError("nothing to align")
+    states = np.full(2 * len(tokens) + 1, blank, dtype=np.int64)
+    states[1::2] = tokens
+    S = len(states)
+    repeats = sum(1 for i in range(1, len(tokens)) if tokens[i] == tokens[i - 1])
+    if T < len(tokens) + repeats:
+        raise AlignmentError(
+            f"lyrics too long for the audio ({len(tokens)} letters in {T * FRAME:.1f}s of singing)"
+        )
+    NEG = np.float32(-1e30)
+    can_skip = np.zeros(S, dtype=bool)
+    can_skip[2:] = (states[2:] != blank) & (states[2:] != states[:-2])
+    dp = np.full(S, NEG, dtype=np.float32)
+    dp[0] = logp[0, states[0]]
+    dp[1] = logp[0, states[1]]
+    bp = np.zeros((T, S), dtype=np.int8)
+    step = np.empty(S, dtype=np.float32)
+    skip = np.empty(S, dtype=np.float32)
+    for t in range(1, T):
+        step[0] = NEG
+        step[1:] = dp[:-1]
+        skip[:2] = NEG
+        skip[2:] = dp[:-2]
+        skip[~can_skip] = NEG
+        best = dp.copy()
+        arg = np.zeros(S, dtype=np.int8)
+        m = step > best
+        best[m] = step[m]
+        arg[m] = 1
+        m = skip > best
+        best[m] = skip[m]
+        arg[m] = 2
+        dp = best + logp[t, states]
+        bp[t] = arg
+    s = int(S - 1 if dp[S - 1] >= dp[S - 2] else S - 2)
+    if dp[s] <= NEG / 2:
+        raise AlignmentError("no valid alignment found")
+    path = np.empty(T, dtype=np.int64)
+    for t in range(T - 1, -1, -1):
+        path[t] = s
+        s -= int(bp[t, s])
+    return np.where(path % 2 == 1, path // 2, -1)
+
+
+@dataclass
+class TimedWord:
+    text: str
+    start: float
+    end: float
+    confidence: float | None  # mean letter posterior along the path, 0..1 (None if not alignable)
+    flags: list[str] = field(default_factory=list)  # reasons a person (or the reviewer) should check it
+
+
+def _split_fix(first, last, t0, t1, pause_list, letters):
+    """A sung word does not straddle a clear pause. When the aligner put some of a
+    word's letters before a pause and the rest after it, keep the larger group
+    (apostrophes do not count; a tie goes to the group after the pause, since
+    phrases start after breaths). Returns (start_frame, end_frame_exclusive,
+    start_moved): only a moved start is worth a review, a trimmed end just
+    shortens the highlight."""
+    start, end = int(first[t0]), int(last[t1 - 1]) + 1
+    best = None
+    for k in range(t0, t1 - 1):
+        g0, g1 = (last[k] + 1) * FRAME, first[k + 1] * FRAME
+        if g1 - g0 < SPLIT_GAP_S:
+            continue
+        hit = [b for a, b in pause_list or () if min(b, g1) - max(a, g0) >= SPLIT_GAP_S * 0.75]
+        if not hit:
+            continue
+        if best is None or (g1 - g0) > best[1]:
+            best = (k, g1 - g0, max(hit))
+    if best is None:
+        return start, end, False
+    k, _, pause_end = best
+    before = sum(1 for c in letters[: k + 1 - t0] if c != "'")
+    after = sum(1 for c in letters[k + 1 - t0 :] if c != "'")
+    if after >= before:
+        # the stray letters were sung just after the breath: start where the pause ends
+        f = int(first[k + 1])
+        if f * FRAME - pause_end < 0.6:
+            f = min(f, int(np.ceil(pause_end / FRAME)))
+        return f, end, True
+    return start, int(last[k]) + 1, False
+
+
+def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None) -> list[list[TimedWord]]:
+    """Time every word of every line over the whole song in one pass."""
+    voc = vocab()
+    logp = emissions(vocals, sr)
+    raw = logp
+    if pause_list:
+        mask = vad.quiet_mask(logp.shape[0], pause_list)
+        logp = logp.copy()
+        logp[mask, 1:] -= QUIET_PENALTY
+
+    tokens: list[int] = []
+    spans = []  # per word: (line, word, token_start, token_end)
+    for li, ln in enumerate(lines):
+        for wi, w in enumerate(ln.words):
+            t0 = len(tokens)
+            tokens += [voc[c] for c in w.tokens if c in voc]
+            spans.append((li, wi, t0, len(tokens)))
+    frame_tok = viterbi(logp, tokens)
+
+    # first/last frame of each token and its posterior along the path
+    n = len(tokens)
+    first = np.full(n, -1)
+    last = np.full(n, -1)
+    post_sum = np.zeros(n)
+    post_cnt = np.zeros(n)
+    for t, k in enumerate(frame_tok):
+        if k < 0:
+            continue
+        if first[k] < 0:
+            first[k] = t
+        last[k] = t
+        post_sum[k] += float(np.exp(raw[t, tokens[k]]))
+        post_cnt[k] += 1
+
+    out: list[list[TimedWord]] = [[] for _ in lines]
+    prev_end = 0.0
+    pending = []  # unalignable words waiting for the next aligned word
+    for li, wi, t0, t1 in spans:
+        text = lines[li].words[wi].text
+        if t1 == t0:
+            pending.append((li, text))
+            continue
+        letters = [c for c in lines[li].words[wi].tokens if c in voc]
+        f0, f1, split = _split_fix(first, last, t0, t1, pause_list, letters)
+        start, end = f0 * FRAME, f1 * FRAME
+        conf = float(post_sum[t0:t1].sum() / max(1.0, post_cnt[t0:t1].sum()))
+        for pli, ptext in pending:
+            out[pli].append(TimedWord(ptext, round(prev_end, 3), round(prev_end, 3), None, ["not_alignable"]))
+        pending = []
+        out[li].append(TimedWord(text, round(start, 3), round(end, 3), round(conf, 3), ["split_across_pause"] if split else []))
+        prev_end = end
+    for pli, ptext in pending:
+        out[pli].append(TimedWord(ptext, round(prev_end, 3), round(prev_end, 3), None, ["not_alignable"]))
+    return out

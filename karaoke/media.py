@@ -1,0 +1,105 @@
+"""ffmpeg and image helpers: decoding the upload, the background and the final render. No AI."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy as np
+
+RESOLUTIONS = {"1080p": (1920, 1080), "720p": (1280, 720)}
+
+
+class MediaError(RuntimeError):
+    pass
+
+
+def _run(cmd: list[str], cwd: Path | None = None, timeout: int = 1800) -> subprocess.CompletedProcess:
+    if shutil.which(cmd[0]) is None:
+        raise MediaError(f"{cmd[0]} is not installed")
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    if r.returncode != 0:
+        tail = "\n".join(r.stderr.strip().splitlines()[-6:])
+        raise MediaError(f"{cmd[0]} failed: {tail}")
+    return r
+
+
+def probe_duration(path: Path) -> float:
+    r = _run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)])
+    try:
+        return float(json.loads(r.stdout)["format"]["duration"])
+    except (KeyError, ValueError) as e:
+        raise MediaError("could not read the audio duration") from e
+
+
+def decode(src: Path, dst: Path, max_seconds: float) -> float:
+    """Decode any audio ffmpeg reads to 44.1 kHz stereo WAV. Returns the duration."""
+    _run(["ffmpeg", "-hide_banner", "-nostdin", "-y", "-i", str(src), "-vn", "-ac", "2", "-ar", "44100",
+          "-t", str(max_seconds + 1), "-c:a", "pcm_s16le", str(dst)])
+    d = probe_duration(dst)
+    if d > max_seconds:
+        raise MediaError(f"song is longer than the {max_seconds / 60:.0f} minute limit")
+    if d < 5:
+        raise MediaError("audio is shorter than 5 seconds")
+    return d
+
+
+def make_background(out: Path, size: tuple[int, int], image: Path | None = None, seed: int = 7) -> None:
+    """Default: dark night-drive gradient with blurred red/amber lights away from the
+    lyric area. With an image: cover-crop it, darken and blur slightly so text stays readable."""
+    from PIL import Image, ImageEnhance, ImageFilter
+
+    w, h = size
+    if image is not None:
+        im = Image.open(image).convert("RGB")
+        scale = max(w / im.width, h / im.height)
+        im = im.resize((max(w, round(im.width * scale)), max(h, round(im.height * scale))), Image.LANCZOS)
+        left, top = (im.width - w) // 2, (im.height - h) // 2
+        im = im.crop((left, top, left + w, top + h)).filter(ImageFilter.GaussianBlur(3))
+        ImageEnhance.Brightness(im).enhance(0.45).save(out)
+        return
+
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    y = (yy / h)[..., None]
+    img = np.array([12, 10, 30], np.float32) * (1 - y) + np.array([44, 10, 26], np.float32) * y
+    k = w / 1920
+    for _ in range(26):
+        cx = rng.uniform(0, w)
+        cy = rng.choice([rng.uniform(0, 0.28 * h), rng.uniform(0.76 * h, h)])
+        r = rng.uniform(25, 90) * k
+        col = np.array([(255, 60, 50), (255, 170, 60), (255, 90, 120)][rng.integers(0, 3)], np.float32)
+        a = rng.uniform(0.10, 0.30)
+        img += np.exp(-(((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * r * r)))[..., None] * col * a
+    img *= (1 - 0.9 * ((xx / w - 0.5) ** 2 + (yy / h - 0.5) ** 2))[..., None]
+    Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2 * k)).save(out)
+
+
+def render_video(
+    workdir: Path,
+    background: str,
+    ass: str,
+    instrumental: str,
+    vocals: str,
+    out: str,
+    duration: float,
+    guide_vocal: float = 0.0,
+    preset: str = "veryfast",
+    crf: int = 20,
+    fps: int = 30,
+) -> None:
+    """Burn the subtitles onto the background over the instrumental (plus an optional quiet guide vocal).
+    File names are relative to workdir so the subtitle path needs no escaping."""
+    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loop", "1", "-framerate", str(fps), "-i", background,
+           "-i", instrumental]
+    if guide_vocal > 0:
+        cmd += ["-i", vocals, "-filter_complex",
+                f"[2:a]volume={guide_vocal:.3f}[g];[1:a][g]amix=inputs=2:normalize=0:duration=first[a]",
+                "-map", "0:v", "-map", "[a]"]
+    else:
+        cmd += ["-map", "0:v", "-map", "1:a"]
+    cmd += ["-vf", f"ass={ass},format=yuv420p", "-c:v", "libx264", "-preset", preset, "-crf", str(crf),
+            "-tune", "animation", "-c:a", "aac", "-b:a", "256k", "-t", f"{duration:.3f}",
+            "-movflags", "+faststart", out]
+    _run(cmd, cwd=workdir)

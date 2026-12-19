@@ -1,0 +1,139 @@
+"""The automatic pipeline: audio + lyrics in, karaoke video out.
+
+    decode (ffmpeg) -> separate (Demucs, AI) -> [lyrics review (LLM, optional)]
+      -> pauses (signal processing) -> align (MMS model, AI, + Viterbi)
+      -> timing rules -> [timing review (LLM, optional)] -> subtitles -> render (ffmpeg)
+
+Every step except the two models and the optional review is deterministic.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+from typing import Callable
+
+from . import media, subtitles, timing
+from . import lyrics as lyr
+
+MAX_SECONDS = float(os.environ.get("KARAOKE_MAX_SECONDS", str(12 * 60)))
+
+Progress = Callable[[str], None]
+
+
+@dataclass
+class Options:
+    title: str = ""
+    artist: str = ""
+    guide_vocal: float = 0.0  # 0 = pure instrumental, 0.15 = quiet guide vocal
+    resolution: str = "1080p"
+    llm_review: bool = False
+    highlight: str = "#FFC840"
+    text_color: str = "#FFFFFF"
+    font: str = "auto"
+
+    def check(self) -> "Options":
+        if self.resolution not in media.RESOLUTIONS:
+            raise ValueError(f"resolution must be one of {sorted(media.RESOLUTIONS)}")
+        if not 0 <= self.guide_vocal <= 0.6:
+            raise ValueError("guide_vocal must be between 0 and 0.6")
+        subtitles.ass_color(self.highlight)
+        subtitles.ass_color(self.text_color)
+        self.title, self.artist = self.title.strip()[:120], self.artist.strip()[:120]
+        return self
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Options":
+        names = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in d.items() if k in names}).check()
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def _link(src: Path, dst: Path) -> None:
+    if dst.exists():
+        dst.unlink()
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copyfile(src, dst)
+
+
+def find_input(job_dir: Path) -> Path:
+    for p in sorted(job_dir.glob("input.*")):
+        return p
+    raise FileNotFoundError("no input audio in job")
+
+
+def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm=None) -> dict:
+    """Run the whole pipeline in job_dir (which holds input.*, lyrics.txt, options.json)."""
+    import soundfile as sf
+
+    from . import align, separate, vad
+
+    opts = Options.from_dict(json.loads((job_dir / "options.json").read_text()))
+    raw_lyrics = (job_dir / "lyrics.txt").read_text(encoding="utf-8")
+    changes: list[dict] = []
+
+    progress("decoding")
+    song = job_dir / "song.wav"
+    duration = media.decode(find_input(job_dir), song, MAX_SECONDS)
+
+    progress("separating")
+    inst, voc = separate.separate(song, cache_dir)
+    _link(inst, job_dir / "instrumental.wav")
+    _link(voc, job_dir / "vocals.wav")
+    song.unlink(missing_ok=True)
+
+    if opts.llm_review:
+        from . import review
+
+        progress("reviewing lyrics")
+        llm = llm or review.CommandLLM()
+        raw_lyrics, ch = review.review_lyrics(raw_lyrics, llm)
+        changes += ch
+    lines = lyr.parse(raw_lyrics)
+    (job_dir / "lyrics_used.txt").write_text(lyr.to_text(lines), encoding="utf-8")
+
+    progress("aligning")
+    vocals, sr = sf.read(job_dir / "vocals.wav", dtype="float32")
+    pauses = vad.pauses(vocals, sr)
+    aligned = align.align(vocals, sr, lines, pauses)
+    doc = timing.build(lines, aligned, pauses, duration, opts.title, opts.artist)
+    doc["changes"] += changes
+
+    if opts.llm_review and doc["review"]:
+        from . import review
+
+        progress("reviewing timing")
+        review.review_timing(doc, llm)
+        doc = timing.validate(doc)
+    write_timing(job_dir, doc)
+
+    progress("rendering")
+    render(job_dir, doc, opts)
+    return doc
+
+
+def write_timing(job_dir: Path, doc: dict) -> None:
+    tmp = job_dir / "timing.json.tmp"
+    tmp.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(job_dir / "timing.json")
+
+
+def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Progress = lambda s: None) -> None:
+    """Subtitles + background + video from a timing document. No AI; safe to repeat after edits."""
+    if opts is None:
+        opts = Options.from_dict(json.loads((job_dir / "options.json").read_text()))
+    progress("rendering")
+    size = media.RESOLUTIONS[opts.resolution]
+    bg_src = next(iter(sorted(job_dir.glob("background_upload.*"))), None)
+    media.make_background(job_dir / "background.png", size, bg_src)
+    style = subtitles.Style(font=opts.font, highlight=opts.highlight, text=opts.text_color)
+    (job_dir / "karaoke.ass").write_text(subtitles.build_ass(doc, style), encoding="utf-8")
+    media.render_video(job_dir, "background.png", "karaoke.ass", "instrumental.wav", "vocals.wav",
+                       "karaoke.tmp.mp4", float(doc["duration"]), guide_vocal=opts.guide_vocal)
+    (job_dir / "karaoke.tmp.mp4").replace(job_dir / "karaoke.mp4")
