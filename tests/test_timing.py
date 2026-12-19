@@ -38,6 +38,13 @@ def test_long_lines_split_at_the_biggest_gap():
     assert blocks == [0] * len(out)
 
 
+def test_long_line_prefers_punctuation_when_singing_is_continuous():
+    text = "Running fast right through the night, come on and on and on we go"
+    ws = [{"text": t, "start": i * 0.4, "end": i * 0.4 + 0.4} for i, t in enumerate(text.split())]
+    out, _ = timing.split_long_lines([{"text": text, "words": ws}], [0], max_chars=40)
+    assert out[0]["text"] == "Running fast right through the night,"
+
+
 def test_validate_accepts_and_normalises(doc):
     out = timing.validate(doc)
     assert out["review"] == []

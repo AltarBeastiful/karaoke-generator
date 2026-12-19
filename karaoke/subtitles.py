@@ -1,8 +1,11 @@
 """Karaoke subtitles (ASS) from a timing document. Deterministic, no AI.
 
-Layout: two lines on screen per section; the line being sung fills word by
-word (\\kf) while the next one waits in the other slot. Countdown dots run
-before each section, a title card covers a long intro and the outro, and an
+Layout follows the usual karaoke conventions: two lines on screen, the line
+being sung fills word by word (\\kf) while the next one waits in the other
+slot, and a line is replaced as soon as it has been sung. After a break the
+lines come up first (LEAD_IN), then countdown dots sit above the start of the
+line to be sung and vanish one per second in place, the last one exactly when
+the first word starts. A title card covers a long intro and the outro, and an
 "instrumental" label covers long breaks.  Coordinates are for 1920x1080;
 libass scales them to the real video size.
 """
@@ -17,7 +20,11 @@ W, H = 1920, 1080
 SLOT_Y = (470, 610)
 LYRIC_SIZE = 88
 MAX_TEXT_W = 1760
-LEAD_IN = 3.0  # seconds a section's first lines are shown before singing starts
+LEAD_IN = 5.0  # seconds a section's first lines are shown before singing starts
+COUNT_DOTS = 3  # countdown dots, one per second, over the last seconds before singing
+COUNT_MIN_GAP = 3.5  # a line sung after at least this much silence gets a countdown
+COUNT_SIZE = 56
+COUNT_STEP = 62  # px between dots
 
 
 @dataclass
@@ -54,15 +61,19 @@ def resolve_font(name: str = "auto") -> tuple[str, str | None]:
     return wanted[0], None
 
 
-def _text_width(text: str, size: int, font_file: str | None) -> float:
+def _text_width(text: str, size: int, font_file: str | None, spacing: float = 1.0) -> float:
+    """Width as libass draws it: an ASS font size is the line height (ascent + descent),
+    not the em size Pillow uses, so measure at the equivalent em size."""
     if font_file:
         try:
             from PIL import ImageFont
 
-            return ImageFont.truetype(font_file, size).getlength(text)
+            asc, desc = ImageFont.truetype(font_file, size).getmetrics()
+            em = size * size / max(1, asc + desc)
+            return ImageFont.truetype(font_file, round(em)).getlength(text) + spacing * len(text)
         except OSError:
             pass
-    return len(text) * size * 0.55  # rough average glyph width
+    return len(text) * size * 0.48  # rough average glyph width
 
 
 def ts(t: float) -> str:
@@ -128,8 +139,7 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: Lyric,{family},{LYRIC_SIZE},{hi},{tx},{ol},&H80000000,-1,0,0,0,100,100,1,0,1,5,3,5,60,60,0,1
 Style: Title,{family},112,{tx},{tx},{ol},&H80000000,-1,0,0,0,100,100,2,0,1,5,3,5,60,60,0,1
 Style: Sub,{family},54,{sub},{sub},{ol},&H80000000,0,0,0,0,100,100,6,0,1,3,2,5,60,60,0,1
-Style: Count,{family},72,{hi},{hi},{ol},&H80000000,-1,0,0,0,100,100,20,0,1,4,2,5,60,60,0,1
-Style: Bar,{family},10,{hi},{hi},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: Count,{family},{COUNT_SIZE},{hi},{hi},{ol},&H80000000,-1,0,0,0,100,100,0,0,1,4,2,5,60,60,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -151,30 +161,32 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if artist:
             add(last_end + 2.0, duration, "Sub", r"{\an5\pos(960,590)\fad(900,1500)}" + artist)
 
-    # countdowns and break labels, per section
+    # "instrumental" label over long breaks between sections
     sections: dict[int, list[dict]] = {}
     for ln in lines:
         sections.setdefault(ln.get("section", 0), []).append(ln)
     secs = list(sections.values())
-    prev_end = 0.0
-    for si, sec in enumerate(secs):
-        s0 = sec[0]["words"][0]["start"]
-        if s0 - prev_end >= 3.5:
-            for k, n in enumerate((3, 2, 1)):
-                add(s0 - 3 + k, s0 - 2 + k - (0.15 if n == 1 else 0), "Count",
-                    r"{\an5\pos(960,330)}" + "  ".join(["●"] * n))
-        end = sec[-1]["words"][-1]["end"]
-        if si + 1 < len(secs):
-            b0, b1 = end + 2.0, secs[si + 1][0]["words"][0]["start"] - LEAD_IN - 1.0
-            if b1 - b0 > 3:
-                add(b0, b1, "Sub", r"{\an5\pos(960,540)\fad(700,700)\alpha&H40&}♪   instrumental   ♪")
-        prev_end = end
+    for si in range(len(secs) - 1):
+        b0 = secs[si][-1]["words"][-1]["end"] + 2.0
+        b1 = secs[si + 1][0]["words"][0]["start"] - LEAD_IN - 1.0
+        if b1 - b0 > 3:
+            add(b0, b1, "Sub", r"{\an5\pos(960,540)\fad(700,700)\alpha&H40&}♪   instrumental   ♪")
 
+    prev_end = 0.0
     for ln, (show, hide, slot) in zip(lines, line_windows(lines)):
         words = ln["words"]
         plain = " ".join(w["text"] for w in words)
         width = _text_width(plain, LYRIC_SIZE, font_file)
         size = r"\fs%d" % int(LYRIC_SIZE * MAX_TEXT_W / width) if width > MAX_TEXT_W else ""
+        first = words[0]["start"]
+        if first - prev_end >= COUNT_MIN_GAP:
+            # dots above the start of the line, vanishing right to left; the last at the first word
+            left = W / 2 - min(width, MAX_TEXT_W) / 2 + COUNT_SIZE / 4
+            y = SLOT_Y[slot] - 70
+            for k in range(COUNT_DOTS):
+                add(max(show, first - COUNT_DOTS), first - k, "Count",
+                    r"{\an5\pos(%d,%d)}●" % (round(left + k * COUNT_STEP), y), layer=2)
+        prev_end = words[-1]["end"]
         text = r"{\an5\pos(960,%d)\fad(250,250)%s}" % (SLOT_Y[slot], size)
         text += r"{\k%d}" % _cs(words[0]["start"] - show)
         for j, w in enumerate(words):
@@ -182,10 +194,4 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if j + 1 < len(words):
                 text += r"{\k%d} " % _cs(words[j + 1]["start"] - w["end"])
         add(show, hide, "Lyric", text, layer=1)
-
-    bar = "m 160 1030 l 1760 1030 l 1760 1036 l 160 1036"
-    add(0, duration, "Bar", r"{\an7\pos(0,0)\1c&HFFFFFF&\1a&HD0&\p1}" + bar + r"{\p0}")
-    add(0, duration, "Bar",
-        r"{\an7\pos(0,0)\clip(160,1020,160,1046)\t(0,%d,\clip(160,1020,1760,1046))\p1}" % int(duration * 1000)
-        + bar + r"{\p0}", layer=1)
     return head + "\n".join(ev) + "\n"

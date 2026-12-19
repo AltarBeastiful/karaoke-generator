@@ -21,7 +21,7 @@ VERSION = 1
 SECTION_GAP = 4.0  # seconds of no singing that start a new on-screen section
 MAX_WORD = 2.0  # longest highlight for one word
 LONG_WORD = 3.0  # aligned words longer than this get flagged
-MAX_LINE_CHARS = 42  # longer lines are split for the screen
+MAX_LINE_CHARS = 56  # longer lines are split; shorter ones shrink to fit, keeping the phrase whole
 
 
 class TimingError(ValueError):
@@ -55,10 +55,11 @@ def split_long_lines(lines: list[dict], blocks: list[int], max_chars: int = MAX_
         n = len(ws)
         total = sum(len(w["text"]) + 1 for w in ws)
 
-        def score(k):  # split before word k
+        def score(k):  # split before word k: prefer a pause in the singing, then punctuation, then the middle
             left = sum(len(w["text"]) + 1 for w in ws[:k])
             gap = ws[k]["start"] - ws[k - 1]["end"]
-            return gap * 4 - abs(left / total - 0.5)
+            punct = 0.5 if ws[k - 1]["text"][-1:] in ",;:.!?)" else 0.0
+            return gap * 4 + punct - abs(left / total - 0.5)
 
         k = max(range(2, n - 1), key=score)
         a = {"text": " ".join(w["text"] for w in ws[:k]), "words": ws[:k]}

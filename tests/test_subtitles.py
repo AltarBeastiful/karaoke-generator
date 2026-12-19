@@ -54,3 +54,63 @@ def test_braces_in_lyrics_are_escaped(doc):
     doc["lines"][0]["words"][0]["text"] = "{\\b1}hi"
     ass = subtitles.build_ass(doc)
     assert "{\\b1}hi" not in ass
+
+
+def _events(ass, style):
+    out = []
+    for l in ass.splitlines():
+        if l.startswith("Dialogue:") and f",{style}," in l:
+            f = l.split(",", 9)
+            t = [sum(float(x) * m for x, m in zip(v.split(":"), (3600, 60, 1))) for v in f[1:3]]
+            out.append((t[0], t[1], f[9]))
+    return out
+
+
+def test_no_progress_bar(doc):
+    ass = subtitles.build_ass(doc)
+    assert "Bar" not in ass and r"\clip" not in ass and r"\p1" not in ass
+
+
+def test_countdown_conventions(doc):
+    ass = subtitles.build_ass(doc)
+    dots = _events(ass, "Count")
+    lyric = _events(ass, "Lyric")
+    for first_word, line_show in ((4.0, lyric[0][0]), (13.0, lyric[2][0])):
+        group = [d for d in dots if abs(d[1] - first_word) <= 3.01]
+        assert len(group) == 3
+        # all three appear together, after the lyrics are already on screen
+        assert len({round(d[0], 2) for d in group}) == 1 and group[0][0] >= line_show
+        # fixed positions, vanishing one per second, the last exactly on the first word
+        assert len({d[2] for d in group}) == 3
+        assert sorted(round(d[1], 2) for d in group) == [first_word - 2, first_word - 1, first_word]
+        # the dot left standing is the leftmost one, above the start of the line
+        last = max(group, key=lambda d: d[1])
+        x = lambda d: int(d[2].split("pos(")[1].split(",")[0])
+        assert x(last) == min(x(d) for d in group)
+
+
+def test_lyrics_come_up_before_the_countdown(doc):
+    doc["lines"][2:] = []  # one section starting at 4.0 s: lead-in is clamped at 0
+    for ln in doc["lines"]:
+        for w in ln["words"]:
+            w["start"] += 6
+            w["end"] += 6
+    ass = subtitles.build_ass(doc)
+    first_show = _events(ass, "Lyric")[0][0]
+    count_start = min(d[0] for d in _events(ass, "Count"))
+    assert count_start - first_show >= 1.9  # time to read before counting starts
+
+
+def test_never_more_than_two_lyric_lines(doc):
+    ev = _events(subtitles.build_ass(doc), "Lyric")
+    for t in [x / 10 for x in range(0, 200)]:
+        assert sum(1 for s, e, _ in ev if s <= t < e) <= 2
+
+
+def test_mid_section_gap_gets_a_countdown(doc):
+    for ln in doc["lines"][1:2]:
+        for w in ln["words"]:
+            w["start"] += 3.0
+            w["end"] += 3.0  # starts at 9.5 s, 3.6 s after the previous line ends, same section
+    dots = _events(subtitles.build_ass(doc), "Count")
+    assert any(abs(d[1] - 9.5) < 0.02 for d in dots)
