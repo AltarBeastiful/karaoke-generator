@@ -50,6 +50,11 @@ class Options:
         names = {f.name for f in fields(cls)}
         return cls(**{k: v for k, v in d.items() if k in names}).check()
 
+    @classmethod
+    def load(cls, job_dir: Path) -> "Options":
+        """The options saved with a job."""
+        return cls.from_dict(json.loads((job_dir / "options.json").read_text()))
+
     def to_dict(self) -> dict:
         return asdict(self)
 
@@ -75,7 +80,7 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm
 
     from . import align, separate, vad
 
-    opts = Options.from_dict(json.loads((job_dir / "options.json").read_text()))
+    opts = Options.load(job_dir)
     raw_lyrics = (job_dir / "lyrics.txt").read_text(encoding="utf-8")
     changes: list[dict] = []
 
@@ -128,7 +133,7 @@ def write_timing(job_dir: Path, doc: dict) -> None:
 def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Progress = lambda s: None) -> None:
     """Subtitles + background + video from a timing document. No AI; safe to repeat after edits."""
     if opts is None:
-        opts = Options.from_dict(json.loads((job_dir / "options.json").read_text()))
+        opts = Options.load(job_dir)
     progress("rendering")
     size = media.RESOLUTIONS[opts.resolution]
     bg_src = next(iter(sorted(job_dir.glob("background_upload.*"))), None)

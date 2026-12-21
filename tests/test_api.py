@@ -192,10 +192,14 @@ def long_breaks_doc(second_section=30.0):
     return {"title": "T", "artist": "", "duration": 60.0, "lines": lines}
 
 
-def page_bars(client, job_id):
-    """The break times the preview page carries."""
+def page_config(client, job_id):
     html = client.get(f"/jobs/{job_id}/player").text
-    return json.loads(re.search(r"const C=(\{.*?\});", html).group(1))["bars"]
+    return json.loads(re.search(r"const C=(\{.*?\});", html).group(1))
+
+
+def page_bars(client, job_id):
+    """The break bar times the preview page carries, as (start, end)."""
+    return [(b["start"], b["end"]) for b in page_config(client, job_id)["bars"]]
 
 
 def put_timing(client, job_id, doc):
@@ -204,12 +208,20 @@ def put_timing(client, job_id, doc):
     wait(client, job_id)
 
 
-def test_preview_page_carries_the_video_break_times(client):
+def test_preview_page_carries_the_video_break_bar_times(client):
     job_id = submit(client).json()["id"]
     wait(client, job_id)
     put_timing(client, job_id, long_breaks_doc())
     # intro bar until the first lyrics (5 s lead-in); then 0.3 s after the last line clears (16.4 + 1.2)
-    assert page_bars(client, job_id) == [pytest.approx([0.3, 7.0]), pytest.approx([17.9, 25.0])]
+    assert page_bars(client, job_id) == [pytest.approx((0.3, 7.0)), pytest.approx((17.9, 25.0))]
+
+
+def test_preview_page_hides_lyrics_from_when_the_previous_line_clears(client):
+    job_id = submit(client).json()["id"]
+    wait(client, job_id)
+    put_timing(client, job_id, long_breaks_doc())
+    # from the very start for the intro; else when the last line before the break clears (16.4 + 1.2)
+    assert [b["hide_from"] for b in page_config(client, job_id)["bars"]] == pytest.approx([0.0, 17.6])
 
 
 def test_preview_page_follows_timing_edits(client):
@@ -222,7 +234,7 @@ def test_preview_page_follows_timing_edits(client):
 
 
 @pytest.mark.parametrize("extra,count", [({"break_bar": "false"}, 0), ({}, 2)])
-def test_preview_page_break_times_follow_the_option(client, extra, count):
+def test_preview_page_break_bar_times_follow_the_option(client, extra, count):
     job_id = submit(client, **extra).json()["id"]
     wait(client, job_id)
     put_timing(client, job_id, long_breaks_doc())
@@ -236,3 +248,13 @@ def test_preview_page_of_a_job_saved_without_break_bar_has_it(client):
     saved = client.app.state.store.dir(job_id) / "options.json"
     saved.write_text(json.dumps({k: v for k, v in json.loads(saved.read_text()).items() if k != "break_bar"}))
     assert len(page_bars(client, job_id)) == 2
+
+
+@pytest.mark.parametrize("given", ["#00FF80", "00FF80"])
+def test_preview_page_uses_the_job_highlight_colour(client, given):
+    job_id = submit(client, highlight=given).json()["id"]
+    wait(client, job_id)
+    html = client.get(f"/jobs/{job_id}/player").text
+    assert "--hi:#00FF80" in html  # one colour for the sung words and the bar fill
+    assert ".s{color:var(--hi)}" in html and "background:var(--hi)" in html
+    assert "#ffc840" not in html.lower()

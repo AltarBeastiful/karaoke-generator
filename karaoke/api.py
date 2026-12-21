@@ -221,9 +221,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         if not (d / "timing.json").exists():
             raise HTTPException(409, "timing is not ready yet")
         doc = json.loads((d / "timing.json").read_text(encoding="utf-8"))
-        opts = pipeline.Options.from_dict(json.loads((d / "options.json").read_text()))
+        opts = pipeline.Options.load(d)
         key = request.query_params.get("key", "")
-        return web.player_html(job_id, key, subtitles.break_bars(doc) if opts.break_bar else [])
+        bars = subtitles.break_bars(doc) if opts.break_bar else []
+        return web.player_html(job_id, key, bars, opts.highlight)
 
     @app.delete("/jobs/{job_id}", status_code=204, dependencies=[Depends(auth)])
     def delete_job(job_id: str):

@@ -16,6 +16,7 @@ import re
 import subprocess
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import NamedTuple
 
 W, H = 1920, 1080
 SLOT_Y = (470, 610)
@@ -134,20 +135,28 @@ def _pill(w: int, h: int) -> str:
             f"l {r} {h} b {k} {h} 0 {h - k} 0 {r} b 0 {k} {k} 0 {r} 0")
 
 
-def break_bars(doc: dict) -> list[tuple[float, float]]:
-    """(start, end) in seconds of every break bar: the intro and the silences between
-    sections that leave a bar visible for at least BAR_MIN. A bar ends when the next
-    lyrics appear. The video and the preview page both take their times from here."""
+class BreakBar(NamedTuple):
+    start: float
+    end: float  # when the next lyrics appear
+    intro: bool
+    hide_from: float  # when the lyrics before the break have cleared; 0 for the intro
+
+
+def break_bars(doc: dict) -> list[BreakBar]:
+    """Every break bar, in seconds: the intro and the silences between sections that
+    leave a bar visible for at least BAR_MIN. The video and the preview page both take
+    their times from here."""
     lines = doc["lines"]
     win = line_windows(lines)
     bars = []
     for i in range(len(lines)):
         if i and lines[i].get("section", 0) == lines[i - 1].get("section", 0):
             continue
-        start = max(hide for _, hide, _ in win[:i]) + BAR_DELAY if i else BAR_INTRO_START
+        cleared = max((hide for _, hide, _ in win[:i]), default=0.0)
+        start = cleared + BAR_DELAY if i else BAR_INTRO_START
         end = min(show for show, _, _ in win[i:])
         if end - start >= BAR_MIN - 0.001:  # tolerance for float word times
-            bars.append((start, end))
+            bars.append(BreakBar(start, end, not i, cleared))
     return bars
 
 
@@ -209,8 +218,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     x0, x1 = (W - BAR_W) // 2, (W + BAR_W) // 2
     pill = _pill(BAR_W, BAR_H)
-    for t0, t1 in break_bars(doc) if break_bar else []:
-        cy = BAR_TITLE_Y if title_card and t0 == BAR_INTRO_START else BAR_Y
+    for t0, t1, intro, _ in break_bars(doc) if break_bar else []:
+        cy = BAR_TITLE_Y if title_card and intro else BAR_Y
         top, bottom = cy - BAR_H // 2, cy + BAR_H // 2
         place = r"\an7\pos(%d,%d)\fad(%d,%d)" % (x0, top, BAR_FADE, BAR_FADE)
         fill_ms = (_cs(t1) - _cs(t0)) * 10  # on the same centisecond grid as the event times
