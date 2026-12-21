@@ -6,7 +6,7 @@ Checked against `main` at 80b6f42 on 2026-12-21.
 
 | # | Feature | Spec | Size | Needs | Status |
 |---|---|---|---|---|---|
-| 1 | Break bar, smooth fill | [break-bar](break-bar/spec.md) (step 1) | 1/2 day | nothing | ready-for-agent |
+| 1 | Break bar, smooth fill | [break-bar](break-bar/spec.md) (step 1) | 1/2 day | nothing | resolved |
 | 2 | Beat grid and beat-synced countdown | [beat-countdown](beat-countdown/spec.md) | 1 day | nothing | ready-for-agent |
 | 3 | Break bar in musical bars | [break-bar](break-bar/spec.md) (step 2) | 1/2 day | 2 | ready-for-agent |
 | 4 | Timing benchmark | [timing-benchmark](timing-benchmark/spec.md) | 1/2 day + checking songs | nothing | ready-for-human |
