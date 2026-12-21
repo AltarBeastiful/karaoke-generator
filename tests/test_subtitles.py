@@ -66,9 +66,13 @@ def _events(ass, style):
     return out
 
 
-def test_no_progress_bar(doc):
-    ass = subtitles.build_ass(doc)
-    assert "Bar" not in ass and r"\clip" not in ass and r"\p1" not in ass
+def test_no_full_song_progress_bar(doc):
+    _delay(doc["lines"], 20)  # a long intro, so there is a break bar
+    _delay(doc["lines"][2:], 20)  # and one between the sections
+    doc["duration"] = 70.0
+    drawn = [l for l in subtitles.build_ass(doc).splitlines() if r"\p1" in l or r"\clip" in l]
+    assert drawn and all(",BreakBar," in l for l in drawn)
+    assert all(e - s < 30 for s, e, _ in _events("\n".join(drawn), "BreakBar"))
 
 
 def test_countdown_conventions(doc):
@@ -114,3 +118,100 @@ def test_mid_section_gap_gets_a_countdown(doc):
             w["end"] += 3.0  # starts at 9.5 s, 3.6 s after the previous line ends, same section
     dots = _events(subtitles.build_ass(doc), "Count")
     assert any(abs(d[1] - 9.5) < 0.02 for d in dots)
+
+
+def _delay(lines, seconds):
+    for ln in lines:
+        for w in ln["words"]:
+            w["start"] += seconds
+            w["end"] += seconds
+
+
+def _bar_times(ass):
+    return sorted({(round(s, 2), round(e, 2)) for s, e, _ in _events(ass, "BreakBar")})
+
+
+def test_long_break_gets_a_bar_until_the_lyrics_return(doc):
+    _delay(doc["lines"][2:], 12)  # silence from 8.4 to 25.0 s
+    doc["duration"] = 40.0
+    ass = subtitles.build_ass(doc)
+    assert _bar_times(ass) == [(9.9, 20.0)]
+    assert _events(ass, "Lyric")[2][0] == 20.0
+
+
+def test_break_bar_needs_four_visible_seconds(doc):
+    doc["duration"] = 40.0
+    _delay(doc["lines"][2:], 5.8)  # 10.4 s of silence
+    assert _bar_times(subtitles.build_ass(doc)) == []
+    _delay(doc["lines"][2:], 0.1)  # 10.5 s
+    assert _bar_times(subtitles.build_ass(doc)) == [(9.9, 13.9)]
+
+
+def test_no_break_bar_inside_a_section_or_over_the_outro(doc):
+    _delay(doc["lines"][1:2], 20)  # long silence inside the first section
+    _delay(doc["lines"][2:], 20)
+    doc["duration"] = 90.0
+    assert _bar_times(subtitles.build_ass(doc)) == []
+
+
+def test_long_intro_gets_a_bar(doc):
+    doc["duration"] = 40.0
+    _delay(doc["lines"], 5.3)  # first word at 9.3 s, lyrics up at 4.3 s
+    assert _bar_times(subtitles.build_ass(doc)) == [(0.3, 4.3)]
+
+
+def test_short_intro_gets_no_bar(doc):
+    _delay(doc["lines"], 5.2)
+    assert _bar_times(subtitles.build_ass(doc)) == []
+
+
+def test_break_bar_fills_left_to_right_over_its_whole_duration(doc):
+    _delay(doc["lines"][2:], 12)
+    doc["duration"] = 40.0
+    track, fill = _events(subtitles.build_ass(doc, subtitles.Style(highlight="#112233")), "BreakBar")
+    assert track[:2] == fill[:2] == (9.9, 20.0)
+    for _, _, text in (track, fill):
+        assert r"\p1" in text and r"\fad(500,500)" in text
+    assert r"\1c&H00332211" in fill[2] and r"\clip" not in track[2]
+    x0, x1 = map(int, re.search(r"\\clip\((\d+),\d+,(\d+),", fill[2]).groups())
+    t0, t1, x2 = map(int, re.search(r"\\t\((\d+),(\d+),\\clip\(\d+,\d+,(\d+),", fill[2]).groups())
+    assert x0 == x1 < x2  # empty at first, full at the end
+    assert (t0, t1) == (0, 10100)
+
+
+def _bar_y(ass):
+    return {int(re.search(r"pos\(\d+,(\d+)\)", text).group(1)) for _, _, text in _events(ass, "BreakBar")}
+
+
+def test_intro_bar_sits_below_the_artist_under_a_title_card(doc):
+    _delay(doc["lines"], 20)
+    doc["duration"] = 45.0
+    ass = subtitles.build_ass(doc)
+    artist_y = 590
+    assert min(_bar_y(ass)) > artist_y + 54 / 2
+    doc["title"] = ""  # no title card: the central spot
+    intro_only = _bar_y(subtitles.build_ass(doc))
+    doc["title"] = "Test Song"
+    _delay(doc["lines"], -20)
+    _delay(doc["lines"][2:], 12)  # no intro bar now, one between the sections
+    assert intro_only == _bar_y(subtitles.build_ass(doc))  # the central spot
+
+
+def test_instrumental_label_keeps_its_own_times_and_stays_out_of_the_intro(doc):
+    _delay(doc["lines"], 20)
+    _delay(doc["lines"][2:], 12)  # silence between sections from 28.4 to 45.0 s
+    doc["duration"] = 60.0
+    ass = subtitles.build_ass(doc)
+    labels = [(s, e) for s, e, text in _events(ass, "Sub") if "instrumental" in text]
+    assert labels == [(30.4, 39.0)]
+
+
+def test_no_break_bar_overlaps_a_lyric_line(doc):
+    _delay(doc["lines"], 20)
+    _delay(doc["lines"][2:], 12)
+    doc["duration"] = 60.0
+    ass = subtitles.build_ass(doc)
+    bars = _bar_times(ass)
+    assert len(bars) == 2
+    for b0, b1 in bars:
+        assert not any(s < b1 and e > b0 for s, e, _ in _events(ass, "Lyric"))

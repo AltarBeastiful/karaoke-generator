@@ -6,7 +6,8 @@ slot, and a line is replaced as soon as it has been sung. After a break the
 lines come up first (LEAD_IN), then countdown dots sit above the start of the
 line to be sung and vanish one per second in place, the last one exactly when
 the first word starts. A title card covers a long intro and the outro, and an
-"instrumental" label covers long breaks.  Coordinates are for 1920x1080;
+"instrumental" label covers long breaks. A break bar fills during a long intro
+or a long silence between sections and is full when the lyrics return.  Coordinates are for 1920x1080;
 libass scales them to the real video size.
 """
 from __future__ import annotations
@@ -25,6 +26,13 @@ COUNT_DOTS = 3  # countdown dots, one per second, over the last seconds before s
 COUNT_MIN_GAP = 3.5  # a line sung after at least this much silence gets a countdown
 COUNT_SIZE = 56
 COUNT_STEP = 62  # px between dots
+BAR_DELAY = 0.3  # seconds between the last line clearing and the break bar
+BAR_INTRO_START = 0.3  # the intro bar comes up with the title card
+BAR_MIN = 4.0  # a break too short to show the bar this long gets none
+BAR_FADE = 500  # ms
+BAR_W, BAR_H = 800, 14
+BAR_Y = 610  # centre line, clear of the instrumental label
+BAR_TITLE_Y = 680  # under a title card: below the artist name
 
 
 @dataclass
@@ -118,6 +126,31 @@ def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
     return out
 
 
+def _pill(w: int, h: int) -> str:
+    """ASS drawing of a w x h bar with round ends."""
+    r = h // 2
+    k = round(r * 0.45)  # control point inset that makes a bezier look circular
+    return (f"m {r} 0 l {w - r} 0 b {w - k} 0 {w} {k} {w} {r} b {w} {h - k} {w - k} {h} {w - r} {h} "
+            f"l {r} {h} b {k} {h} 0 {h - k} 0 {r} b 0 {k} {k} 0 {r} 0")
+
+
+def break_bars(doc: dict) -> list[tuple[float, float]]:
+    """(start, end) in seconds of every break bar: the intro and the silences between
+    sections that leave a bar visible for at least BAR_MIN. A bar ends when the next
+    lyrics appear. The video and the preview page both take their times from here."""
+    lines = doc["lines"]
+    win = line_windows(lines)
+    bars = []
+    for i in range(len(lines)):
+        if i and lines[i].get("section", 0) == lines[i - 1].get("section", 0):
+            continue
+        start = max(hide for _, hide, _ in win[:i]) + BAR_DELAY if i else BAR_INTRO_START
+        end = min(show for show, _, _ in win[i:])
+        if end - start >= BAR_MIN - 0.001:  # tolerance for float word times
+            bars.append((start, end))
+    return bars
+
+
 def build_ass(doc: dict, style: Style | None = None) -> str:
     st = style or Style()
     family, font_file = resolve_font(st.font)
@@ -140,6 +173,7 @@ Style: Lyric,{family},{LYRIC_SIZE},{hi},{tx},{ol},&H80000000,-1,0,0,0,100,100,1,
 Style: Title,{family},112,{tx},{tx},{ol},&H80000000,-1,0,0,0,100,100,2,0,1,5,3,5,60,60,0,1
 Style: Sub,{family},54,{sub},{sub},{ol},&H80000000,0,0,0,0,100,100,6,0,1,3,2,5,60,60,0,1
 Style: Count,{family},{COUNT_SIZE},{hi},{hi},{ol},&H80000000,-1,0,0,0,100,100,0,0,1,4,2,5,60,60,0,1
+Style: BreakBar,{family},20,{hi},{hi},{ol},&H80000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -152,7 +186,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     first = lines[0]["words"][0]["start"]
     last_end = lines[-1]["words"][-1]["end"]
-    if title and first - LEAD_IN - 0.5 > 2.5:
+    title_card = bool(title) and first - LEAD_IN - 0.5 > 2.5
+    if title_card:
         add(0.3, first - LEAD_IN - 0.1, "Title", r"{\an5\pos(960,470)\fad(800,600)}" + title)
         if artist:
             add(0.3, first - LEAD_IN - 0.1, "Sub", r"{\an5\pos(960,590)\fad(800,600)}" + artist + "  ·  karaoke")
@@ -171,6 +206,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         b1 = secs[si + 1][0]["words"][0]["start"] - LEAD_IN - 1.0
         if b1 - b0 > 3:
             add(b0, b1, "Sub", r"{\an5\pos(960,540)\fad(700,700)\alpha&H40&}♪   instrumental   ♪")
+
+    x0, x1 = (W - BAR_W) // 2, (W + BAR_W) // 2
+    pill = _pill(BAR_W, BAR_H)
+    for t0, t1 in break_bars(doc):
+        cy = BAR_TITLE_Y if title_card and t0 == BAR_INTRO_START else BAR_Y
+        top, bottom = cy - BAR_H // 2, cy + BAR_H // 2
+        place = r"\an7\pos(%d,%d)\fad(%d,%d)" % (x0, top, BAR_FADE, BAR_FADE)
+        fill_ms = (_cs(t1) - _cs(t0)) * 10  # on the same centisecond grid as the event times
+        reveal = r"\clip(%d,%d,%d,%d)\t(0,%d,\clip(%d,%d,%d,%d))" % (
+            x0, top, x0, bottom, fill_ms, x0, top, x1, bottom)
+        add(t0, t1, "BreakBar", r"{%s\1c&HFFFFFF&\1a&HC0&\p1}%s{\p0}" % (place, pill))
+        add(t0, t1, "BreakBar", r"{%s\1c%s&%s\p1}%s{\p0}" % (place, hi, reveal, pill), layer=1)
 
     prev_end = 0.0
     for ln, (show, hide, slot) in zip(lines, line_windows(lines)):
