@@ -1,0 +1,26 @@
+# Timing benchmark
+
+Status: ready-for-human
+
+## Goal
+
+Measure word timing across several songs, so changes to the timing rules (and the beat grid) are judged by numbers rather than one song.
+
+## Approach
+
+- **Songs:** 3–5 songs you own, in different styles (fast, slow, sparse, dense, with backing vocals). They stay outside the repository.
+- **Reference timings:** for each song, a hand-checked `timing.json`: run the pipeline, fix the words in the preview page (the [timing editor](../timing-editor/spec.md) makes this quick), and save it as the reference.
+- **Script:** `scripts/benchmark.py` runs the pipeline on every song and reports, per song:
+  - word-start error (mean, 90th percentile, max);
+  - words off by more than 0.2 s, and how many of those were flagged for review;
+  - tempo found versus a tapped reference.
+- **Before/after:** each timing change reports its result next to the previous one, and ships only if it makes no song worse.
+
+## What it answers
+
+- Whether the "word does not straddle a pause" rule helps beyond the test song.
+- How many bad words go unflagged. If many, improve the aligner next: re-align each line in a short window, or try a model tuned for singing.
+
+## Tests
+
+The script runs the `slow` end-to-end path, so it is run by hand, not in CI. Its scoring maths gets a small unit test.
