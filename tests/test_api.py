@@ -179,3 +179,60 @@ def test_upload_form_break_bar_checkbox(client, checked):
     sent = browser_fields(html, "break_bar", checked)
     assert sent, "an unchecked box must still send an off value"
     assert submit(client, break_bar=sent).json()["options"]["break_bar"] is checked
+
+
+def long_breaks_doc(second_section=30.0):
+    """A 12 s intro, then two sections with a long break between them."""
+    def line(start, section):
+        words = [{"text": "la", "start": start, "end": start + 0.4},
+                 {"text": "lo", "start": start + 0.5, "end": start + 0.9}]
+        return {"text": "la lo", "section": section, "words": words}
+
+    lines = [line(12.0, 0), line(15.5, 0), line(second_section, 1)]
+    return {"title": "T", "artist": "", "duration": 60.0, "lines": lines}
+
+
+def page_bars(client, job_id):
+    """The break times the preview page carries."""
+    html = client.get(f"/jobs/{job_id}/player").text
+    return json.loads(re.search(r"const C=(\{.*?\});", html).group(1))["bars"]
+
+
+def put_timing(client, job_id, doc):
+    client.app.state.store.dir(job_id).joinpath("timing.json").write_text(json.dumps(make_doc(duration=60.0)))
+    assert client.put(f"/jobs/{job_id}/timing", json=doc).status_code == 202
+    wait(client, job_id)
+
+
+def test_preview_page_carries_the_video_break_times(client):
+    job_id = submit(client).json()["id"]
+    wait(client, job_id)
+    put_timing(client, job_id, long_breaks_doc())
+    # intro bar until the first lyrics (5 s lead-in); then 0.3 s after the last line clears (16.4 + 1.2)
+    assert page_bars(client, job_id) == [pytest.approx([0.3, 7.0]), pytest.approx([17.9, 25.0])]
+
+
+def test_preview_page_follows_timing_edits(client):
+    job_id = submit(client).json()["id"]
+    wait(client, job_id)
+    put_timing(client, job_id, long_breaks_doc())
+    page_bars(client, job_id)
+    put_timing(client, job_id, long_breaks_doc(second_section=40.0))
+    assert page_bars(client, job_id)[-1] == pytest.approx([17.9, 35.0])
+
+
+@pytest.mark.parametrize("extra,count", [({"break_bar": "false"}, 0), ({}, 2)])
+def test_preview_page_break_times_follow_the_option(client, extra, count):
+    job_id = submit(client, **extra).json()["id"]
+    wait(client, job_id)
+    put_timing(client, job_id, long_breaks_doc())
+    assert len(page_bars(client, job_id)) == count
+
+
+def test_preview_page_of_a_job_saved_without_break_bar_has_it(client):
+    job_id = submit(client).json()["id"]
+    wait(client, job_id)
+    put_timing(client, job_id, long_breaks_doc())
+    saved = client.app.state.store.dir(job_id) / "options.json"
+    saved.write_text(json.dumps({k: v for k, v in json.loads(saved.read_text()).items() if k != "break_bar"}))
+    assert len(page_bars(client, job_id)) == 2

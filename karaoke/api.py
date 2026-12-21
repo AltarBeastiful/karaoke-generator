@@ -27,7 +27,7 @@ from typing import Callable
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import pipeline, timing, web
+from . import pipeline, subtitles, timing, web
 from .jobs import ACTIVE, JobStore
 from .lyrics import LyricsError, parse
 
@@ -217,10 +217,13 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     @app.get("/jobs/{job_id}/player", response_class=HTMLResponse, dependencies=[Depends(auth)])
     def player(job_id: str, request: Request):
         job_or_404(job_id)
-        if not (store.dir(job_id) / "timing.json").exists():
+        d = store.dir(job_id)
+        if not (d / "timing.json").exists():
             raise HTTPException(409, "timing is not ready yet")
+        doc = json.loads((d / "timing.json").read_text(encoding="utf-8"))
+        opts = pipeline.Options.from_dict(json.loads((d / "options.json").read_text()))
         key = request.query_params.get("key", "")
-        return web.player_html(job_id, key)
+        return web.player_html(job_id, key, subtitles.break_bars(doc) if opts.break_bar else [])
 
     @app.delete("/jobs/{job_id}", status_code=204, dependencies=[Depends(auth)])
     def delete_job(job_id: str):
