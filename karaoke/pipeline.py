@@ -33,6 +33,7 @@ class Options:
     highlight: str = "#FFC840"
     text_color: str = "#FFFFFF"
     font: str = "auto"
+    break_bar: bool = True
 
     def check(self) -> "Options":
         if self.resolution not in media.RESOLUTIONS:
@@ -133,7 +134,7 @@ def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Prog
     bg_src = next(iter(sorted(job_dir.glob("background_upload.*"))), None)
     media.make_background(job_dir / "background.png", size, bg_src)
     style = subtitles.Style(font=opts.font, highlight=opts.highlight, text=opts.text_color)
-    (job_dir / "karaoke.ass").write_text(subtitles.build_ass(doc, style), encoding="utf-8")
+    (job_dir / "karaoke.ass").write_text(subtitles.build_ass(doc, style, break_bar=opts.break_bar), encoding="utf-8")
     media.render_video(job_dir, "background.png", "karaoke.ass", "instrumental.wav", "vocals.wav",
                        "karaoke.tmp.mp4", float(doc["duration"]), guide_vocal=opts.guide_vocal)
     (job_dir / "karaoke.tmp.mp4").replace(job_dir / "karaoke.mp4")

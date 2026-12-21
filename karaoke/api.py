@@ -91,6 +91,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         base = str(request.base_url).rstrip("/") + f"/jobs/{job['id']}"
         keep = ("id", "status", "stage", "error", "created", "updated", "finished", "options", "review", "changes")
         out = {k: job.get(k) for k in keep}
+        # jobs saved before an option existed report its default
+        out["options"] = {**pipeline.Options().to_dict(), **(job.get("options") or {})}
         out["files"] = {n: f"{base}/files/{n}" for n in FILES if (d / n).exists()}
         out["player"] = f"{base}/player" if (d / "timing.json").exists() else None
         return out
@@ -127,6 +129,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         llm_review: bool = Form(False),
         highlight: str = Form("#FFC840"),
         text_color: str = Form("#FFFFFF"),
+        break_bar: bool = Form(True),
         background: UploadFile | None = File(None),
     ):
         if not rights_confirmed:
@@ -136,7 +139,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         try:
             parse(lyrics)
             opts = pipeline.Options(title=title, artist=artist, guide_vocal=guide_vocal, resolution=resolution,
-                                    llm_review=llm_review, highlight=highlight, text_color=text_color).check()
+                                    llm_review=llm_review, highlight=highlight, text_color=text_color,
+                                    break_bar=break_bar).check()
         except (LyricsError, ValueError) as e:
             raise HTTPException(400, str(e)) from None
         ext = Path(audio.filename or "").suffix.lower()

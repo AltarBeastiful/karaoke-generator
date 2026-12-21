@@ -151,7 +151,7 @@ def break_bars(doc: dict) -> list[tuple[float, float]]:
     return bars
 
 
-def build_ass(doc: dict, style: Style | None = None) -> str:
+def build_ass(doc: dict, style: Style | None = None, break_bar: bool = True) -> str:
     st = style or Style()
     family, font_file = resolve_font(st.font)
     hi, tx, ol = ass_color(st.highlight), ass_color(st.text), ass_color(st.outline)
@@ -209,7 +209,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     x0, x1 = (W - BAR_W) // 2, (W + BAR_W) // 2
     pill = _pill(BAR_W, BAR_H)
-    for t0, t1 in break_bars(doc):
+    for t0, t1 in break_bars(doc) if break_bar else []:
         cy = BAR_TITLE_Y if title_card and t0 == BAR_INTRO_START else BAR_Y
         top, bottom = cy - BAR_H // 2, cy + BAR_H // 2
         place = r"\an7\pos(%d,%d)\fad(%d,%d)" % (x0, top, BAR_FADE, BAR_FADE)

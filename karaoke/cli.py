@@ -20,7 +20,7 @@ def cmd_make(a) -> int:
         bg = Path(a.background)
         shutil.copyfile(bg, out / f"background_upload{bg.suffix.lower()}")
     opts = pipeline.Options(title=a.title, artist=a.artist, guide_vocal=a.guide, resolution=a.resolution,
-                            llm_review=a.llm_review).check()
+                            llm_review=a.llm_review, break_bar=not a.no_break_bar).check()
     (out / "options.json").write_text(json.dumps(opts.to_dict(), indent=1))
     doc = pipeline.run(out, Path(a.cache), progress=lambda s: print(f"- {s}", file=sys.stderr))
     for r in doc["review"]:
@@ -75,6 +75,7 @@ def main(argv=None) -> int:
     m.add_argument("--resolution", default="1080p", choices=["1080p", "720p"])
     m.add_argument("--background", help="optional background image")
     m.add_argument("--llm-review", action="store_true", help="let KARAOKE_LLM_CMD review lyrics split and flagged timings")
+    m.add_argument("--no-break-bar", action="store_true", help="no break bar during a long intro or break")
     m.add_argument("--cache", default="data/stems")
     m.set_defaults(fn=cmd_make)
 

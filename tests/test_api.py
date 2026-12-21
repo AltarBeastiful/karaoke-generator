@@ -1,6 +1,8 @@
 import json
+import re
 import threading
 import time
+from html.parser import HTMLParser
 
 import pytest
 from fastapi.testclient import TestClient
@@ -138,3 +140,42 @@ def test_delete(client):
     wait(client, job_id)
     assert client.delete(f"/jobs/{job_id}").status_code == 204
     assert client.get(f"/jobs/{job_id}").status_code == 404
+
+
+@pytest.mark.parametrize("extra,expected", [({}, True), ({"break_bar": "false"}, False)])
+def test_break_bar_is_a_job_option(client, extra, expected):
+    r = submit(client, **extra)
+    assert r.json()["options"]["break_bar"] is expected
+    assert wait(client, r.json()["id"])["options"]["break_bar"] is expected
+
+
+def test_job_saved_without_break_bar_reports_it_on(client):
+    job_id = submit(client).json()["id"]
+    wait(client, job_id)
+    store = client.app.state.store
+    old = {k: v for k, v in store.get(job_id)["options"].items() if k != "break_bar"}
+    store.update(job_id, options=old)
+    assert client.get(f"/jobs/{job_id}").json()["options"]["break_bar"] is True
+
+
+def browser_fields(html, name, checked):
+    """What the upload form sends for field `name` when its checkbox is checked or not."""
+    sent = []
+
+    class Form(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            if tag == "input" and a.get("name") == name and (a.get("type") != "checkbox" or checked):
+                sent.append(a.get("value", "on"))
+
+    Form().feed(html)
+    return sent
+
+
+@pytest.mark.parametrize("checked", [True, False])
+def test_upload_form_break_bar_checkbox(client, checked):
+    html = client.get("/").text
+    assert re.search(r'<input type="checkbox" name="break_bar"[^>]* checked', html)  # on by default
+    sent = browser_fields(html, "break_bar", checked)
+    assert sent, "an unchecked box must still send an off value"
+    assert submit(client, break_bar=sent).json()["options"]["break_bar"] is checked

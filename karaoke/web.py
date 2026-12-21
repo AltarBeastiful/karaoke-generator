@@ -24,6 +24,8 @@ INDEX_HTML = """<!DOCTYPE html>
  <option value="0.12">quiet</option><option value="0.3">louder</option></select></div>
  <div><label>Resolution</label><select name="resolution"><option>1080p</option><option>720p</option></select></div></div>
  <label>Background image (optional)</label><input type="file" name="background" accept="image/*">
+ <input type="hidden" name="break_bar" value="false">
+ <label class="check"><input type="checkbox" name="break_bar" value="true" checked> Show a break bar during a long intro or break</label>
  <label class="check"><input type="checkbox" name="llm_review" value="true"> Let the configured LLM tidy the lyrics split and check flagged timings</label>
  <label class="check"><input type="checkbox" name="rights_confirmed" value="true" required> I own or have the rights to this music and lyrics</label>
  <label>API key (if the server needs one)</label><input name="key" type="password">

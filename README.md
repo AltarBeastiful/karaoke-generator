@@ -32,6 +32,7 @@ karaoke fetch-models              # optional: download the two models now (~1.3 
 # one song from the command line
 karaoke make song.mp3 lyrics.txt -o out --title "My Song" --artist "Me" --guide 0.12
 # -> out/karaoke.mp4, out/karaoke.ass, out/timing.json, out/instrumental.wav, out/vocals.wav
+# add --no-break-bar to leave out the break bar (on by default)
 
 # edit out/timing.json by hand, then re-render without re-running the models
 karaoke render out
@@ -55,7 +56,7 @@ docker run -p 8000:8000 -v $PWD/data:/data -e KARAOKE_API_KEY=change-me karaoke-
 
 | Method | Path | |
 |---|---|---|
-| `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `background` (image file). Returns `202` with the job. |
+| `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `background` (image file). Returns `202` with the job. |
 | `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`), `stage`, `error`, `review` (flagged words), `changes`, `files`, `player` |
 | `GET` | `/jobs/{id}/timing` | the timing document |
 | `PUT` | `/jobs/{id}/timing` | corrected timing document → validated, then **re-render only** (no AI, ~1 min) |
