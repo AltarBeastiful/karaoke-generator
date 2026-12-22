@@ -4,7 +4,9 @@ Layout follows the usual karaoke conventions: lines go up two at a time, read to
 then bottom, the pairs alternating between the upper and lower half of the screen,
 and the line being sung fills word by word (\\kf). The next pair comes up early,
 while the current one is sung; a sung pair leaves once the next has started, or
-shortly after its last word before a break. After a break the lines come up first
+shortly after its last word before a break. A line sung after a pause (SLIDE) gets a
+slide-in: a block that slides in from the left and reaches its first letter as that
+word starts. After a break the lines come up first
 (LEAD_IN), then countdown dots sit above the start of the line to be sung and vanish
 one per second in place, the last one exactly when the first word starts. A title card
 covers a long intro and the outro, and an "instrumental" label covers long breaks. A
@@ -36,6 +38,11 @@ COUNT_MIN_GAP = 3.5  # a line sung after at least this much silence gets a count
 COUNT_SIZE = 56
 COUNT_STEP = 62  # px between dots
 COUNT_ABOVE = 84  # px from the centre of a line up to its dots
+SLIDE = 1.5  # seconds the slide-in takes; a line sung after at least this much silence gets one
+SLIDE_DIST = 120  # px it travels, the same for every line, so it always moves at one speed
+SLIDE_W, SLIDE_H = 24, 56
+# a line with a slide-in is kept narrow enough for the block to set off from on screen
+SLIDE_TEXT_W = min(MAX_TEXT_W, W - 2 * (SLIDE_DIST + SLIDE_W + 8))
 BAR_DELAY = 0.3  # seconds between the last line clearing and the break bar
 BAR_INTRO_START = 0.3  # the intro bar comes up with the title card
 BAR_MIN = 4.0  # a break too short to show the bar this long gets none
@@ -86,9 +93,9 @@ def _text_width(text: str, size: int, font_file: str | None, spacing: float = 1.
         try:
             from PIL import ImageFont
 
-            asc, desc = ImageFont.truetype(font_file, size).getmetrics()
-            em = size * size / max(1, asc + desc)
-            return ImageFont.truetype(font_file, round(em)).getlength(text) + spacing * len(text)
+            ref = ImageFont.truetype(font_file, 1000)  # big, so that rounding does not tell
+            asc, desc = ref.getmetrics()
+            return ref.getlength(text) * size / max(1, asc + desc) + spacing * len(text)
         except OSError:
             pass
     return len(text) * size * 0.48  # rough average glyph width
@@ -107,6 +114,12 @@ def _esc(text: str) -> str:
     return text.replace("\\", "\u29f5").replace("{", "(").replace("}", ")")
 
 
+def _after_pause(lines: list[dict], i: int) -> bool:
+    """Whether line i is sung after a silence long enough for a slide-in."""
+    end = lines[i - 1]["words"][-1]["end"] if i else 0.0
+    return lines[i]["words"][0]["start"] - end >= SLIDE - 0.001  # tolerance for float word times
+
+
 def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
     """(show, hide, slot) for every line, with no two lines in the same slot at once.
 
@@ -121,6 +134,8 @@ def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
     first = [lines[p[0]]["words"][0]["start"] for p in pairs]
     end = [lines[p[-1]]["words"][-1]["end"] for p in pairs]
     section = [lines[p[0]].get("section", 0) for p in pairs]
+    # how long before its first word a pair must have faded in: a slide-in needs its line up
+    lead = [SLIDE if _after_pause(lines, p[0]) else NEXT_EARLY for p in pairs]
 
     show: list[float] = []
     hide: list[float] = []
@@ -129,15 +144,16 @@ def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
         if not n or section[n] != section[n - 1]:
             opening = up = first[n] - LEAD_IN
         else:  # once the pair before is being sung, or sooner if that leaves too little time
-            up = max(opening, min(first[n - 1] + FADE, first[n] - NEXT_EARLY - FADE))
+            up = max(opening, min(first[n - 1] + FADE, first[n] - lead[n] - FADE))
         stays = n + 1 < len(pairs) and section[n + 1] == section[n]
         hide.append(first[n + 1] + FADE if stays else end[n] + LINGER)
         if n >= 2:  # the pair two back had this half of the screen
             # the earliest it may leave: the next pair has started, or before a break, its last word
             floor = end[n - 2] + 0.05
             if section[n - 2] == section[n - 1]:
-                floor = max(floor, min(first[n - 1] + FADE, first[n] - 0.2))
-            up = max(up, floor, min(hide[n - 2], first[n] - NEXT_EARLY - FADE))
+                latest = first[n] - (SLIDE + FADE if lead[n] == SLIDE else 0.2)
+                floor = max(floor, min(first[n - 1] + FADE, latest))
+            up = max(up, floor, min(hide[n - 2], first[n] - lead[n] - FADE))
             hide[n - 2] = min(hide[n - 2], up)
         show.append(max(0.0, up))
 
@@ -199,6 +215,7 @@ Style: Lyric,{family},{LYRIC_SIZE},{hi},{tx},{ol},&H80000000,-1,0,0,0,100,100,1,
 Style: Title,{family},112,{tx},{tx},{ol},&H80000000,-1,0,0,0,100,100,2,0,1,5,3,5,60,60,0,1
 Style: Sub,{family},54,{sub},{sub},{ol},&H80000000,0,0,0,0,100,100,6,0,1,3,2,5,60,60,0,1
 Style: Count,{family},{COUNT_SIZE},{hi},{hi},{ol},&H80000000,-1,0,0,0,100,100,0,0,1,4,2,5,60,60,0,1
+Style: SlideIn,{family},20,{hi},{hi},{ol},&H80000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 Style: BreakBar,{family},20,{hi},{hi},{ol},&H80000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
 [Events]
@@ -246,21 +263,32 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         add(t0, t1, "BreakBar", r"{%s\1c%s&%s\p1}%s{\p0}" % (place, hi, reveal, pill), layer=1)
 
     prev_end = 0.0
-    for ln, (show, hide, slot) in zip(lines, line_windows(lines)):
+    for i, (ln, (show, hide, slot)) in enumerate(zip(lines, line_windows(lines))):
         words = ln["words"]
         plain = " ".join(w["text"] for w in words)
         width = _text_width(plain, LYRIC_SIZE, font_file)
         size = ""
-        if width > MAX_TEXT_W:  # the letter spacing (1 px each) does not shrink with the font
-            size = r"\fs%d" % int(LYRIC_SIZE * (MAX_TEXT_W - len(plain)) / (width - len(plain)))
+        slide = _after_pause(lines, i)
+        max_w = SLIDE_TEXT_W if slide else MAX_TEXT_W
+        if width > max_w:  # the letter spacing (1 px each) does not shrink with the font
+            fs = int(LYRIC_SIZE * (max_w - len(plain)) / (width - len(plain)))
+            size = r"\fs%d" % fs
+            width = _text_width(plain, fs, font_file)  # rounding the size down narrows the line
         first = words[0]["start"]
         if first - prev_end >= COUNT_MIN_GAP:
             # dots above the start of the line, vanishing right to left; the last at the first word
-            left = W / 2 - min(width, MAX_TEXT_W) / 2 + COUNT_SIZE / 4
+            left = W / 2 - width / 2 + COUNT_SIZE / 4
             y = SLOT_Y[slot] - COUNT_ABOVE
             for k in range(COUNT_DOTS):
                 add(max(show, first - COUNT_DOTS), first - k, "Count",
                     r"{\an5\pos(%d,%d)}●" % (round(left + k * COUNT_STEP), y), layer=2)
+        if slide:
+            # its front edge reaches the start of the line exactly on the first word
+            x = round(W / 2 - width / 2) - SLIDE_W
+            y = SLOT_Y[slot] - SLIDE_H // 2
+            t0 = first - SLIDE
+            add(t0, first, "SlideIn", r"{\an7\move(%d,%d,%d,%d,0,%d)\p1}m 0 0 l %d 0 %d %d 0 %d{\p0}" % (
+                x - SLIDE_DIST, y, x, y, (_cs(first) - _cs(t0)) * 10, SLIDE_W, SLIDE_W, SLIDE_H, SLIDE_H), layer=2)
         prev_end = words[-1]["end"]
         text = r"{\an5\pos(960,%d)\fad(%d,%d)%s}" % (SLOT_Y[slot], FADE * 1000, FADE * 1000, size)
         text += r"{\k%d}" % _cs(words[0]["start"] - show)

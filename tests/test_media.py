@@ -86,3 +86,21 @@ def test_countdown_sits_clear_of_the_lyrics_above_the_start_of_its_line(tmp_path
     # above its own line, starting near its left edge
     own = text[rows.max():rows.max() + 100]
     assert own.any() and abs(own.any(axis=0).nonzero()[0].min() - cols.min()) < 60
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("text", ["Hello", "And", "wonderful " * 12,
+                                  "Whatever turns you on my darling, whatever keeps you up at night"])  # short, and shrunk
+def test_slide_in_arrives_touching_the_first_letter(tmp_path, doc, text):
+    doc["lines"][0]["words"][0]["text"] = text.strip()
+    first = doc["lines"][0]["words"][0]["start"]
+    ass = subtitles.build_ass(doc)
+    letters = _ink(tmp_path, ass, "Lyric", first - 0.1)[:270]  # the top line only
+    start = _ink(tmp_path, ass, "SlideIn", first - 1.5)
+    end = _ink(tmp_path, ass, "SlideIn", first - 0.1)  # 8 px short of arriving
+    assert start.any() and start.sum() == pytest.approx(end.sum(), rel=0.05)  # whole, on screen
+    rows, cols = end.nonzero()
+    gap = letters[rows.min():rows.max() + 1].any(axis=0).nonzero()[0].min() - cols.max() - 1
+    gap -= 8  # what is left to travel
+    # measured to the letter's fill: the front edge arrives within its outline
+    assert abs(gap) <= subtitles.LYRIC_OUTLINE + 2
