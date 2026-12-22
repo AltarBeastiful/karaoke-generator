@@ -51,7 +51,9 @@ class App:
         self.thread = threading.Thread(target=self.server.run, daemon=True)
 
     def _run(self, job_id, d, progress):
-        sf.write(d / "instrumental.wav", np.zeros(int(self.doc["duration"] * 8000), dtype="float32"), 8000)
+        silence = np.zeros(int(self.doc["duration"] * 8000), dtype="float32")
+        for stem in ("instrumental.wav", "vocals.wav"):
+            sf.write(d / stem, silence, 8000)
         (d / "timing.json").write_text(json.dumps(self.doc))
         (d / "karaoke.mp4").write_bytes(b"mp4")
 
@@ -346,7 +348,7 @@ def test_arrows_nudge_instead_of_seeking_when_the_audio_has_focus(serve, page):
     page.locator("#au").focus()
     press(page, "ArrowRight")
     expect(selected(page)).to_have_text("there: 4.55 s")
-    assert page.evaluate("document.getElementById('au').currentTime") == 4.0
+    expect_playing_from(page, 3.0)  # the line's replay, not a seek of a few seconds from 4 s
 
 
 def test_break_bar_in_the_preview_follows_a_saved_edit(serve, page):
@@ -361,3 +363,146 @@ def test_break_bar_in_the_preview_follows_a_saved_edit(serve, page):
     page.get_by_role("button", name="Edit timing").click()
     seek(page, 26.0)  # the bar used to end at 25 s, when these lyrics appeared
     expect(page.locator("#bar")).to_have_css("opacity", "1")
+
+
+def audio(page, name):
+    """What one of the two players is doing: "au" the instrumental, "vo" the vocals."""
+    return page.locator(f"#{name}").evaluate(
+        "a => ({playing: !a.paused, time: a.currentTime, muted: a.muted, rate: a.playbackRate,"
+        " keeps_pitch: a.preservesPitch, ready: a.readyState})")
+
+
+def play(page):
+    page.wait_for_function("document.getElementById('au').readyState > 0")
+    page.evaluate("document.getElementById('au').play()")
+    page.wait_for_function("!document.getElementById('vo').paused")
+
+
+def test_edit_mode_plays_the_vocals_and_can_drop_them(serve, page):
+    edit(page, serve())
+    play(page)
+    vocals = page.get_by_role("button", name="Vocals")
+    expect(vocals).to_have_attribute("aria-pressed", "true")
+    assert not audio(page, "vo")["muted"]
+    vocals.click()  # instrumental only
+    expect(vocals).to_have_attribute("aria-pressed", "false")
+    assert audio(page, "vo")["muted"]
+    assert audio(page, "au")["playing"]
+    vocals.click()
+    assert not audio(page, "vo")["muted"]
+    page.get_by_role("button", name="Edit timing").click()  # the preview is instrumental only
+    page.wait_for_function("document.getElementById('vo').muted")
+
+
+def expect_in_step(page):
+    page.wait_for_function("""() => {
+        const au = document.getElementById('au'), vo = document.getElementById('vo');
+        return au.paused === vo.paused && au.playbackRate === vo.playbackRate
+            && !au.seeking && !vo.seeking && Math.abs(au.currentTime - vo.currentTime) < 0.15;
+    }""")
+
+
+def test_vocals_stay_in_step_through_seeking_speed_changes_and_pauses(serve, page):
+    edit(page, serve())
+    seek(page, 12.0)  # before playing: the vocals start from the same place
+    play(page)
+    expect_in_step(page)
+    assert audio(page, "vo")["time"] >= 12.0
+    seek(page, 3.0)
+    expect_in_step(page)
+    assert audio(page, "vo")["time"] < 10
+    page.evaluate("document.getElementById('au').playbackRate = 0.5")  # as the browser's own menu does
+    expect_in_step(page)
+    page.evaluate("document.getElementById('vo').currentTime += 2")  # drifted apart
+    expect_in_step(page)
+    page.evaluate("document.getElementById('au').pause()")
+    expect_in_step(page)
+    seek(page, 7.0)  # while paused
+    expect_in_step(page)
+
+
+def test_half_and_three_quarter_speed_keep_the_pitch(serve, page):
+    edit(page, serve())
+    play(page)
+    for name, rate in (("½×", 0.5), ("¾×", 0.75), ("1×", 1.0)):
+        button = page.get_by_role("button", name=name, exact=True)
+        button.click()
+        expect(button).to_have_attribute("aria-pressed", "true")
+        expect_in_step(page)
+        for player in ("au", "vo"):
+            assert audio(page, player)["rate"] == rate
+            assert audio(page, player)["keeps_pitch"]
+    page.get_by_role("button", name="½×").click()
+    toggle = page.get_by_role("button", name="Edit timing")
+    toggle.click()  # the preview always plays at full speed
+    assert audio(page, "au")["rate"] == 1
+    toggle.click()
+    assert audio(page, "au")["rate"] == 0.5
+
+
+def expect_playing_from(page, t):
+    page.wait_for_function(f"""() => {{ const au = document.getElementById('au');
+        return !au.paused && au.currentTime >= {t} && au.currentTime < {t} + 1; }}""")
+
+
+def stop_at(page, t):
+    seek(page, t)
+    page.evaluate("document.getElementById('au').pause()")
+
+
+def test_replay_plays_the_selected_words_line_from_a_second_before(serve, page):
+    edit(page, serve())
+    replay = page.get_by_role("button", name="Replay line")
+    expect(replay).to_be_disabled()
+    word(page, "me").click()  # its line starts at 6.5 s
+    stop_at(page, 16.0)
+    replay.click()
+    expect_playing_from(page, 5.5)
+    expect_in_step(page)
+
+
+def test_a_nudge_replays_the_line_from_a_second_before(serve, page):
+    edit(page, serve())
+    word(page, "me").click()
+    stop_at(page, 16.0)
+    press(page, "ArrowRight")
+    expect_playing_from(page, 5.5)
+    stop_at(page, 16.0)
+    press(page, "Shift+ArrowLeft")  # the line now starts at 6.45 s
+    expect_playing_from(page, 5.45)
+
+
+def long_doc():
+    """40 lines of one word, 2 s apart: far more than fit on the screen."""
+    doc = make_doc(duration=100.0)
+    doc["lines"] = [{"text": f"word{i}", "section": i // 4, "words": [
+        {"text": f"word{i}", "start": 5.0 + 2 * i, "end": 5.4 + 2 * i, "confidence": 0.5, "flags": []}]}
+        for i in range(40)]
+    doc["pauses"] = []
+    return doc
+
+
+def expect_in_view(page, text):
+    """Between the tools at the top and the audio control at the bottom."""
+    page.wait_for_function("""text => {
+        const b = [...document.querySelectorAll('#lines button')].find(b => b.textContent === text);
+        const r = b.getBoundingClientRect();
+        return r.top >= document.getElementById('tools').getBoundingClientRect().bottom
+            && r.bottom <= document.getElementById('au').getBoundingClientRect().top;
+    }""", arg=text)
+
+
+def test_the_list_scrolls_to_keep_the_line_being_sung_in_view(serve, page):
+    edit(page, serve(long_doc()))
+    expect(word(page, "word30")).not_to_be_in_viewport()
+    seek(page, 65.5)
+    expect_in_view(page, "word30")
+    seek(page, 7.5)
+    expect_in_view(page, "word1")
+    play(page)
+    seek(page, 84.8)  # playing on into the last line
+    expect_in_view(page, "word39")
+    # scrolled by hand, it stays put until the song reaches another line
+    page.evaluate("document.getElementById('au').pause(); scrollTo(0, 0)")
+    page.wait_for_timeout(300)
+    assert page.evaluate("scrollY") == 0

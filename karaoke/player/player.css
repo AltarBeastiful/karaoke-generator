@@ -19,3 +19,4 @@
  .line button.s{color:var(--hi)}
  .line button[aria-pressed=true]{background:#4a3a6e;border-color:#fff}
  audio{z-index:2}
+ #tools [aria-pressed=true]{border-color:var(--hi)}

@@ -2,15 +2,20 @@
 // line and moves word starts. The page defines C (URLs and break bar times) before this.
 const STEP = 0.05;  // one nudge
 const GAP = 0.12;   // nudged words stay this far apart
+const DRIFT = 0.08; // the vocals are put back in step when further off than this
+const LEAD = 1;     // a replay starts this long before the line
 const $ = id => document.getElementById(id);
-const au = $('au');
+const au = $('au');    // the instrumental: what the controls and the lyrics go by
+const vo = $('vo');    // the vocals, loaded and heard in edit mode only, following au
 
 let doc;              // the timing document: edited in place and sent back whole
 let lines = [];       // per line, its words as below
 let words = [];       // {data: the doc's word, line, saved: start last saved, span: preview, button: editor}
 let flagged = new Set();
 let selected = null;
+let sungLine = -1;   // the line the list last followed the song to
 let history = [];     // unsaved edits, each a list of [word, its editable fields before the edit]
+let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental at full speed
 let saving = false, rendering = false, renderFailed = false;
 
 const ms = x => Math.round(x * 1000) / 1000;
@@ -56,6 +61,7 @@ function show() {
     w.button.setAttribute('aria-pressed', w === selected);
   }
   if (selected) $('selected').textContent = selected.data.text + ': ' + selected.data.start.toFixed(2) + ' s';
+  $('replay').disabled = !selected;
   $('undo').disabled = !history.length;
   $('save').disabled = saving || rendering || !(dirty() || renderFailed);
   light();
@@ -83,6 +89,14 @@ function nudge(group, direction) {
   history.push(group.map(w => [w, editable(w)]));
   for (const w of group) w.data.start = ms(w.data.start + delta);
   show();
+  replay();
+}
+
+// play the selected word's line, to hear it in context
+function replay() {
+  if (!selected) return;
+  au.currentTime = Math.max(0, lines[selected.line][0].data.start - LEAD);
+  au.play().catch(() => {});
 }
 
 function undo() {
@@ -186,15 +200,64 @@ function preview(t) {
   if (bar) $('fill').style.width = 100 * (t - bar.start) / (bar.end - bar.start) + '%';
 }
 
+// set the players up for the mode and the choices made in edit mode
+function sound() {
+  au.playbackRate = au.defaultPlaybackRate = document.body.classList.contains('edit') ? speed : 1;
+  $('vocals').setAttribute('aria-pressed', vocals);
+  for (const b of $('speeds').children) b.setAttribute('aria-pressed', +b.dataset.rate === speed);
+  follow();
+}
+
+// keep the vocals doing what the instrumental does
+function follow() {
+  if (!vo.src) return;
+  vo.muted = au.muted || !vocals || !document.body.classList.contains('edit');
+  vo.volume = au.volume;
+  vo.playbackRate = au.playbackRate;
+  if (au.paused) {
+    vo.pause();
+  } else if (vo.paused || Math.abs(vo.currentTime - au.currentTime) > DRIFT) {
+    vo.currentTime = au.currentTime;
+    vo.play().catch(() => {});
+  }
+}
+
+for (const event of ['play', 'pause', 'volumechange', 'ratechange', 'timeupdate']) au.addEventListener(event, follow);
+au.addEventListener('seeking', () => { if (vo.src) vo.currentTime = au.currentTime; });
+
+// When the song reaches another line, bring it into view in the list, unless it is there already.
+function scrollToSung() {
+  if (!document.body.classList.contains('edit')) return;
+  const i = Math.max(0, lines.findLastIndex(l => l[0].data.start <= au.currentTime));
+  if (i === sungLine) return;
+  sungLine = i;
+  const row = lines[i][0].button.parentElement, r = row.getBoundingClientRect();
+  if (r.top < $('tools').getBoundingClientRect().bottom || r.bottom > au.getBoundingClientRect().top) {
+    row.scrollIntoView({block: 'center'});
+  }
+}
+
 function tick() {
   preview(au.currentTime);
   light();
+  scrollToSung();
   requestAnimationFrame(tick);
 }
 
 $('toggle').onclick = () => {
-  $('toggle').setAttribute('aria-pressed', document.body.classList.toggle('edit'));
+  const editing = document.body.classList.toggle('edit');
+  $('toggle').setAttribute('aria-pressed', editing);
+  if (editing && !vo.src) vo.src = C.vocals;
+  sungLine = -1;
+  sound();
 };
+$('vocals').onclick = () => {
+  vocals = !vocals;
+  sound();
+};
+for (const b of $('speeds').children) b.onclick = () => { speed = +b.dataset.rate; sound(); };
+au.preservesPitch = vo.preservesPitch = true;
+$('replay').onclick = replay;
 $('undo').onclick = undo;
 $('save').onclick = save;
 
