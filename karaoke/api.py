@@ -6,7 +6,7 @@ GET    /jobs                    list jobs
 GET    /jobs/{id}               status, stage, error, review list, file links
 GET    /jobs/{id}/timing        the timing document (JSON)
 PUT    /jobs/{id}/timing        corrected timing -> re-render only (no AI)
-GET    /jobs/{id}/files/{name}  karaoke.mp4, karaoke.ass, timing.json, instrumental.wav, vocals.wav, lyrics_used.txt
+GET    /jobs/{id}/files/{name}  karaoke.mp4, karaoke.ass, timing.json, instrumental.wav, vocals.wav, mix.wav, lyrics_used.txt
 GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from timing.json;
                                 rebuilds vocals and instrumental first if they were cleared
 DELETE /jobs/{id}
@@ -35,7 +35,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
 
 from . import finder, media, pipeline, review, subtitles, timing, web
-from .jobs import ACTIVE, REBUILD, JobStore
+from .jobs import ACTIVE, MIX, REBUILD, STEMS, JobStore
 from .lyrics import LyricsError, parse
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif"}
@@ -46,6 +46,7 @@ FILES = {
     "timing.json": "application/json",
     "instrumental.wav": "audio/wav",
     "vocals.wav": "audio/wav",
+    MIX: "audio/wav",
     "lyrics_used.txt": "text/plain; charset=utf-8",
 }
 MAX_UPLOAD = int(float(os.environ.get("KARAOKE_MAX_UPLOAD_MB", "80")) * 1024 * 1024)
@@ -283,6 +284,11 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         if name not in FILES:
             raise HTTPException(404, "no such file")
         p = store.dir(job_id) / name
+        if name == MIX:
+            with store.lock:  # one maker at a time, and no clean-up in between
+                stems = [store.dir(job_id) / n for n in STEMS]
+                if not p.exists() and all(s.exists() for s in stems):
+                    media.mix(*stems, p)
         if not p.exists():
             raise HTTPException(404, "file not ready")
         return FileResponse(p, media_type=FILES[name], filename=name)

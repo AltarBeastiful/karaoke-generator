@@ -170,7 +170,7 @@ def player_html(job_id: str, key: str = "", bars: list | None = None, highlight:
     hi = "#" + highlight.strip().lstrip("#")  # ASS colours may omit the "#", CSS may not
     q = ("?key=" + quote(key, safe="")) if key else ""
     cfg = json.dumps({"timing": f"../{job_id}/timing{q}", "audio": f"../{job_id}/files/instrumental.wav{q}",
-                      "vocals": f"../{job_id}/files/vocals.wav{q}", "job": f"../{job_id}{q}", "video": f"../{job_id}/files/karaoke.mp4{q}",
+                      "mix": f"../{job_id}/files/mix.wav{q}", "job": f"../{job_id}{q}", "video": f"../{job_id}/files/karaoke.mp4{q}",
                       "bars": [b._asdict() for b in bars or []],
                       "fade": subtitles.BAR_FADE / 1000, "gap": timing.MIN_GAP})
     html, css, js = (PLAYER.joinpath(f"player.{ext}").read_text(encoding="utf-8") for ext in ("html", "css", "js"))

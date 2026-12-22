@@ -21,6 +21,7 @@ ACTIVE = ("queued", "running")
 DAY = 24 * 3600
 DECODED = "song.wav"  # the decoded copy of the upload, only needed while processing
 STEMS = ("instrumental.wav", "vocals.wav")  # cached: cleared when unused, rebuilt when needed
+MIX = "mix.wav"  # the two stems as one track, for the editor: made on demand, cleared with them
 STEM_KEY = "stems.key"  # names the shared cache entry the karaoke's stems came from
 REBUILD = "rebuild"  # the action that brings the stems back
 
@@ -143,7 +144,7 @@ class JobStore:
                 unused.append(job["id"])
         for job_id in unused:
             if entries[job_id] is None or entries[job_id] not in kept:
-                for name in STEMS:
+                for name in (*STEMS, MIX):
                     (self.dir(job_id) / name).unlink(missing_ok=True)
         for entry in self.cache_dir.iterdir():
             # its own age too: a karaoke being processed may have only just taken it
