@@ -4,12 +4,16 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Each entry shows title (or the uploaded file's name, or "untitled"), artist, date, status (with stage while running) and flagged-word count
-- [ ] The list updates by itself while something is queued or running
-- [ ] Download and preview links work on a server with an access key
-- [ ] Delete asks for confirmation first
-- [ ] The upload form and the list link to each other
-- [ ] The page fits a phone screen
-- [ ] Browser test covers the entries, the links carrying the key and the delete confirmation
+- [x] Each entry shows title (or the uploaded file's name, or "untitled"), artist, date, status (with stage while running) and flagged-word count
+- [x] The list updates by itself while something is queued or running
+- [x] Download and preview links work on a server with an access key
+- [x] Delete asks for confirmation first
+- [x] The upload form and the list link to each other
+- [x] The page fits a phone screen
+- [x] Browser test covers the entries, the links carrying the key and the delete confirmation
+
+## Answer
+
+Implemented and merged into `main`; 215 tests pass.

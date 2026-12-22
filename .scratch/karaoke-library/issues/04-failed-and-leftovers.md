@@ -4,11 +4,15 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The decoded copy is removed after success and after failure, including existing leftovers
-- [ ] A failed karaoke with no video is removed entirely after 7 days; the age is a server setting
-- [ ] A karaoke that has a video is never removed, even if its latest re-render failed
-- [ ] Queued and running karaoke are never touched
-- [ ] Clean-up runs at startup and periodically
-- [ ] API tests run the clean-up at a chosen time
+- [x] The decoded copy is removed after success and after failure, including existing leftovers
+- [x] A failed karaoke with no video is removed entirely after 7 days; the age is a server setting
+- [x] A karaoke that has a video is never removed, even if its latest re-render failed
+- [x] Queued and running karaoke are never touched
+- [x] Clean-up runs at startup and periodically
+- [x] API tests run the clean-up at a chosen time
+
+## Answer
+
+Implemented and merged into `main`; 215 tests pass.

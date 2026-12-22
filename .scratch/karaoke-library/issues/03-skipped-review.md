@@ -4,10 +4,14 @@
 
 **Blocked by:** 01, 02.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The box is ticked on the web form and can be unticked; API and command-line defaults stay off
-- [ ] A missing command, timeout, login error or usage limit still produces the video
-- [ ] The reason is recorded on the karaoke and shown in the list
-- [ ] A proposal rejected by the existing checks does not count as a skipped review
-- [ ] Tested with a fake review command
+- [x] The box is ticked on the web form and can be unticked; API and command-line defaults stay off
+- [x] A missing command, timeout, login error or usage limit still produces the video
+- [x] The reason is recorded on the karaoke and shown in the list
+- [x] A proposal rejected by the existing checks does not count as a skipped review
+- [x] Tested with a fake review command
+
+## Answer
+
+Implemented and merged into `main`; 215 tests pass.
