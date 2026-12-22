@@ -4,13 +4,13 @@
 
 **Blocked by:** 03: it depends on where and when lines appear.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Shown for every line that follows 1.5 s or more of silence, the first line of the song included
-- [ ] Never shown in the middle of a line or after a shorter silence
-- [ ] It always takes 1.5 s, at the same speed, and arrives exactly on the word's start
-- [ ] Its line is on screen for the whole slide
-- [ ] It stays on screen for long lines that fill the width
-- [ ] It ends on the same instant as the last countdown dot
-- [ ] Frames checked at the start, middle and end of a slide
-- [ ] The README matches the behaviour
+- [x] Shown for every line that follows 1.5 s or more of silence, the first line of the song included
+- [x] Never shown in the middle of a line or after a shorter silence
+- [x] It always takes 1.5 s, at the same speed, and arrives exactly on the word's start
+- [x] Its line is on screen for the whole slide
+- [x] It stays on screen for long lines that fill the width
+- [x] It ends on the same instant as the last countdown dot
+- [x] Frames checked at the start, middle and end of a slide
+- [x] The README matches the behaviour

@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Lyric text is about 15 % bigger than before, with a thicker outline
-- [ ] Long lines still shrink to fit the screen
-- [ ] The countdown still sits clear of the text and above the start of its line
-- [ ] Frames checked with a short and a very long line, on the default backdrop and a bright image
+- [x] Lyric text is about 15 % bigger than before, with a thicker outline
+- [x] Long lines still shrink to fit the screen
+- [x] The countdown still sits clear of the text and above the start of its line
+- [x] Frames checked with a short and a very long line, on the default backdrop and a bright image
