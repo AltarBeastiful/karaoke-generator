@@ -65,6 +65,7 @@ The image includes the Claude Code CLI for the optional LLM review. To let it us
 | `PUT` | `/jobs/{id}/timing` | corrected timing document → validated, then **re-render only** (no AI, ~1 min) |
 | `GET` | `/jobs/{id}/files/{name}` | `karaoke.mp4`, `karaoke.ass`, `timing.json`, `instrumental.wav`, `vocals.wav`, `lyrics_used.txt` |
 | `GET` | `/jobs/{id}/player` | instant browser preview: instrumental + live lyrics from `timing.json`, flagged words outlined, the break bar at the same times as in the video. **Edit timing** lists every line so you can move word starts and re-render |
+| `GET` | `/list` | a page of every karaoke, newest first: download its video, open its preview or delete it. Takes `?key=` |
 | `GET` | `/jobs` · `DELETE /jobs/{id}` · `GET /health` | |
 
 ```bash
@@ -80,6 +81,7 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_DATA` | `./data` | jobs and the stem cache |
 | `KARAOKE_API_KEY` | unset | when set, required as `X-API-Key` header (or `?key=` for browser links) |
 | `KARAOKE_WORKERS` | `1` | jobs processed in parallel |
+| `KARAOKE_FAILED_DAYS` | `7` | days after which a failed job with no video is removed |
 | `KARAOKE_MAX_SECONDS` | `720` | longest accepted song |
 | `KARAOKE_MAX_UPLOAD_MB` | `80` | largest accepted upload |
 | `KARAOKE_LLM_CMD` | `claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence` | command used when a job asks for `llm_review` |

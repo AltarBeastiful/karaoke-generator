@@ -11,16 +11,19 @@ GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from
 DELETE /jobs/{id}
 GET    /health
 GET    /                        a small upload form
+GET    /list                    every karaoke: download, preview, delete
 
 Set KARAOKE_API_KEY to require an "X-API-Key" header (or ?key= for links opened in a browser).
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import secrets
 import shutil
 import tempfile
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -52,9 +55,11 @@ Runner = Callable[[str, Path, Callable[[str], None]], None]
 
 
 def create_app(data_dir: str | Path | None = None, run: Runner | None = None, rerender: Runner | None = None,
-               workers: int | None = None, fetch_lyrics: Callable | None = None) -> FastAPI:
+               workers: int | None = None, fetch_lyrics: Callable | None = None,
+               clean_every: float = 3600) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
-    store = JobStore(data, workers=workers or int(os.environ.get("KARAOKE_WORKERS", "1")))
+    store = JobStore(data, workers=workers or int(os.environ.get("KARAOKE_WORKERS", "1")),
+                     failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")))
 
     def default_run(job_id, d, progress):
         doc = pipeline.run(d, store.cache_dir, progress)
@@ -66,10 +71,24 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
 
     actions = {"run": run or default_run, "render": rerender or default_rerender}
 
+    def clean_up_until(stop: threading.Event) -> None:
+        while True:
+            try:
+                store.clean_up()
+            except Exception:  # a clean-up that fails is tried again next time
+                logging.getLogger(__name__).exception("clean-up failed")
+            if stop.wait(clean_every):
+                return
+
     @asynccontextmanager
     async def lifespan(_app):
         store.resume(actions)  # re-queue jobs a restart interrupted
+        stop = threading.Event()
+        cleaner = threading.Thread(target=clean_up_until, args=(stop,), name="karaoke-clean-up", daemon=True)
+        cleaner.start()
         yield
+        stop.set()
+        cleaner.join()
         store.shutdown()
 
     app = FastAPI(title="karaoke-generator", version="0.1.0", lifespan=lifespan)
@@ -92,7 +111,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     def public(job: dict, request: Request) -> dict:
         d = store.dir(job["id"])
         base = str(request.base_url).rstrip("/") + f"/jobs/{job['id']}"
-        keep = ("id", "status", "stage", "error", "created", "updated", "finished", "options", "review", "changes")
+        keep = ("id", "status", "stage", "error", "created", "updated", "finished", "options", "review", "changes", "filename")
         out = {k: job.get(k) for k in keep}
         # jobs saved before an option existed report its default
         out["options"] = {**pipeline.Options().to_dict(), **(job.get("options") or {})}
@@ -118,6 +137,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     @app.get("/", response_class=HTMLResponse)
     def index():
         return web.INDEX_HTML
+
+    @app.get("/list", response_class=HTMLResponse)
+    def karaoke_list():
+        return web.LIST_HTML
 
     @app.post("/lyrics/search", dependencies=[Depends(auth)])
     async def search_lyrics(
@@ -194,7 +217,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         (d / "lyrics.txt").write_text(lyrics, encoding="utf-8")
         (d / "options.json").write_text(json.dumps(opts.to_dict(), indent=1))
         now = time.time()
-        store.save({"id": job_id, "status": "queued", "created": now, "updated": now, "options": opts.to_dict()})
+        store.save({"id": job_id, "status": "queued", "created": now, "updated": now, "options": opts.to_dict(),
+                    "filename": Path(audio.filename).name})
         store.submit(job_id, "run", actions["run"])
         return public(store.get(job_id), request)
 
