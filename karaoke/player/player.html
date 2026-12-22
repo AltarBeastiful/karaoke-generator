@@ -10,11 +10,17 @@ __CSS__</style></head><body>
 <div class="l" id="a"></div><div class="l" id="b"></div><div id="bar"><div id="fill"></div></div>
 <main id="editor">
  <div id="tools">
-  <span id="selected">Click a word to select it.</span>
-  <button id="replay" disabled>Replay line</button>
-  <button id="mark" disabled>Mark as right</button>
-  <button id="undo" disabled>Undo</button>
-  <button id="save" disabled>Save</button>
+  <span id="selected">Select a word to fix its start.</span>
+  <div id="actions">
+   <button id="tap" disabled>Tap</button>
+   <button id="earlier" disabled>Earlier</button>
+   <button id="later" disabled>Later</button>
+   <button id="replay" disabled>Replay line</button>
+   <button id="mark" disabled>Mark as right</button>
+   <button id="next" disabled>Next flagged</button>
+   <button id="undo" disabled>Undo</button>
+   <button id="save" disabled>Save</button>
+  </div>
   <button id="vocals" aria-pressed="true">Vocals</button>
   <span id="speeds" role="group" aria-label="Speed"><button data-rate="0.5" aria-pressed="false">½×</button>
    <button data-rate="0.75" aria-pressed="false">¾×</button> <button data-rate="1" aria-pressed="true">1×</button></span>

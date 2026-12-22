@@ -105,9 +105,8 @@ def serve(tmp_path, monkeypatch):
         a.stop()
 
 
-@pytest.fixture
-def page(browser):
-    context = browser.new_context()
+def open_page(browser, **options):
+    context = browser.new_context(**options)
     page = context.new_page()
     page.set_default_timeout(8000)
     errors = []
@@ -115,6 +114,17 @@ def page(browser):
     yield page
     context.close()
     assert not errors
+
+
+@pytest.fixture
+def page(browser):
+    yield from open_page(browser)
+
+
+@pytest.fixture
+def phone(browser):
+    """A phone held upright: narrow, and touched rather than clicked."""
+    yield from open_page(browser, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
 
 
 def edit(page, app):
@@ -592,11 +602,16 @@ def test_the_list_scrolls_to_keep_the_line_being_sung_in_view(serve, page):
     assert page.evaluate("scrollY") == 0
 
 
-def tap_at(page, t):
-    """Press Space with the song playing and at `t` seconds: the player's clock is held there."""
+def hold_clock(page, t):
+    """Make the song look as if it is playing and at `t` seconds, whenever it is asked."""
     page.evaluate("""t => { const au = document.getElementById('au');
         Object.defineProperty(au, 'currentTime', {configurable: true, get: () => t, set: () => {}});
         Object.defineProperty(au, 'paused', {configurable: true, get: () => false}); }""", t)
+
+
+def tap_at(page, t):
+    """Press Space with the song playing and at `t` seconds."""
+    hold_clock(page, t)
     press(page, "Space")
 
 
@@ -764,3 +779,107 @@ def test_the_correction_can_be_changed_and_is_remembered(serve, page):
     word(page, "my").click()
     tap_at(page, 5.35)
     expect(word(page, "my")).to_have_attribute("title", "5.10s")
+
+
+def button(page, name):
+    return page.get_by_role("button", name=name, exact=True)
+
+
+def test_the_buttons_do_on_a_phone_what_the_keys_do(serve, phone):
+    app = serve(flagged_doc())
+    edit(phone, app)
+    button(phone, "Next flagged").tap()
+    expect(selected(phone)).to_have_text("there: 4.50 s")
+    button(phone, "Mark as right").tap()
+    button(phone, "Next flagged").tap()
+    expect(selected(phone)).to_have_text("sing: 6.50 s")
+
+    word(phone, "there").tap()
+    button(phone, "Later").tap()
+    button(phone, "Later").tap()
+    expect(selected(phone)).to_have_text("there: 4.60 s")
+    button(phone, "Earlier").tap()
+    expect(selected(phone)).to_have_text("there: 4.55 s")
+    button(phone, "Undo").tap()
+    expect(selected(phone)).to_have_text("there: 4.60 s")
+
+    stop_at(phone, 16.0)
+    button(phone, "Replay line").tap()
+    expect_playing_from(phone, 3.0)
+
+    word(phone, "my").tap()
+    hold_clock(phone, 5.3)
+    button(phone, "Tap").tap()
+    expect(selected(phone)).to_have_text("friend: 5.50 s")
+    button(phone, "Save").tap()
+    expect(status(phone)).to_contain_text("New video ready")
+    assert starts(app)[:5] == [4.0, 4.6, 5.2, 5.5, 6.5]
+    assert stored(app)[1]["checked"]
+
+
+def test_the_tap_button_counts_from_the_moment_it_is_pressed(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    hold_clock(page, 4.8)
+    button(page, "Tap").hover()
+    page.mouse.down()  # waiting for the release would make every word late
+    expect(selected(page)).to_have_text("my: 5.00 s")
+    page.mouse.up()
+    expect(selected(page)).to_have_text("my: 5.00 s")  # one press, one tap
+
+
+def test_the_buttons_wait_for_something_to_work_on(serve, phone):
+    edit(phone, serve())
+    for name in ("Tap", "Earlier", "Later", "Replay line", "Mark as right", "Next flagged", "Undo", "Save"):
+        expect(button(phone, name)).to_be_disabled()
+
+
+ACTIONS = ("Tap", "Earlier", "Later", "Replay line", "Mark as right", "Next flagged", "Undo", "Save")
+
+
+def box(locator):
+    return locator.evaluate("e => e.getBoundingClientRect().toJSON()")
+
+
+@pytest.mark.parametrize("size", [(390, 844), (320, 568), (844, 390)], ids=["upright", "small", "sideways"])
+def test_edit_mode_fits_a_narrow_screen(serve, phone, size):
+    doc = long_doc()
+    doc["lines"][0] = make_doc()["lines"][0] | {"text": "supercalifragilistic " * 6}
+    doc["lines"][0]["words"] = [{"text": "supercalifragilistic", "start": 0.2 * i, "end": 0.2 * i + 0.1,
+                                 "confidence": 0.5, "flags": []} for i in range(6)]
+    phone.set_viewport_size({"width": size[0], "height": size[1]})
+    edit(phone, serve(doc))
+    assert phone.evaluate("document.documentElement.scrollWidth") <= size[0]  # nothing off to the side
+    toggle = box(button(phone, "Edit timing"))
+    for control in phone.locator("#tools > :not(#actions):visible, #speeds button").all():
+        b = box(control)  # the way out of edit mode covers nothing
+        assert (b["left"] >= toggle["right"] or b["right"] <= toggle["left"] or b["top"] >= toggle["bottom"]
+                or b["bottom"] <= toggle["top"] or not b["width"]), control.inner_text()
+    lyric = word(phone, "word1")
+    assert float(lyric.evaluate("e => parseFloat(getComputedStyle(e).fontSize)")) >= 18
+    assert box(lyric)["height"] >= 36  # big enough for a finger
+    lyric.tap()
+    phone.evaluate("scrollTo(0, document.body.scrollHeight / 2)")  # the buttons stay at hand
+    player = box(phone.locator("#au"))
+    for name in ACTIONS:
+        b = box(button(phone, name))
+        assert b["height"] >= 44 and b["width"] >= 44, name
+        assert 0 <= b["left"] and b["right"] <= size[0] and b["bottom"] <= player["top"], name
+    # at the end of the list, the last word is clear of the buttons
+    phone.evaluate("scrollTo(0, document.body.scrollHeight)")
+    assert box(word(phone, "word39"))["bottom"] <= box(button(phone, "Tap"))["top"]
+    # more than half of the screen's height is left for the lyrics, or a third of one held sideways
+    free = box(button(phone, "Tap"))["top"] - box(phone.locator("#tools"))["bottom"]
+    assert free >= size[1] * (0.45 if size[1] > 600 else 0.25 if size[1] > 400 else 0.2)
+
+
+def test_the_line_being_sung_stays_clear_of_the_buttons_on_a_phone(serve, phone):
+    edit(phone, serve(long_doc()))
+    for t, text in ((65.5, "word30"), (7.5, "word1"), (25.5, "word10"), (29.5, "word12")):
+        seek(phone, t)
+        phone.wait_for_function("""text => {
+            const b = [...document.querySelectorAll('#lines button')].find(b => b.textContent === text);
+            const r = b.getBoundingClientRect();
+            return r.top >= document.getElementById('tools').getBoundingClientRect().bottom
+                && r.bottom <= document.getElementById('actions').getBoundingClientRect().top;
+        }""", arg=text)

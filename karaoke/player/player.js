@@ -69,10 +69,11 @@ function show() {
     w.button.setAttribute('aria-pressed', w === selected);
   }
   if (selected) $('selected').textContent = selected.data.text + ': ' + selected.data.start.toFixed(2) + ' s';
-  $('replay').disabled = !selected;
+  for (const id of ['tap', 'earlier', 'later', 'replay']) $(id).disabled = !selected;
   const left = words.filter(isFlagged).length;
   $('flags').textContent = left ? left + ' flagged word' + (left > 1 ? 's' : '') + ' left' : 'No flagged words left';
   $('mark').disabled = !(selected && isFlagged(selected));
+  $('next').disabled = !left;
   $('undo').disabled = !history.length;
   $('save').disabled = saving || rendering || !(dirty() || renderFailed);
   light();
@@ -295,7 +296,10 @@ function scrollToSung() {
   if (i === sungLine) return;
   sungLine = i;
   const row = lines[i][0].button.parentElement, r = row.getBoundingClientRect();
-  if (r.top < $('tools').getBoundingClientRect().bottom || r.bottom > au.getBoundingClientRect().top) {
+  // on a phone the buttons lie above the audio control; elsewhere their box is empty
+  const dock = $('actions').getBoundingClientRect();
+  const floor = dock.height ? dock.top : au.getBoundingClientRect().top;
+  if (r.top < $('tools').getBoundingClientRect().bottom || r.bottom > floor) {
     row.scrollIntoView({block: 'center'});
   }
 }
@@ -330,6 +334,12 @@ $('correction').oninput = () => {
   setCorrection($('correction').value);
   try { localStorage.setItem(CORRECTION, correction); } catch (e) {}
 };
+// a tap counts from the press: waiting for the release would make it late
+$('tap').onpointerdown = e => { if (e.button === 0) tap(); };
+$('tap').onclick = e => { if (!e.detail) tap(); };  // pressed without a pointer, as screen readers do
+$('earlier').onclick = () => nudge([selected], -1);
+$('later').onclick = () => nudge([selected], 1);
+$('next').onclick = nextFlagged;
 $('replay').onclick = replay;
 $('mark').onclick = mark;
 $('undo').onclick = undo;
