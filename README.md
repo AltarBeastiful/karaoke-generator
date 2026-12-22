@@ -78,6 +78,7 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_DATA` | `./data` | jobs and the stem cache |
 | `KARAOKE_API_KEY` | unset | when set, required as `X-API-Key` header (or `?key=` for browser links) |
 | `KARAOKE_WORKERS` | `1` | jobs processed in parallel |
+| `KARAOKE_FAILED_DAYS` | `7` | days after which a failed job with no video is removed |
 | `KARAOKE_MAX_SECONDS` | `720` | longest accepted song |
 | `KARAOKE_MAX_UPLOAD_MB` | `80` | largest accepted upload |
 | `KARAOKE_LLM_CMD` | `claude -p --output-format json` | command used when a job asks for `llm_review` |

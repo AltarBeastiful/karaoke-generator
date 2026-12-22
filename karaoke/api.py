@@ -17,10 +17,12 @@ Set KARAOKE_API_KEY to require an "X-API-Key" header (or ?key= for links opened 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import secrets
 import shutil
 import tempfile
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -52,9 +54,11 @@ Runner = Callable[[str, Path, Callable[[str], None]], None]
 
 
 def create_app(data_dir: str | Path | None = None, run: Runner | None = None, rerender: Runner | None = None,
-               workers: int | None = None, fetch_lyrics: Callable | None = None) -> FastAPI:
+               workers: int | None = None, fetch_lyrics: Callable | None = None,
+               clean_every: float = 3600) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
-    store = JobStore(data, workers=workers or int(os.environ.get("KARAOKE_WORKERS", "1")))
+    store = JobStore(data, workers=workers or int(os.environ.get("KARAOKE_WORKERS", "1")),
+                     failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")))
 
     def default_run(job_id, d, progress):
         doc = pipeline.run(d, store.cache_dir, progress)
@@ -66,10 +70,24 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
 
     actions = {"run": run or default_run, "render": rerender or default_rerender}
 
+    def clean_up_until(stop: threading.Event) -> None:
+        while True:
+            try:
+                store.clean_up()
+            except Exception:  # a clean-up that fails is tried again next time
+                logging.getLogger(__name__).exception("clean-up failed")
+            if stop.wait(clean_every):
+                return
+
     @asynccontextmanager
     async def lifespan(_app):
         store.resume(actions)  # re-queue jobs a restart interrupted
+        stop = threading.Event()
+        cleaner = threading.Thread(target=clean_up_until, args=(stop,), name="karaoke-clean-up", daemon=True)
+        cleaner.start()
         yield
+        stop.set()
+        cleaner.join()
         store.shutdown()
 
     app = FastAPI(title="karaoke-generator", version="0.1.0", lifespan=lifespan)
