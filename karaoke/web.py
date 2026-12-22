@@ -37,7 +37,7 @@ INDEX_HTML = """<!DOCTYPE html>
  <label>Background image (optional)</label><input type="file" name="background" accept="image/*">
  <input type="hidden" name="break_bar" value="false">
  <label class="check"><input type="checkbox" name="break_bar" value="true" checked> Show a break bar during a long intro or break</label>
- <label class="check"><input type="checkbox" name="llm_review" value="true" checked> Let the configured LLM tidy the lyrics split and check flagged timings</label>
+ <label class="check"><input type="checkbox" name="llm_review" value="true" checked> AI review: tidy the lyrics split and check flagged timings</label>
  <label class="check"><input type="checkbox" name="rights_confirmed" value="true" required> I own or have the rights to this music and lyrics</label>
  <label>API key (if the server needs one)</label><input name="key" type="password">
  <button>Make karaoke</button>
@@ -117,6 +117,7 @@ key.value=new URLSearchParams(location.search).get('key')||'';
 const query=()=>key.value?'?key='+encodeURIComponent(key.value):'';
 const headers=()=>key.value?{'X-API-Key':key.value}:{};
 const add=(to,tag,text)=>{const e=document.createElement(tag);if(text)e.textContent=text;to.append(e);return e};
+const busy=j=>['queued','running'].includes(j.status);
 function entry(j){
  const li=add(list,'li'),o=j.options,n=(j.review||[]).length,name=o.title||j.filename||'untitled';
  add(li,'h2',name);
@@ -128,7 +129,7 @@ function entry(j){
  if(j.files['karaoke.mp4'])add(acts,'a','Download video').href=j.files['karaoke.mp4']+query();
  if(j.player){const a=add(acts,'a','Preview');a.href=j.player+query();a.target='_blank'}
  const del=add(acts,'button','Delete');
- del.disabled=['queued','running'].includes(j.status);
+ del.disabled=busy(j);
  del.onclick=async()=>{if(!confirm('Delete "'+name+'"? Its video and timing are removed for good.'))return;
   const r=await fetch('jobs/'+j.id,{method:'DELETE',headers:headers()});
   await load();
@@ -142,14 +143,17 @@ async function load(){
  try{r=await fetch('jobs',{headers:headers()});jobs=await r.json()}
  catch(e){if(n===asked){msg.textContent='Could not reach the server, trying again...';timer=setTimeout(load,5000)}return}
  if(n!==asked)return;
- if(!r.ok){list.replaceChildren();shown='';msg.textContent='Error: '+(jobs.detail||r.status);return}
+ if(!r.ok){list.replaceChildren();shown='';msg.textContent='Error: '+(jobs.detail||r.status);
+  timer=setTimeout(load,30000);return}
  // rebuilt only on a change, so a link is not swapped out from under a finger
  const now=JSON.stringify([query(),jobs]);
  if(now!==shown){shown=now;list.replaceChildren();jobs.forEach(entry)}
  msg.textContent=jobs.length?'':'No karaoke yet.';
- if(jobs.some(j=>['queued','running'].includes(j.status)))timer=setTimeout(load,2000)}
+ // slowly when nothing is going on: a rebuild or an upload may be started elsewhere
+ timer=setTimeout(load,jobs.some(busy)?2000:30000)}
 document.getElementById('f').onsubmit=e=>{e.preventDefault();load()};
 key.onchange=load;
+onfocus=load;document.onvisibilitychange=()=>{if(!document.hidden)load()};
 load();
 </script></body></html>"""
 

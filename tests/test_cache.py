@@ -18,7 +18,7 @@ STEMS = ("instrumental.wav", "vocals.wav")
 
 
 def separate(job_dir):
-    """What separation leaves on disk: a cache entry per distinct song, linked into the job."""
+    """What separation leaves on disk: a cache entry per distinct song, linked into the karaoke's folder."""
     song = next(job_dir.glob("input.*")).read_bytes()
     entry = job_dir.parents[1] / "stems" / f"model-{hashlib.sha256(song).hexdigest()[:8]}"
     entry.mkdir(exist_ok=True)
@@ -282,3 +282,88 @@ def test_the_rebuild_separates_the_uploaded_song_again_and_nothing_else(tmp_path
         assert (d / "vocals.wav").read_bytes() == b"ID3one"
         assert not (d / "song.wav").exists()
         assert kept_files(c, job_id) == before
+
+
+def test_a_clean_up_during_a_timing_save_leaves_the_stems_for_the_render(client, monkeypatch):
+    from karaoke import pipeline
+
+    job_id = made(client)
+    aged(client, job_id, 25)
+    write, cleaning = pipeline.write_timing, []
+
+    def write_while_cleaning_up(d, doc):
+        cleaning.append(threading.Thread(target=clean_up, args=(client,), kwargs={"days_later": 6}))
+        cleaning[0].start()
+        cleaning[0].join(0.5)  # it has to wait for the save to finish
+        write(d, doc)
+
+    monkeypatch.setattr(pipeline, "write_timing", write_while_cleaning_up)
+    client.stubs.gate.clear()
+    r = client.put(f"/jobs/{job_id}/timing", json=client.get(f"/jobs/{job_id}/timing").json())
+    assert r.status_code == 202, r.text
+    cleaning[0].join(5)
+    assert files(client, job_id) >= set(STEMS)
+
+
+# ------------------------------------------------------------ the real cache
+@pytest.fixture
+def separating(tmp_path, monkeypatch):
+    """An app whose karaoke go through the real separate_song, with decoding and the model replaced.
+    Clear `linking` to hold a separation that has found its cache entry but not yet linked it."""
+    from karaoke import media, pipeline, separate as separation
+
+    monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
+    linking, found = threading.Event(), threading.Event()
+    linking.set()
+
+    def from_cache(song, cache_dir):
+        entry = cache_dir / separation.cache_key(song)
+        entry.mkdir(exist_ok=True)
+        for name in STEMS:
+            if not (entry / name).exists():
+                (entry / name).write_bytes(song.read_bytes())
+        found.set()
+        linking.wait(5)
+        return entry / STEMS[0], entry / STEMS[1]
+
+    monkeypatch.setattr(media, "decode", lambda src, dst, limit: dst.write_bytes(src.read_bytes()) and 10.0)
+    monkeypatch.setattr(separation, "separate", from_cache)
+
+    def run(d, cache_dir, progress, lock=None):
+        pipeline.separate_song(d, cache_dir, progress, lock)
+        (d / "karaoke.mp4").write_bytes(b"mp4")
+        return {"review": [], "changes": []}
+
+    monkeypatch.setattr(pipeline, "run", run)
+    with TestClient(create_app(tmp_path)) as c:
+        c.data, c.linking, c.found = tmp_path, linking, found
+        yield c
+        linking.set()
+
+
+def test_deleting_a_karaoke_does_not_fail_an_identical_one_being_made(separating):
+    client = separating
+    first = made(client)
+    client.linking.clear()
+    client.found.clear()
+    r = client.post("/jobs", data={"lyrics": "hello", "rights_confirmed": "true"},
+                    files={"audio": ("song.mp3", b"ID3one", "audio/mpeg")})
+    second = r.json()["id"]
+    assert client.found.wait(5)
+    assert client.delete(f"/jobs/{first}").status_code == 204
+    client.linking.set()
+    assert wait(client, second)["status"] == "done"
+    assert files(client, second) >= set(STEMS)
+
+
+def test_deleting_frees_the_cache_entry_where_hard_links_are_not_possible(separating, monkeypatch):
+    def no_links(src, dst):
+        raise OSError("not supported")
+
+    monkeypatch.setattr(os, "link", no_links)
+    client = separating
+    first, second = made(client), made(client)
+    assert client.delete(f"/jobs/{first}").status_code == 204
+    assert len(cache(client)) == 1
+    assert client.delete(f"/jobs/{second}").status_code == 204
+    assert cache(client) == []

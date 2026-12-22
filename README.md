@@ -52,7 +52,7 @@ docker build -t karaoke-generator .          # bakes the models into the image
 docker run -p 8000:8000 -v $PWD/data:/data -e KARAOKE_API_KEY=change-me karaoke-generator
 ```
 
-The image includes the Claude Code CLI for the optional LLM review. To let it use your Claude subscription, run `claude setup-token` once on a computer with a browser, then give the token it prints to the container as `CLAUDE_CODE_OAUTH_TOKEN`, best in an env file that is not in the repository (`docker run --env-file ~/karaoke-generator.env ...`). The token lasts a year. Leave `ANTHROPIC_API_KEY` unset: it would be used instead of the token and billed per use.
+The image includes the Claude Code CLI for the optional AI review. To let it use your Claude subscription, run `claude setup-token` once on a computer with a browser, then give the token it prints to the container as `CLAUDE_CODE_OAUTH_TOKEN`, best in an env file that is not in the repository (`docker run --env-file ~/karaoke-generator.env ...`). The token lasts a year. Leave `ANTHROPIC_API_KEY` unset: it would be used instead of the token and billed per use.
 
 ## API
 
@@ -60,12 +60,12 @@ The image includes the Claude Code CLI for the optional LLM review. To let it us
 |---|---|---|
 | `POST` | `/lyrics/search` | multipart form, all optional: `audio` (file), `title`, `artist`. Returns the `artist` and `title` searched for (yours, else from the file's tags, else from its `Artist - Title` name) and up to 8 `matches` with their `lyrics`, the one closest to the audio's duration first. Only the artist and title are sent to LRCLIB |
 | `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `background` (image file). Returns `202` with the job. |
-| `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`), `stage`, `error`, `review` (flagged words), `changes`, `review_skipped` (why the LLM review could not run, else `null`), `files`, `player` |
+| `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`), `stage`, `error`, `review` (flagged words), `changes`, `review_skipped` (why the AI review could not run, else `null`), `files`, `player` |
 | `GET` | `/jobs/{id}/timing` | the timing document |
 | `PUT` | `/jobs/{id}/timing` | corrected timing document → validated, then **re-render only** (no AI, ~1 min) |
 | `GET` | `/jobs/{id}/files/{name}` | `karaoke.mp4`, `karaoke.ass`, `timing.json`, `instrumental.wav`, `vocals.wav`, `lyrics_used.txt` |
 | `GET` | `/jobs/{id}/player` | instant browser preview: instrumental + live lyrics from `timing.json`, flagged words outlined, the break bar at the same times as in the video. **Edit timing** lists every line so you can move word starts and re-render |
-| `GET` | `/list` | a page of every karaoke, newest first, saying when its LLM review was skipped: download its video, open its preview or delete it. Takes `?key=` |
+| `GET` | `/list` | a page of every karaoke, newest first, saying when its AI review was skipped: download its video, open its preview or delete it. Takes `?key=` |
 | `GET` | `/jobs` · `DELETE /jobs/{id}` · `GET /health` | |
 
 ```bash
@@ -81,11 +81,11 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_DATA` | `./data` | jobs and the stem cache |
 | `KARAOKE_API_KEY` | unset | when set, required as `X-API-Key` header (or `?key=` for browser links) |
 | `KARAOKE_WORKERS` | `1` | jobs processed in parallel |
-| `KARAOKE_FAILED_DAYS` | `7` | days after which a failed job with no video is removed |
+| `KARAOKE_FAILED_DAYS` | `7` | days after which a failed karaoke with no video is removed |
 | `KARAOKE_CACHE_DAYS` | `30` | days unused after which vocals and instrumental are cleared; opening the preview rebuilds them |
 | `KARAOKE_MAX_SECONDS` | `720` | longest accepted song |
 | `KARAOKE_MAX_UPLOAD_MB` | `80` | largest accepted upload |
-| `KARAOKE_LLM_CMD` | `claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence` | command used when a job asks for `llm_review` |
+| `KARAOKE_LLM_CMD` | `claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence` | command used when a karaoke asks for `llm_review` |
 | `KARAOKE_LLM_TIMEOUT` | `180` | seconds |
 | `KARAOKE_DEMUCS_MODEL` | `htdemucs` | any Demucs model name |
 
@@ -105,14 +105,14 @@ The aligner is a speech model applied to singing. On the test song every word wa
 
 On the preview page, **Edit timing** lists every line. Editing plays the song with its vocals (**Vocals** turns them off), at full, ¾ or ½ speed with the pitch kept, and the list follows the song. **Replay line** plays the selected word's line from 1 s before it, as does a nudge. Click a word, then `←` / `→` move its start by 50 ms and `Shift`+arrow moves the whole line; words stay in order and at least 0.12 s apart. `Ctrl`+`Z` undoes. While the song plays, press `Space` as the selected word is sung: its start is set there and the next word is selected, so a whole phrase can be tapped in one pass. Each tap counts as 0.1 s earlier than you pressed, in your own time (so 0.05 s of song at half speed), to make up for reaction time; **Tap correction** changes that and the browser remembers it. A tap past neighbouring words pushes them out of the way, and they are flagged (`"pushed"`) until you tap them too. `Enter` jumps to the next flagged word; retiming it, or **Mark as right**, clears its flag (and sets `"checked": true` on the word, which keeps it off the review list). **Save** sends the document to `PUT /jobs/{id}/timing` and the page links to the new video when it is ready. On a phone, tap a word and use the large buttons at the bottom: **Tap** (the `Space` key), **Earlier**, **Later** (the arrows), **Replay line**, **Mark as right**, **Next flagged**, **Undo** and **Save**; moving a whole line needs a keyboard. On a timing update the server recalculates the end of each word whose start moved, and of the word before it, unless you changed that end yourself.
 
-## Optional LLM review
+## Optional AI review
 
 Off by default. With `llm_review=true` (or `karaoke make --llm-review`), the pipeline asks an LLM for two narrow things and **checks every answer before using it**:
 
 1. **Lyrics split** — re-break pasted lyrics into one sung phrase per line and blocks. Accepted only if the words are exactly the uploader's words in the same order (only line breaks, case and punctuation may change).
 2. **Timing fixes** — for flagged words only, with their neighbours and nearby pauses as context. A new start is accepted only within 3 s of the old one, between its neighbours and outside every pause.
 
-Anything rejected or failing leaves the automatic result untouched, and the video is still made; accepted and rejected proposals are logged in `changes`. When the review could not run at all (command missing, timeout, login or usage limit error), the job's `review_skipped` field and the list at `/list` say why. An answer that ran but was rejected does not count. The review is ticked by default on the upload form; the API and the command line leave it off.
+Anything rejected or failing leaves the automatic result untouched, and the video is still made; accepted and rejected proposals are logged in `changes`. When the review could not run at all (command missing, timeout, login or usage limit error), the karaoke's `review_skipped` field and the list at `/list` say why. An answer that ran but was rejected does not count. The review is ticked by default on the upload form; the API and the command line leave it off.
 
 The model is reached through a command that reads the prompt on stdin and prints the answer, so any CLI works. The default is headless Claude Code (`claude -p`), which uses whatever login that CLI has, for example your Claude subscription (in Docker, the `CLAUDE_CODE_OAUTH_TOKEN` [above](#docker)). Since the lyrics are user input, it runs with no built-in tools and no MCP servers and saves no session; a replacement `KARAOKE_LLM_CMD` should be as limited. That suits a server you run for yourself. If other people will use the service, run Claude Code with an API key (`ANTHROPIC_API_KEY`) instead, and check Anthropic's usage terms. The LLM never hears the audio: it reasons from the same numbers a person would read in `timing.json`.
 

@@ -1,4 +1,4 @@
-"""Optional LLM review (off by default).
+"""Optional AI review (off by default).
 
 Two narrow jobs, each checked before anything is applied:
 
@@ -64,11 +64,11 @@ class CommandLLM:
         try:
             r = subprocess.run(self.argv, input=prompt, capture_output=True, text=True, timeout=self.timeout)
         except FileNotFoundError:
-            raise Unavailable(f"LLM command not found: {self.argv[0]}") from None
+            raise Unavailable(f"AI review command not found: {self.argv[0]}") from None
         except subprocess.TimeoutExpired:
-            raise Unavailable("LLM command timed out") from None
+            raise Unavailable("AI review command timed out") from None
         except OSError as e:  # e.g. not executable
-            raise Unavailable(f"LLM command could not start: {e}") from None
+            raise Unavailable(f"AI review command could not start: {e}") from None
         out = r.stdout.strip()
         # claude --output-format json wraps the answer in {"result": "..."}, and errors too
         try:
@@ -80,10 +80,10 @@ class CommandLLM:
         result = wrapped.get("result")
         if wrapped.get("is_error"):  # a login or usage limit error; its subtype can still be "success"
             errors = "; ".join(map(str, wrapped.get("errors") or []))
-            raise Unavailable(f"LLM command failed: {(result or errors or wrapped.get('subtype') or 'unknown error')[-300:]}")
+            raise Unavailable(f"AI review command failed: {(result or errors or wrapped.get('subtype') or 'unknown error')[-300:]}")
         if r.returncode != 0:
             said = r.stderr.strip() or out or f"exit status {r.returncode}"
-            raise Unavailable(f"LLM command failed: {said[-300:]}")
+            raise Unavailable(f"AI review command failed: {said[-300:]}")
         return result if isinstance(result, str) else out
 
 

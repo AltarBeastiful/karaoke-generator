@@ -1091,6 +1091,28 @@ def test_list_updates_while_something_is_being_made(serve, page):
     expect(slow).to_contain_text("done", timeout=10000)
 
 
+@pytest.mark.parametrize("event", ["window.dispatchEvent(new Event('focus'))",
+                                   "document.dispatchEvent(new Event('visibilitychange'))"])
+def test_list_reloads_when_it_is_looked_at_again(serve, page, event):
+    app = serve()
+    page.clock.install()  # no time passes, so only coming back can reload it
+    page.goto(app.url + "/list")
+    expect(entries(page)).to_have_count(1)
+    app.add(title="From elsewhere")
+    page.evaluate(event)
+    expect(entries(page)).to_have_count(2)
+
+
+def test_list_notices_in_time_what_was_started_elsewhere(serve, page):
+    app = serve()
+    page.clock.install()
+    page.goto(app.url + "/list")
+    expect(entries(page)).to_have_count(1)
+    app.add(title="From elsewhere")
+    page.clock.run_for(31000)
+    expect(entries(page)).to_have_count(2)
+
+
 def test_list_links_work_with_an_access_key(serve, page, monkeypatch):
     monkeypatch.setenv("KARAOKE_API_KEY", "s3cret &?")
     app = serve()
@@ -1176,7 +1198,7 @@ def test_list_says_a_review_was_skipped_and_why(serve, page):
 def test_form_has_the_ai_review_ticked_and_it_can_be_unticked(serve, page, untick):
     app = serve()
     page.goto(app.url + "/")
-    box = page.get_by_role("checkbox", name="LLM")
+    box = page.get_by_role("checkbox", name="AI review")
     expect(box).to_be_checked()
     if untick:
         box.uncheck()

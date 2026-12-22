@@ -71,7 +71,7 @@ def test_missing_command_still_makes_the_video_and_says_why(client, monkeypatch)
     monkeypatch.setenv("KARAOKE_LLM_CMD", "no-such-review-command -p")
     j = make(client)
     assert j["status"] == "done" and "karaoke.mp4" in j["files"]
-    assert j["review_skipped"] == "LLM command not found: no-such-review-command"
+    assert j["review_skipped"] == "AI review command not found: no-such-review-command"
 
 
 def claude_json(**fields):
@@ -104,7 +104,7 @@ def test_command_that_times_out_still_makes_the_video_and_says_why(client, revie
     review_command(sleep=5)
     j = make(client)
     assert j["status"] == "done" and "karaoke.mp4" in j["files"]
-    assert j["review_skipped"] == "LLM command timed out"
+    assert j["review_skipped"] == "AI review command timed out"
 
 
 def test_command_that_cannot_be_executed_still_makes_the_video_and_says_why(client, tmp_path, monkeypatch):

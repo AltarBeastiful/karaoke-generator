@@ -11,12 +11,14 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
-from typing import Callable
+from typing import Callable, ContextManager
 
 from . import media, subtitles, timing
 from . import lyrics as lyr
+from .jobs import STEM_KEY
 
 MAX_SECONDS = float(os.environ.get("KARAOKE_MAX_SECONDS", str(12 * 60)))
 
@@ -74,8 +76,12 @@ def find_input(job_dir: Path) -> Path:
     raise FileNotFoundError("no input audio in job")
 
 
-def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None) -> float:
-    """Put instrumental.wav and vocals.wav in job_dir, from the uploaded song. Returns its duration."""
+def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None,
+                  lock: ContextManager | None = None) -> float:
+    """Put instrumental.wav and vocals.wav in job_dir, from the uploaded song. Returns its duration.
+
+    `lock` is the one deletion holds, so that the cache entry is claimed either before it looks or after it is done.
+    """
     from . import separate
 
     progress("decoding")
@@ -83,6 +89,8 @@ def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = lambda s:
     duration = media.decode(find_input(job_dir), song, MAX_SECONDS)
 
     progress("separating")
+    with lock or nullcontext():
+        (job_dir / STEM_KEY).write_text(separate.cache_key(song))
     inst, voc = separate.separate(song, cache_dir)
     _link(inst, job_dir / "instrumental.wav")
     _link(voc, job_dir / "vocals.wav")
@@ -90,7 +98,8 @@ def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = lambda s:
     return duration
 
 
-def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm=None) -> dict:
+def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm=None,
+        lock: ContextManager | None = None) -> dict:
     """Run the whole pipeline in job_dir (which holds input.*, lyrics.txt, options.json)."""
     import soundfile as sf
 
@@ -100,7 +109,7 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm
     raw_lyrics = (job_dir / "lyrics.txt").read_text(encoding="utf-8")
     changes: list[dict] = []
 
-    duration = separate_song(job_dir, cache_dir, progress)
+    duration = separate_song(job_dir, cache_dir, progress, lock)
 
     if opts.llm_review:
         from . import review

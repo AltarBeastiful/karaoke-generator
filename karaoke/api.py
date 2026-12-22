@@ -64,7 +64,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                      cache_days=float(os.environ.get("KARAOKE_CACHE_DAYS", "30")))
 
     def default_run(job_id, d, progress):
-        doc = pipeline.run(d, store.cache_dir, progress)
+        doc = pipeline.run(d, store.cache_dir, progress, lock=store.lock)
         store.update(job_id, review=doc["review"], changes=doc["changes"],
                      review_skipped=review.skipped(doc["changes"]))
 
@@ -73,7 +73,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         pipeline.render(d, doc, progress=progress)
 
     def default_rebuild(job_id, d, progress):
-        pipeline.separate_song(d, store.cache_dir, progress)
+        pipeline.separate_song(d, store.cache_dir, progress, lock=store.lock)
 
     actions = {"run": run or default_run, "render": rerender or default_rerender,
                REBUILD: rebuild or default_rebuild}
@@ -113,7 +113,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         try:
             return store.get(job_id)
         except KeyError:
-            raise HTTPException(404, "no such job") from None
+            raise HTTPException(404, "no such karaoke") from None
 
     def public(job: dict, request: Request) -> dict:
         d = store.dir(job["id"])
@@ -246,27 +246,35 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             raise HTTPException(409, "timing is not ready yet")
         return json.loads(p.read_text(encoding="utf-8"))
 
+    def save_timing(job_id: str, doc) -> None:
+        # one step under the lock: neither a clean-up, a deletion nor a rebuild can come in between
+        with store.lock:
+            if job_or_404(job_id)["status"] in ACTIVE:
+                raise HTTPException(409, "this karaoke is still running")
+            d = store.dir(job_id)
+            if not (d / "timing.json").exists() or not (d / "instrumental.wav").exists():
+                raise HTTPException(409, "this karaoke has no timing to edit (did it fail before aligning, "
+                                         "or was its audio cleared? Opening the preview rebuilds it)")
+            old = json.loads((d / "timing.json").read_text(encoding="utf-8"))
+            try:
+                timing.recompute_ends(doc, old)  # before validating: a start may have passed its old end
+                doc = timing.validate(doc, duration=old["duration"])
+            except (ValueError, timing.TimingError) as e:
+                raise HTTPException(400, f"invalid timing: {e}") from None
+            doc["pauses"] = old.get("pauses", [])
+            doc["changes"] = old.get("changes", []) + [{"by": "user", "field": "timing", "at": time.time()}]
+            pipeline.write_timing(d, doc)
+            store.update(job_id, review=doc["review"], changes=doc["changes"])
+            store.submit(job_id, "render", actions["render"])
+
     @app.put("/jobs/{job_id}/timing", status_code=202, dependencies=[Depends(auth)])
     async def put_timing(job_id: str, request: Request):
-        job = job_or_404(job_id)
-        if job["status"] in ACTIVE:
-            raise HTTPException(409, "job is still running")
-        d = store.dir(job_id)
-        if not (d / "timing.json").exists() or not (d / "instrumental.wav").exists():
-            raise HTTPException(409, "this job has no timing to edit (did it fail before aligning, "
-                                     "or was its audio cleared? Opening the preview rebuilds it)")
-        old = json.loads((d / "timing.json").read_text(encoding="utf-8"))
+        job_or_404(job_id)
         try:
             doc = await request.json()
-            timing.recompute_ends(doc, old)  # before validating: a start may have passed its old end
-            doc = timing.validate(doc, duration=old["duration"])
-        except (ValueError, timing.TimingError) as e:
+        except ValueError as e:
             raise HTTPException(400, f"invalid timing: {e}") from None
-        doc["pauses"] = old.get("pauses", [])
-        doc["changes"] = old.get("changes", []) + [{"by": "user", "field": "timing", "at": time.time()}]
-        pipeline.write_timing(d, doc)
-        store.update(job_id, review=doc["review"], changes=doc["changes"])
-        store.submit(job_id, "render", actions["render"])
+        await run_in_threadpool(save_timing, job_id, doc)
         return public(store.get(job_id), request)
 
     @app.get("/jobs/{job_id}/files/{name}", dependencies=[Depends(auth)])
@@ -285,7 +293,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         d = store.dir(job_id)
         if not (d / "timing.json").exists():
             raise HTTPException(409, "timing is not ready yet")
-        store.open_preview(job_id, actions[REBUILD])
+        store.use_stems(job_id, actions[REBUILD])
         doc = json.loads((d / "timing.json").read_text(encoding="utf-8"))
         opts = pipeline.Options.load(d)
         key = request.query_params.get("key", "")

@@ -40,13 +40,18 @@ def audio_hash(path: Path) -> str:
     return h.hexdigest()[:32]
 
 
+def cache_key(song_wav: Path) -> str:
+    """The name of the cache entry for this decoded song."""
+    return f"{MODEL}-{audio_hash(song_wav)}"
+
+
 def separate(song_wav: Path, cache_dir: Path) -> tuple[Path, Path]:
     """Return (instrumental.wav, vocals.wav), from the cache when possible."""
-    key = f"{MODEL}-{audio_hash(song_wav)}"
+    key = cache_key(song_wav)
     d = cache_dir / key
     inst, voc = d / "instrumental.wav", d / "vocals.wav"
     if inst.exists() and voc.exists():
-        os.utime(d)  # in use again: the clean-up goes by this until the job links the files
+        os.utime(d)  # in use again: the clean-up goes by this until the karaoke links the files
         return inst, voc
 
     import torch
