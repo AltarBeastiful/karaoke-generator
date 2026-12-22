@@ -74,15 +74,9 @@ def find_input(job_dir: Path) -> Path:
     raise FileNotFoundError("no input audio in job")
 
 
-def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm=None) -> dict:
-    """Run the whole pipeline in job_dir (which holds input.*, lyrics.txt, options.json)."""
-    import soundfile as sf
-
-    from . import align, separate, vad
-
-    opts = Options.load(job_dir)
-    raw_lyrics = (job_dir / "lyrics.txt").read_text(encoding="utf-8")
-    changes: list[dict] = []
+def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None) -> float:
+    """Put instrumental.wav and vocals.wav in job_dir, from the uploaded song. Returns its duration."""
+    from . import separate
 
     progress("decoding")
     song = job_dir / "song.wav"
@@ -93,6 +87,20 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm
     _link(inst, job_dir / "instrumental.wav")
     _link(voc, job_dir / "vocals.wav")
     song.unlink(missing_ok=True)
+    return duration
+
+
+def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm=None) -> dict:
+    """Run the whole pipeline in job_dir (which holds input.*, lyrics.txt, options.json)."""
+    import soundfile as sf
+
+    from . import align, vad
+
+    opts = Options.load(job_dir)
+    raw_lyrics = (job_dir / "lyrics.txt").read_text(encoding="utf-8")
+    changes: list[dict] = []
+
+    duration = separate_song(job_dir, cache_dir, progress)
 
     if opts.llm_review:
         from . import review

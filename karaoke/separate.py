@@ -46,6 +46,7 @@ def separate(song_wav: Path, cache_dir: Path) -> tuple[Path, Path]:
     d = cache_dir / key
     inst, voc = d / "instrumental.wav", d / "vocals.wav"
     if inst.exists() and voc.exists():
+        os.utime(d)  # in use again: the clean-up goes by this until the job links the files
         return inst, voc
 
     import torch

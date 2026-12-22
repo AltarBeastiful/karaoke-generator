@@ -25,6 +25,7 @@ def client(tmp_path, monkeypatch):
         gate.wait(5)
         calls["run"] += 1
         (d / "instrumental.wav").write_bytes(b"RIFF")
+        (d / "vocals.wav").write_bytes(b"RIFF")
         (d / "timing.json").write_text(json.dumps(make_doc()))
         (d / "karaoke.mp4").write_bytes(b"mp4")
         if "fail" in (d / "lyrics.txt").read_text():
