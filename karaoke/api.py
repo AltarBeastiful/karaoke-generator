@@ -11,6 +11,7 @@ GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from
 DELETE /jobs/{id}
 GET    /health
 GET    /                        a small upload form
+GET    /list                    every karaoke: download, preview, delete
 
 Set KARAOKE_API_KEY to require an "X-API-Key" header (or ?key= for links opened in a browser).
 """
@@ -92,7 +93,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     def public(job: dict, request: Request) -> dict:
         d = store.dir(job["id"])
         base = str(request.base_url).rstrip("/") + f"/jobs/{job['id']}"
-        keep = ("id", "status", "stage", "error", "created", "updated", "finished", "options", "review", "changes")
+        keep = ("id", "status", "stage", "error", "created", "updated", "finished", "options", "review", "changes", "filename")
         out = {k: job.get(k) for k in keep}
         # jobs saved before an option existed report its default
         out["options"] = {**pipeline.Options().to_dict(), **(job.get("options") or {})}
@@ -118,6 +119,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     @app.get("/", response_class=HTMLResponse)
     def index():
         return web.INDEX_HTML
+
+    @app.get("/list", response_class=HTMLResponse)
+    def karaoke_list():
+        return web.LIST_HTML
 
     @app.post("/lyrics/search", dependencies=[Depends(auth)])
     async def search_lyrics(
@@ -194,7 +199,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         (d / "lyrics.txt").write_text(lyrics, encoding="utf-8")
         (d / "options.json").write_text(json.dumps(opts.to_dict(), indent=1))
         now = time.time()
-        store.save({"id": job_id, "status": "queued", "created": now, "updated": now, "options": opts.to_dict()})
+        store.save({"id": job_id, "status": "queued", "created": now, "updated": now, "options": opts.to_dict(),
+                    "filename": Path(audio.filename).name})
         store.submit(job_id, "run", actions["run"])
         return public(store.get(job_id), request)
 

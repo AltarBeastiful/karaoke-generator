@@ -46,16 +46,22 @@ class App:
         self.gate = threading.Event()  # clear it to hold the re-render
         self.gate.set()
         self.render_error = None
+        self.making = threading.Event()  # clear it to hold a new song half-made
+        self.making.set()
         app = create_app(data, run=self._run, rerender=self._rerender, fetch_lyrics=self._fetch_lyrics)
+        self.store = app.state.store
         self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
 
     def _run(self, job_id, d, progress):
+        progress("aligning")
+        self.making.wait(20)
         silence = np.zeros(int(self.doc["duration"] * 8000), dtype="float32")
         for stem in ("instrumental.wav", "vocals.wav"):
             sf.write(d / stem, silence, 8000)
         (d / "timing.json").write_text(json.dumps(self.doc))
         (d / "karaoke.mp4").write_bytes(b"mp4")
+        self.store.update(job_id, review=self.doc["review"])
 
     def _fetch_lyrics(self, params):
         return [{"trackName": "Song", "artistName": "Band", "albumName": album, "duration": d,
@@ -76,15 +82,29 @@ class App:
         self.url = f"http://127.0.0.1:{port}"
         key = os.environ.get("KARAOKE_API_KEY")
         self.http = httpx.Client(base_url=self.url, headers={"X-API-Key": key} if key else {})
-        r = self.http.post("/jobs", data={"lyrics": "a", "rights_confirmed": "true"},
-                           files={"audio": ("song.mp3", b"ID3fake", "audio/mpeg")})
-        self.job = r.json()["id"]
-        while self.http.get(f"/jobs/{self.job}").json()["status"] != "done":
-            self.gate.wait(0.01)
+        self.job = self.add()
         self.player = f"{self.url}/jobs/{self.job}/player" + (f"?key={quote(key, safe='')}" if key else "")
+
+    def upload(self, name="song.mp3", **data):
+        r = self.http.post("/jobs", data={"lyrics": "a", "rights_confirmed": "true", **data},
+                           files={"audio": (name, b"ID3fake", "audio/mpeg")})
+        return r.json()["id"]
+
+    def add(self, name="song.mp3", **data):
+        """Upload another song and wait until it is made."""
+        job = self.upload(name, **data)
+        while self.http.get(f"/jobs/{job}").json()["status"] != "done":
+            self.gate.wait(0.01)
+        return job
+
+    def save_old(self, created):
+        """A failed karaoke as stored by an earlier version: no file name, no title."""
+        job_id, _ = self.store.new()
+        self.store.save({"id": job_id, "status": "failed", "error": "boom", "created": created, "options": {}})
 
     def stop(self):
         self.gate.set()
+        self.making.set()
         self.server.should_exit = True
         self.thread.join(10)
         self.http.close()
@@ -999,3 +1019,111 @@ def test_upload_form_finds_lyrics(page, serve):
     expect(lyrics).to_have_value("first words")
     matches.select_option("-1")
     expect(lyrics).to_have_value("my own words")
+
+
+# --------------------------------------------------------------- the karaoke list
+
+
+def entries(page):
+    return page.locator("#list li")
+
+
+def test_list_shows_each_karaoke_newest_first(serve, page):
+    doc = make_doc()
+    doc["review"] = [{"line": 0, "word": 0}, {"line": 1, "word": 1}]
+    app = serve(doc)
+    app.add(title="Second", artist="The Band", name="b.mp3")
+    app.add(name="my holiday song.mp3")
+    app.save_old(created=0)  # from before file names were stored
+    page.goto(app.url + "/list")
+    expect(entries(page)).to_have_count(4)
+    expect(entries(page).locator("h2")).to_have_text(["my holiday song.mp3", "Second", "song.mp3", "untitled"])
+    expect(entries(page).nth(1)).to_contain_text("The Band")
+    made = app.http.get("/jobs").json()[1]["created"]
+    date = page.evaluate("t => new Date(t * 1000).toLocaleDateString()", made)
+    expect(entries(page).nth(1)).to_contain_text(date)
+    expect(entries(page).nth(1)).to_contain_text("done")
+    expect(entries(page).nth(1)).to_contain_text("2 flagged words")
+    expect(entries(page).nth(3)).to_contain_text("failed: boom")
+
+
+def test_list_updates_while_something_is_being_made(serve, page):
+    app = serve()
+    app.making.clear()
+    app.upload(title="Slow")
+    page.goto(app.url + "/list")
+    slow = entries(page).filter(has_text="Slow")
+    expect(slow).to_contain_text("running: aligning")
+    app.making.set()
+    expect(slow).to_contain_text("done", timeout=10000)
+
+
+def test_list_links_work_with_an_access_key(serve, page, monkeypatch):
+    monkeypatch.setenv("KARAOKE_API_KEY", "s3cret &?")
+    app = serve()
+    key = "?key=" + quote("s3cret &?", safe="")
+    page.goto(app.url + "/list" + key)
+    download = page.get_by_role("link", name="Download video")
+    expect(download).to_have_attribute("href", re.compile(re.escape(f"/jobs/{app.job}/files/karaoke.mp4{key}") + "$"))
+    preview = page.get_by_role("link", name="Preview")
+    expect(preview).to_have_attribute("href", re.compile(re.escape(f"/jobs/{app.job}/player{key}") + "$"))
+    with page.expect_download() as got:
+        download.click()
+    assert got.value.path().read_bytes() == b"mp4"
+    with page.expect_popup() as popup:
+        preview.click()
+    expect(popup.value.get_by_role("button", name="Edit timing")).to_be_visible()
+
+
+def test_list_asks_for_the_access_key(serve, page, monkeypatch):
+    monkeypatch.setenv("KARAOKE_API_KEY", "s3cret")
+    app = serve()
+    page.goto(app.url + "/list")
+    expect(page.get_by_role("status")).to_contain_text("wrong API key")
+    expect(entries(page)).to_have_count(0)
+    page.get_by_label("API key").fill("s3cret")
+    page.get_by_label("API key").press("Enter")
+    expect(entries(page)).to_have_count(1)
+
+
+def test_list_asks_before_deleting(serve, page):
+    app = serve()
+    page.goto(app.url + "/list")
+    asked = []
+
+    def answer(accept):
+        def handle(dialog):
+            asked.append(dialog.message)
+            dialog.accept() if accept else dialog.dismiss()
+
+        page.once("dialog", handle)
+        page.get_by_role("button", name="Delete").click()
+
+    answer(False)
+    expect(entries(page)).to_have_count(1)
+    assert app.http.get(f"/jobs/{app.job}").status_code == 200
+    answer(True)
+    expect(entries(page)).to_have_count(0)
+    assert app.http.get(f"/jobs/{app.job}").status_code == 404
+    assert len(asked) == 2 and all("song.mp3" in m for m in asked)
+
+
+def test_form_and_list_link_to_each_other(serve, page, monkeypatch):
+    monkeypatch.setenv("KARAOKE_API_KEY", "s3cret")
+    app = serve()
+    page.goto(app.url + "/?key=s3cret")
+    page.get_by_role("link", name="Your karaoke").click()
+    expect(entries(page)).to_have_count(1)
+    page.get_by_role("link", name="Make a karaoke").click()
+    expect(page.locator("input[name=key]")).to_have_value("s3cret")
+    page.locator("input[name=key]").fill("other")
+    page.get_by_role("link", name="Your karaoke").click()
+    expect(page).to_have_url(app.url + "/list?key=other")
+
+
+def test_list_fits_a_phone(serve, phone):
+    app = serve()
+    app.add(title="A" * 120, artist="B" * 120)
+    phone.goto(app.url + "/list")
+    expect(entries(phone)).to_have_count(2)
+    assert phone.evaluate("document.documentElement.scrollWidth") <= 390

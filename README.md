@@ -63,6 +63,7 @@ docker run -p 8000:8000 -v $PWD/data:/data -e KARAOKE_API_KEY=change-me karaoke-
 | `PUT` | `/jobs/{id}/timing` | corrected timing document → validated, then **re-render only** (no AI, ~1 min) |
 | `GET` | `/jobs/{id}/files/{name}` | `karaoke.mp4`, `karaoke.ass`, `timing.json`, `instrumental.wav`, `vocals.wav`, `lyrics_used.txt` |
 | `GET` | `/jobs/{id}/player` | instant browser preview: instrumental + live lyrics from `timing.json`, flagged words outlined, the break bar at the same times as in the video. **Edit timing** lists every line so you can move word starts and re-render |
+| `GET` | `/list` | a page of every karaoke, newest first: download its video, open its preview or delete it. Takes `?key=` |
 | `GET` | `/jobs` · `DELETE /jobs/{id}` · `GET /health` | |
 
 ```bash

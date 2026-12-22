@@ -397,3 +397,9 @@ def test_lyrics_search_needs_the_key_and_reports_an_unreachable_service(tmp_path
     assert c.post("/lyrics/search", data={"title": "Song"}).status_code == 401
     r = c.post("/lyrics/search", data={"title": "Song"}, headers={"X-API-Key": "k"})
     assert r.status_code == 502 and "lyrics service" in r.json()["detail"]
+
+
+def test_list_names_the_uploaded_file(client):
+    j = wait(client, submit(client, title="").json()["id"])
+    assert [x["filename"] for x in client.get("/jobs").json()] == ["song.mp3"]
+    assert j["filename"] == "song.mp3"
