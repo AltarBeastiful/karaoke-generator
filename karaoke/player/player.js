@@ -1,4 +1,4 @@
-// The preview page: two lines of lyrics as in the video, and an edit mode that lists every
+// The preview page: two lines of lyrics, and an edit mode that lists every
 // line and moves word starts.
 // the page carries its settings as JSON: URLs, break bar times and fade, the gap between words
 const config = page => JSON.parse(page.getElementById('config').textContent);

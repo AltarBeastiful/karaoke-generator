@@ -4,7 +4,7 @@ Turn a song you own and its lyrics into a karaoke video, automatically:
 
 - the **instrumental** and **vocal** tracks, separated;
 - **word-by-word lyric timing**, with the words that need a human check flagged;
-- a **1080p or 720p MP4** laid out like a usual karaoke track: two lines on screen, words light up as they are sung, the next line waits in the other position, and after every silence of 3.5 s or more the lyrics come up first and three countdown dots above the start of the line vanish one per second, the last one exactly on the first word; during a long intro or a long break between sections, a break bar fills and is full when the lyrics return; optional quiet guide vocal;
+- a **1080p or 720p MP4** laid out like a usual karaoke track: lines shown two at a time, read top then bottom, alternating between the upper and lower half of the screen; words light up as they are sung; the next pair is up at least a second before its first word where the singing allows, and a sung pair stays until the next one has started (before a break it clears shortly after its last word); after every silence of 3.5 s or more the lyrics come up first and three countdown dots above the start of the line vanish one per second, the last one exactly on the first word; during a long intro or a long break between sections, a break bar fills and is full when the lyrics return; optional quiet guide vocal;
 - the editable `.ass` subtitle file, `timing.json`, and a browser preview page.
 
 It runs as a small web API (FastAPI) or from the command line. You supply the audio; nothing is downloaded from streaming sites. You paste the lyrics, or let the upload form look them up on [LRCLIB](https://lrclib.net); no lyrics are transcribed or invented.

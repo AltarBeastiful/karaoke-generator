@@ -105,12 +105,6 @@ def test_lyrics_come_up_before_the_countdown(doc):
     assert count_start - first_show >= 1.9  # time to read before counting starts
 
 
-def test_never_more_than_two_lyric_lines(doc):
-    ev = _events(subtitles.build_ass(doc), "Lyric")
-    for t in [x / 10 for x in range(0, 200)]:
-        assert sum(1 for s, e, _ in ev if s <= t < e) <= 2
-
-
 def test_mid_section_gap_gets_a_countdown(doc):
     for ln in doc["lines"][1:2]:
         for w in ln["words"]:
@@ -227,3 +221,98 @@ def test_lyrics_are_big_with_a_thick_outline(doc):
     lyric = _style(subtitles.build_ass(doc), "Lyric")
     assert int(lyric["Fontsize"]) == 101  # 15 % over the first version's 88
     assert float(lyric["Outline"]) >= 7  # it was 5
+
+
+def _song(*sections):
+    """A document from line times: one list of (first word, last word end) per section."""
+    lines = [{"section": n, "words": [{"text": "la", "start": a, "end": (a + b) / 2},
+                                      {"text": "la", "start": (a + b) / 2, "end": b}]}
+             for n, sec in enumerate(sections) for a, b in sec]
+    return {"title": "", "artist": "", "duration": lines[-1]["words"][-1]["end"] + 3, "lines": lines}
+
+
+def _placed(doc):
+    """(show, hide, y) of every lyric line, in song order."""
+    return [(s, e, int(re.search(r"pos\(960,(\d+)\)", text).group(1)))
+            for s, e, text in _events(subtitles.build_ass(doc), "Lyric")]
+
+
+def _steady(start, n, every=3.0):
+    return [(start + k * every, start + k * every + every - 0.5) for k in range(n)]
+
+
+def test_pairs_read_top_then_bottom_and_alternate_between_halves():
+    ys = [y for _, _, y in _placed(_song(_steady(10, 4), _steady(40, 4)))]
+    for top, bottom in zip(ys[::2], ys[1::2]):
+        assert top < bottom and (bottom < 540 or top > 540)  # both in one half
+    assert [y < 540 for y in ys[::2]] == [True, False, True, False]
+
+
+def test_next_pair_is_up_a_second_before_its_first_word():
+    doc = _song(_steady(10, 8))
+    for (show, _, _), ln in list(zip(_placed(doc), doc["lines"]))[2::2]:
+        assert show + 0.25 <= ln["words"][0]["start"] - 1.0  # fully faded in by then
+
+
+def test_sung_pair_stays_until_the_next_one_is_being_sung():
+    doc = _song(_steady(10, 8))
+    placed = _placed(doc)
+    for n in (0, 2, 4):
+        next_first = doc["lines"][n + 2]["words"][0]["start"]
+        for _, hide, _ in placed[n:n + 2]:
+            assert next_first + 0.25 <= hide <= next_first + 0.6  # fades once it has started
+
+
+def test_sung_pair_clears_shortly_after_its_last_word_before_a_break():
+    doc = _song(_steady(10, 4), _steady(60, 2))
+    end = doc["lines"][3]["words"][-1]["end"]
+    assert [round(h - end, 2) for _, h, _ in _placed(doc)[2:4]] == [1.2, 1.2]
+
+
+def _assert_no_position_is_shared(doc):
+    placed = _placed(doc)
+    for y in {y for _, _, y in placed}:
+        same = sorted((s, h) for s, h, at in placed if at == y)
+        assert all(h0 <= s1 for (_, h0), (s1, _) in zip(same, same[1:])), (y, same)
+    for (show, hide, _), ln in zip(placed, doc["lines"]):
+        assert show <= ln["words"][0]["start"] + 0.011 and hide >= ln["words"][-1]["end"]
+
+
+def test_two_lines_never_share_a_position_even_in_fast_passages():
+    _assert_no_position_is_shared(_song(_steady(2, 12, every=0.6)))
+    _assert_no_position_is_shared(_song(_steady(2, 5, every=0.6), _steady(5.1, 5, every=0.4)))
+    _assert_no_position_is_shared(_song(_steady(10, 3), _steady(19.1, 3), _steady(28.2, 4)))
+
+
+def test_fast_singing_keeps_a_pair_until_the_next_one_starts():
+    doc = _song(_steady(10, 8, every=0.6))
+    placed = _placed(doc)
+    for n in (0, 2, 4):
+        assert placed[n][1] >= doc["lines"][n + 2]["words"][0]["start"]
+
+
+def test_odd_section_shows_its_last_line_alone():
+    doc = _song(_steady(10, 3), _steady(40, 2))
+    (_, _, y0), _, (s2, h2, y2), (s3, _, y3), _ = _placed(doc)
+    assert y2 > 540 > y0  # alone, in the other half, at the top of it
+    assert y3 < 540 and s3 >= h2  # and the next section takes the half after that
+
+
+def test_countdown_and_break_bar_stay_clear_of_the_lines():
+    doc = _song(_steady(20, 3), _steady(50, 3), [(70, 71), (76, 77), (82, 83), (88, 89)])
+    ass = subtitles.build_ass(doc)
+    lyric, dots, bar = (_events(ass, s) for s in ("Lyric", "Count", "BreakBar"))
+    assert dots and bar
+
+    def y(text):
+        return int(re.search(r"pos\(\d+,(\d+)\)", text).group(1))
+
+    half_line, half_dot = subtitles.LYRIC_SIZE / 2, subtitles.COUNT_SIZE / 4
+    for d0, d1, dot in dots:
+        for s, e, line in lyric:
+            if s < d1 and e > d0:
+                assert abs(y(dot) - y(line)) >= half_line + half_dot
+    for _, _, line in lyric:  # wherever in time: the bar stays up with the lyrics later on
+        assert abs(subtitles.BAR_Y - y(line)) > half_line + subtitles.BAR_H / 2
+    for d0, d1, dot in dots:
+        assert abs(subtitles.BAR_Y - y(dot)) > half_dot + subtitles.BAR_H / 2
