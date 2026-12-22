@@ -30,7 +30,7 @@ import shlex
 import subprocess
 
 from . import lyrics as lyr
-from .timing import MAX_WORD
+from .timing import word_end
 
 DEFAULT_CMD = 'claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence'
 TIMEOUT = int(os.environ.get("KARAOKE_LLM_TIMEOUT", "180"))
@@ -242,10 +242,9 @@ def review_timing(doc: dict, llm) -> dict:
             continue
         old = w["start"]
         w["start"] = new
-        limit = next_w["start"] if next_w else new + MAX_WORD
-        w["end"] = round(max(new + 0.12, min(w["end"], limit)) if w["end"] > new else min(new + 0.5, limit), 3)
-        if prev_w and prev_w["end"] > new:
-            prev_w["end"] = new
+        w["end"] = word_end(new, next_w["start"] if next_w else None, doc.get("pauses", []), doc["duration"])
+        if prev_w:
+            prev_w["end"] = word_end(prev_w["start"], new, doc.get("pauses", []), doc["duration"])
         w["flags"] = [f for f in w.get("flags", [])] + ["llm_fixed"]
         doc["changes"].append({"by": "llm", "line": li, "word": wi, "field": "start", "old": old, "new": new,
                                "why": why})

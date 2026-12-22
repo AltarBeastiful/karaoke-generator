@@ -60,3 +60,30 @@ def test_validate_rejects(doc, mutate, msg):
     mutate(doc)
     with pytest.raises(timing.TimingError, match=msg):
         timing.validate(doc)
+
+
+def build_words(text, starts, pauses, duration=30.0):
+    """The words of a one-line document built from aligned starts (the aligner's ends are not used)."""
+    aligned = [[TimedWord(t, s, s + 0.2, 0.5) for t, s in zip(text.split(), starts)]]
+    return timing.build(parse(text), aligned, pauses, duration)["lines"][0]["words"]
+
+
+def test_held_word_fills_until_the_pause_or_the_next_word():
+    words = build_words("oh my love", [1.0, 6.0, 9.0], [[11.5, 20.0]])
+    assert [w["end"] for w in words] == [6.0, 9.0, 11.5]
+
+
+def test_last_word_with_no_pause_after_it_fills_to_the_end_of_the_song():
+    assert build_words("oh", [1.0], [], duration=8.0)[0]["end"] == 8.0
+
+
+@pytest.mark.parametrize("pause_start", [5.0, 5.03])
+def test_word_starting_as_a_pause_begins_does_not_fill_across_it(pause_start):
+    words = build_words("oh my", [5.0, 12.0], [[pause_start, 11.9]])
+    assert words[0]["end"] == 5.0 + timing.MIN_GAP
+
+
+def test_word_held_over_three_seconds_is_flagged():
+    doc = timing.build(parse("oh no"), [[TimedWord("oh", 1.0, 1.2, 0.5), TimedWord("no", 4.5, 4.7, 0.5)]],
+                       [[7.0, 9.0]], 9.0)
+    assert [(r["word"], r["reasons"]) for r in doc["review"]] == [(0, ["long_word"])]

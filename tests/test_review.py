@@ -52,6 +52,20 @@ def test_timing_fix_applied_and_checked(doc):
     assert "L1W0" in llm.calls[0]
 
 
+def test_timing_fix_refills_held_words_by_the_usual_rule(doc):
+    doc["review"] = [{"line": 2, "word": 0, "text": "second", "start": 13.0, "reasons": ["x"]}]
+    review.review_timing(doc, fake({"fixes": [{"id": "L2W0", "start": 13.2}]}))
+    held, fixed = doc["lines"][1]["words"][3], doc["lines"][2]["words"][0]
+    assert held["end"] == 8.5  # the pause starts
+    assert (fixed["start"], fixed["end"]) == (13.2, 13.5)  # the next word starts
+
+
+def test_timing_fix_lets_the_word_before_fill_up_to_the_new_start(doc):
+    doc["review"] = [{"line": 0, "word": 1, "text": "there", "start": 4.5, "reasons": ["x"]}]
+    review.review_timing(doc, fake({"fixes": [{"id": "L0W1", "start": 4.8}]}))
+    assert [(w["start"], w["end"]) for w in doc["lines"][0]["words"][:2]] == [(4.0, 4.8), (4.8, 5.0)]
+
+
 def test_timing_fix_inside_pause_rejected(doc):
     doc["review"] = [{"line": 2, "word": 0, "text": "second", "start": 13.0, "reasons": ["x"]}]
     review.review_timing(doc, fake({"fixes": [{"id": "L2W0", "start": 11.0}]}))
