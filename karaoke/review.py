@@ -242,9 +242,10 @@ def review_timing(doc: dict, llm) -> dict:
             continue
         old = w["start"]
         w["start"] = new
-        w["end"] = word_end(new, next_w["start"] if next_w else None, doc.get("pauses", []), doc["duration"])
+        pauses, duration = doc.get("pauses", []), doc["duration"]
+        w["end"] = word_end(new, next_w["start"] if next_w else None, pauses, duration)
         if prev_w:
-            prev_w["end"] = word_end(prev_w["start"], new, doc.get("pauses", []), doc["duration"])
+            prev_w["end"] = word_end(prev_w["start"], new, pauses, duration)
         w["flags"] = [f for f in w.get("flags", [])] + ["llm_fixed"]
         doc["changes"].append({"by": "llm", "line": li, "word": wi, "field": "start", "old": old, "new": new,
                                "why": why})

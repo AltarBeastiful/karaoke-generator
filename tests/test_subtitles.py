@@ -116,6 +116,16 @@ def test_mid_section_gap_gets_a_countdown(doc):
     assert any(abs(d[1] - 9.5) < 0.02 for d in dots)
 
 
+def test_exactly_the_minimum_silence_gets_a_countdown(doc):
+    # 8.2 - 4.7 is a hair under 3.5 in floating point
+    doc["lines"][0]["words"][-1]["end"] = 4.7
+    for n, w in enumerate(doc["lines"][1]["words"]):
+        w["start"], w["end"] = 8.2 + n * 0.5, 8.6 + n * 0.5
+    del doc["lines"][2:]
+    dots = _events(subtitles.build_ass(doc), "Count")
+    assert any(abs(d[1] - 8.2) < 0.02 for d in dots)
+
+
 def _delay(lines, seconds):
     for ln in lines:
         for w in ln["words"]:
