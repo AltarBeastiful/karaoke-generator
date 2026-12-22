@@ -18,9 +18,10 @@ __CSS__</style></head><body>
   <button id="vocals" aria-pressed="true">Vocals</button>
   <span id="speeds" role="group" aria-label="Speed"><button data-rate="0.5" aria-pressed="false">½×</button>
    <button data-rate="0.75" aria-pressed="false">¾×</button> <button data-rate="1" aria-pressed="true">1×</button></span>
+  <label>Tap correction <input id="correction" type="number" min="0" step="0.05"> s</label>
   <span id="flags"></span>
   <span id="status" role="status"></span>
-  <div id="help">← → move the selected word by 50 ms · Shift+← → move its whole line · Enter next flagged word · Ctrl+Z undo</div>
+  <div id="help">Space as the selected word is sung sets its start · ← → move the selected word by 50 ms · Shift+← → move its whole line · Enter next flagged word · Ctrl+Z undo</div>
  </div>
  <div id="lines"></div>
 </main>

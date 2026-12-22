@@ -4,6 +4,7 @@ const STEP = 0.05;  // one nudge
 const GAP = 0.12;   // nudged words stay this far apart
 const DRIFT = 0.08; // the vocals are put back in step when further off than this
 const LEAD = 1;     // a replay starts this long before the line
+const CORRECTION = 'karaoke.correction';  // where the browser keeps the value set on the page
 const $ = id => document.getElementById(id);
 const au = $('au');    // the instrumental: what the controls and the lyrics go by
 const vo = $('vo');    // the vocals, loaded and heard in edit mode only, following au
@@ -16,6 +17,7 @@ let selected = null;
 let sungLine = -1;   // the line the list last followed the song to
 let history = [];     // unsaved edits, each a list of [word, its editable fields before the edit]
 let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental at full speed
+let correction = 0.1;  // reaction time: a tap counts as this much earlier, in the listener's seconds
 let saving = false, rendering = false, renderFailed = false;
 
 const ms = x => Math.round(x * 1000) / 1000;
@@ -55,7 +57,8 @@ function build() {
   });
 }
 
-const isFlagged = w => flagged.has(w.key) && !w.data.checked;
+// on the server's review list, or flagged here by an edit not yet saved
+const isFlagged = w => !w.data.checked && (flagged.has(w.key) || !!w.data.flags?.length);
 
 function show() {
   for (const w of words) {
@@ -112,6 +115,34 @@ function nudge(group, direction) {
   }
   show();
   replay();
+}
+
+// Move the words on one side of `w` just far enough to stay in order and GAP apart.
+// They are flagged: their new times are only made up, so they still need to be tapped.
+function push(w, side) {
+  const moved = [];
+  for (let i = w.i + side; words[i]; i += side) {
+    const limit = ms(words[i - side].data.start + side * GAP), other = words[i];
+    if (side * (other.data.start - limit) >= 0) break;
+    moved.push([other, editable(other)]);
+    Object.assign(other.data, {start: limit, checked: undefined,
+                               flags: [...new Set([...(other.data.flags || []), 'pushed'])]});
+  }
+  return moved;
+}
+
+// Set the selected word's start to the moment being heard, and move on while the song plays.
+function tap() {
+  if (!selected || au.paused) return;
+  const w = selected;
+  const before = editable(w);
+  // within the song, leaving room for the words on either side
+  const t = au.currentTime - correction * au.playbackRate;
+  w.data.start = ms(Math.max(w.i * GAP, Math.min(t, doc.duration - (words.length - 1 - w.i) * GAP)));
+  check(w);
+  history.push([[w, before], ...push(w, -1), ...push(w, 1)]);
+  selected = words[w.i + 1] || w;
+  show();
 }
 
 // play the selected word's line, to hear it in context
@@ -289,6 +320,16 @@ $('vocals').onclick = () => {
 };
 for (const b of $('speeds').children) b.onclick = () => { speed = +b.dataset.rate; sound(); };
 au.preservesPitch = vo.preservesPitch = true;
+function setCorrection(value) {
+  const n = parseFloat(value);
+  if (n >= 0) correction = n;
+}
+try { setCorrection(localStorage.getItem(CORRECTION)); } catch (e) {}  // storage may be turned off
+$('correction').value = correction;
+$('correction').oninput = () => {
+  setCorrection($('correction').value);
+  try { localStorage.setItem(CORRECTION, correction); } catch (e) {}
+};
 $('replay').onclick = replay;
 $('mark').onclick = mark;
 $('undo').onclick = undo;
@@ -297,10 +338,14 @@ $('save').onclick = save;
 // capture, so the keys work and do not also seek when the audio control has focus
 addEventListener('keydown', e => {
   if (!document.body.classList.contains('edit') || e.altKey) return;
+  // in the correction field the arrows and Ctrl+Z edit its text
+  if (e.target === $('correction') && e.key !== ' ' && e.key !== 'Enter') return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
     undo();
   } else if (!e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     if (selected) nudge(e.shiftKey ? lines[selected.line] : [selected], e.key === 'ArrowLeft' ? -1 : 1);
+  } else if (!e.ctrlKey && !e.metaKey && e.key === ' ') {
+    if (!e.repeat) tap();  // a held key is one tap
   } else if (!e.ctrlKey && !e.metaKey && e.key === 'Enter') {
     nextFlagged();
   } else {
@@ -308,6 +353,11 @@ addEventListener('keydown', e => {
   }
   e.preventDefault();
   e.stopPropagation();
+}, true);
+
+// some browsers press a focused button when Space is let go
+addEventListener('keyup', e => {
+  if (e.key === ' ' && document.body.classList.contains('edit')) e.preventDefault();
 }, true);
 
 addEventListener('beforeunload', e => {

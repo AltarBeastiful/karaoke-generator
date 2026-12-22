@@ -590,3 +590,177 @@ def test_the_list_scrolls_to_keep_the_line_being_sung_in_view(serve, page):
     page.evaluate("document.getElementById('au').pause(); scrollTo(0, 0)")
     page.wait_for_timeout(300)
     assert page.evaluate("scrollY") == 0
+
+
+def tap_at(page, t):
+    """Press Space with the song playing and at `t` seconds: the player's clock is held there."""
+    page.evaluate("""t => { const au = document.getElementById('au');
+        Object.defineProperty(au, 'currentTime', {configurable: true, get: () => t, set: () => {}});
+        Object.defineProperty(au, 'paused', {configurable: true, get: () => false}); }""", t)
+    press(page, "Space")
+
+
+def test_space_taps_the_selected_word_and_moves_on(serve, page):
+    app = serve()
+    edit(page, app)
+    word(page, "there").click()
+    tap_at(page, 4.8)
+    expect(selected(page)).to_have_text("my: 5.00 s")
+    tap_at(page, 5.3)
+    expect(selected(page)).to_have_text("friend: 5.50 s")
+    save(page)
+    assert [s for s, _ in app.words()[0]] == [4.0, 4.7, 5.2, 5.5]
+
+
+def starts(app):
+    return [s for line in app.words() for s, _ in line]
+
+
+def stored(app):
+    """The stored words, in song order."""
+    doc = app.http.get(f"/jobs/{app.job}/timing").json()
+    return [w for ln in doc["lines"] for w in ln["words"]]
+
+
+def test_a_tap_past_later_words_pushes_them_just_far_enough(serve, page):
+    app = serve()
+    edit(page, app)
+    word(page, "there").click()
+    tap_at(page, 6.7)  # 6.6 s: past "my", "friend" and, on the next line, "sing", which then crowds "along"
+    expect(selected(page)).to_have_text("my: 6.72 s")
+    for text in ("my", "friend", "sing", "along"):
+        expect(word(page, text)).to_have_css("outline-style", "dashed")
+    expect(word(page, "there")).not_to_have_class(re.compile(r"\bf\b"))  # tapped, so checked
+    expect(word(page, "with")).to_have_css("outline-style", "none")
+    expect(flags_left(page)).to_have_text("4 flagged words left")
+    save(page)
+
+    assert starts(app)[:6] == [4.0, 6.6, 6.72, 6.84, 6.96, 7.08]
+    assert [(w["flags"], w.get("checked")) for w in stored(app)[1:7]] == [
+        ([], True), (["pushed"], None), (["pushed"], None), (["pushed"], None), (["pushed"], None), ([], None)]
+    review = app.http.get(f"/jobs/{app.job}/timing").json()["review"]
+    assert [(r["text"], r["reasons"]) for r in review] == [
+        ("my", ["pushed"]), ("friend", ["pushed"]), ("sing", ["pushed"]), ("along", ["pushed"])]
+    expect(flags_left(page)).to_have_text("4 flagged words left")
+
+
+def test_a_tap_past_earlier_words_pushes_them_back(serve, page):
+    app = serve()
+    edit(page, app)
+    word(page, "friend").click()
+    tap_at(page, 4.2)  # 4.1 s: before "there" and "my", and only 0.1 s after "hello"
+    save(page)
+    assert starts(app)[:5] == [3.74, 3.86, 3.98, 4.1, 6.5]
+    assert [w["flags"] for w in stored(app)[:5]] == [["pushed"]] * 3 + [[], []]
+
+
+def test_taps_stay_within_the_song_with_room_for_the_other_words(serve, page):
+    app = serve()
+    edit(page, app)
+    word(page, "friend").click()
+    tap_at(page, 0.0)
+    expect(selected(page)).to_have_text("sing: 6.50 s")
+    word(page, "and").click()
+    tap_at(page, 20.0)
+    save(page)
+    s = starts(app)
+    assert s[:4] == [0.0, 0.12, 0.24, 0.36]
+    assert s[-4:] == [19.64, 19.76, 19.88, 20.0]
+
+
+def test_a_tap_clears_the_flags_and_undo_takes_the_pushed_words_back_with_it(serve, page):
+    edit(page, serve(flagged_doc()))
+    word(page, "there").click()
+    tap_at(page, 6.7)
+    expect(flags_left(page)).to_have_text("4 flagged words left")  # "sing" was flagged already
+    press(page, "Control+z")
+    expect(flags_left(page)).to_have_text("2 flagged words left")
+    expect(word(page, "there")).to_have_class(re.compile(r"\bf\b"))
+    for text, title in (("there", "4.50s"), ("my", "5.00s"), ("friend", "5.50s"), ("sing", "6.50s")):
+        expect(word(page, text)).to_have_attribute("title", title)
+    expect(save_button(page)).to_be_disabled()
+    expect(page.get_by_role("button", name="Undo")).to_be_disabled()
+
+
+def test_enter_reaches_a_pushed_word_before_saving(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    tap_at(page, 5.2)  # 5.1 s: pushes "my" only
+    word(page, "hello").click()
+    press(page, "Enter")
+    expect(selected(page)).to_have_text("my: 5.22 s")
+    tap_at(page, 5.4)  # tapping a pushed word clears its flag
+    expect(flags_left(page)).to_have_text("No flagged words left")
+
+
+def test_space_is_a_tap_even_with_a_button_focused(serve, page):
+    edit(page, serve())
+    word(page, "there").click()  # the word's button keeps the focus
+    tap_at(page, 4.8)
+    expect(selected(page)).to_have_text("my: 5.00 s")  # not clicked back to "there"
+    page.get_by_role("button", name="Edit timing").focus()
+    tap_at(page, 5.3)
+    expect(selected(page)).to_have_text("friend: 5.50 s")  # still in edit mode
+
+
+def test_a_held_key_or_a_paused_song_is_no_tap(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    page.wait_for_function("document.getElementById('au').readyState > 0")
+    press(page, "Space")  # nothing is being sung
+    expect(selected(page)).to_have_text("there: 4.50 s")
+    tap_at(page, 4.8)
+    page.keyboard.down("Space")
+    page.keyboard.down("Space")  # auto-repeat
+    page.keyboard.up("Space")
+    expect(selected(page)).to_have_text("friend: 5.50 s")
+
+
+def test_tapping_goes_on_while_the_song_keeps_playing(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    seek(page, 4.6)
+    play(page)
+    page.wait_for_function("document.getElementById('au').currentTime > 4.8")
+    before = audio(page, "au")["time"]
+    press(page, "Space")
+    after = audio(page, "au")["time"]
+    expect(selected(page)).to_have_text("my: 5.00 s")
+    start = float(word(page, "there").get_attribute("title")[:-1])
+    assert before - 0.11 <= start <= after - 0.09
+    assert audio(page, "au")["playing"] and audio(page, "au")["time"] >= after  # no replay
+
+
+def correction(page):
+    return page.get_by_label("Tap correction")
+
+
+def test_the_correction_is_listeners_time_so_it_shrinks_at_half_speed(serve, page):
+    app = serve()
+    edit(page, app)
+    page.get_by_role("button", name="½×").click()
+    word(page, "there").click()
+    tap_at(page, 4.8)
+    save(page)
+    assert starts(app)[1] == 4.75
+
+
+def test_the_correction_can_be_changed_and_is_remembered(serve, page):
+    app = serve()
+    edit(page, app)
+    expect(correction(page)).to_have_value("0.1")
+    correction(page).fill("0.25")
+    press(page, "ArrowLeft")  # moves the caret, not a word
+    word(page, "there").click()
+    tap_at(page, 4.85)
+    expect(selected(page)).to_have_text("my: 5.00 s")
+    save(page)
+    assert starts(app)[:3] == [4.0, 4.6, 5.0]
+
+    page.reload()
+    page.get_by_role("button", name="Edit timing").click()
+    expect(correction(page)).to_have_value("0.25")
+    correction(page).fill("")  # nothing to go by: the last value stands
+    word(page, "my").click()
+    tap_at(page, 5.35)
+    expect(word(page, "my")).to_have_attribute("title", "5.10s")

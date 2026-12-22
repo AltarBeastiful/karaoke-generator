@@ -352,3 +352,15 @@ def test_checked_word_stays_off_the_review_list(client, end, reasons):
     saved = save(client, job_id, doc)
     assert saved["review"] == [] and client.get(f"/jobs/{job_id}").json()["review"] == []
     assert saved["lines"][1]["words"][0]["checked"] is True
+
+
+def test_a_tap_that_pushed_words_is_accepted_and_they_appear_on_the_review_list(client):
+    job_id, doc = editable(client)
+    words = doc["lines"][0]["words"] + doc["lines"][1]["words"]
+    words[1].update(start=6.6, checked=True)  # "there", tapped past the next three words
+    for w, start in zip(words[2:6], (6.72, 6.84, 6.96, 7.08)):
+        w.update(start=start, flags=["pushed"])
+    saved = save(client, job_id, doc)
+    assert [(r["text"], r["reasons"]) for r in saved["review"]] == [
+        (t, ["pushed"]) for t in ("my", "friend", "sing", "along")]
+    assert times(saved, 0) == [(4.0, 6.6), (6.6, 6.72), (6.72, 6.84), (6.84, 6.96)]
