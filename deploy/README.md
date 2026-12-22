@@ -31,10 +31,24 @@ Paste it into the form's "API key" field. Links opened in the browser carry it a
 - One song at a time, memory capped at 9 GB, songs up to 12 minutes (the app's default).
 - The app re-queues an interrupted job on restart, so a job that crashes it every time loops.
   Delete the job to stop it.
-- Disk: each job keeps its upload, stems and video, and nothing expires. Delete old jobs with
-  `DELETE /jobs/{id}`; the stem cache (`/data/stems` in the volume) is not removed with them.
-- `llm_review` does not work here: the image has no Claude CLI. Jobs that ask for it keep the
-  automatic result.
+- Disk: videos and uploads are kept until you delete the karaoke (from `/list`). Vocals and
+  instrumental are cleared after 30 days unused and rebuilt when the preview is opened; a failed
+  karaoke with no video is removed after 7 days (`KARAOKE_CACHE_DAYS`, `KARAOKE_FAILED_DAYS`).
+
+## AI review
+
+The AI review uses the owner's Claude subscription through the Claude Code CLI in the image.
+Set it up once:
+
+1. On a computer with a browser, run `claude setup-token` and copy the token (it lasts one year).
+2. On the server, add it to `~/karaoke-generator.env`, next to `KARAOKE_API_KEY`:
+   `CLAUDE_CODE_OAUTH_TOKEN=<token>`
+3. Run `deploy/deploy.sh`. After only renewing the token, `deploy/deploy.sh --no-build` is enough;
+   `docker compose restart` does not re-read the env file.
+
+Do not set `ANTHROPIC_API_KEY`: it would be used instead of the token and billed per use.
+Never put the token in the repository. When the review cannot run, the video is still made and
+the list says why.
 
 ## Operations
 
