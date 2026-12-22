@@ -18,10 +18,13 @@ from pathlib import Path
 from typing import Callable
 
 ACTIVE = ("queued", "running")
+DAY = 24 * 3600
+DECODED = "song.wav"  # the decoded copy of the upload, only needed while processing
 
 
 class JobStore:
-    def __init__(self, root: Path, workers: int = 1):
+    def __init__(self, root: Path, workers: int = 1, failed_days: float = 7):
+        self.failed_days = failed_days
         self.root = Path(root)
         self.jobs_dir = self.root / "jobs"
         self.cache_dir = self.root / "stems"
@@ -76,6 +79,19 @@ class JobStore:
             raise RuntimeError("job is still running")
         shutil.rmtree(self.dir(job_id))
 
+    def clean_up(self, now: float | None = None) -> None:
+        """Remove what processing left behind, as of `now`. Queued and running jobs are left alone."""
+        now = time.time() if now is None else now
+        for job in self.list():
+            if job["status"] in ACTIVE:
+                continue
+            d = self.dir(job["id"])
+            old = now - job.get("updated", now) > self.failed_days * DAY
+            if job["status"] == "failed" and old and not (d / "karaoke.mp4").exists():
+                shutil.rmtree(d, ignore_errors=True)
+            else:
+                (d / DECODED).unlink(missing_ok=True)
+
     # ------------------------------------------------------------- work
     def submit(self, job_id: str, action: str, fn: Callable[[str, Path, Callable[[str], None]], None]) -> None:
         self.update(job_id, status="queued", stage=None, action=action, error=None)
@@ -83,7 +99,10 @@ class JobStore:
         def work():
             self.update(job_id, status="running", started=time.time())
             try:
-                fn(job_id, self.dir(job_id), lambda stage: self.update(job_id, stage=stage))
+                try:
+                    fn(job_id, self.dir(job_id), lambda stage: self.update(job_id, stage=stage))
+                finally:  # gone before the job reports that it ended
+                    (self.dir(job_id) / DECODED).unlink(missing_ok=True)
             except Exception as e:  # report any failure on the job itself
                 self.update(job_id, status="failed", stage=None, error=f"{type(e).__name__}: {e}",
                             trace=traceback.format_exc()[-2000:] if os.environ.get("KARAOKE_DEBUG") else None)
