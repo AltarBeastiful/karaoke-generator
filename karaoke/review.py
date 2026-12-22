@@ -13,7 +13,10 @@ The model is reached through a shell command that reads a prompt on stdin and
 prints the answer, so any CLI works. The default is headless Claude Code,
 which uses whatever login that CLI has (e.g. a Claude subscription):
 
-    KARAOKE_LLM_CMD="claude -p --output-format json"
+    KARAOKE_LLM_CMD='claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence'
+
+The lyrics in the prompt are user input, so the default turns off every built-in
+tool and MCP server, and saves no session. A replacement command should too.
 
 Rejected or failed reviews leave the deterministic result untouched; every
 accepted change is recorded in the timing document's "changes" list.
@@ -29,7 +32,7 @@ import subprocess
 from . import lyrics as lyr
 from .timing import MAX_WORD
 
-DEFAULT_CMD = "claude -p --output-format json"
+DEFAULT_CMD = 'claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence'
 TIMEOUT = int(os.environ.get("KARAOKE_LLM_TIMEOUT", "180"))
 MAX_SHIFT = 3.0
 

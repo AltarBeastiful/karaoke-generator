@@ -12,6 +12,18 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg fontconfig fonts-inter fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/*
 
+# Claude Code CLI for the optional LLM review (native build, x86_64 and aarch64). It logs in with
+# CLAUDE_CODE_OAUTH_TOKEN, given at run time: no token or API key goes in the image.
+ARG CLAUDE_CODE_VERSION=2.1.355
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL https://claude.ai/install.sh -o /tmp/install-claude.sh \
+ && bash /tmp/install-claude.sh "$CLAUDE_CODE_VERSION" \
+ && rm /tmp/install-claude.sh
+ENV PATH=/root/.local/bin:$PATH DISABLE_AUTOUPDATER=1
+RUN claude --version
+
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY karaoke ./karaoke

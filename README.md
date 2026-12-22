@@ -52,6 +52,8 @@ docker build -t karaoke-generator .          # bakes the models into the image
 docker run -p 8000:8000 -v $PWD/data:/data -e KARAOKE_API_KEY=change-me karaoke-generator
 ```
 
+The image includes the Claude Code CLI for the optional LLM review. To let it use your Claude subscription, run `claude setup-token` once on a computer with a browser, then give the token it prints to the container as `CLAUDE_CODE_OAUTH_TOKEN`, best in an env file that is not in the repository (`docker run --env-file ~/karaoke-generator.env ...`). The token lasts a year. Leave `ANTHROPIC_API_KEY` unset: it would be used instead of the token and billed per use.
+
 ## API
 
 | Method | Path | |
@@ -82,7 +84,7 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_FAILED_DAYS` | `7` | days after which a failed job with no video is removed |
 | `KARAOKE_MAX_SECONDS` | `720` | longest accepted song |
 | `KARAOKE_MAX_UPLOAD_MB` | `80` | largest accepted upload |
-| `KARAOKE_LLM_CMD` | `claude -p --output-format json` | command used when a job asks for `llm_review` |
+| `KARAOKE_LLM_CMD` | `claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence` | command used when a job asks for `llm_review` |
 | `KARAOKE_LLM_TIMEOUT` | `180` | seconds |
 | `KARAOKE_DEMUCS_MODEL` | `htdemucs` | any Demucs model name |
 
@@ -111,7 +113,7 @@ Off by default. With `llm_review=true` (or `karaoke make --llm-review`), the pip
 
 Anything rejected or failing (timeout, not JSON) leaves the automatic result untouched; accepted and rejected proposals are logged in `changes`.
 
-The model is reached through a command that reads the prompt on stdin and prints the answer, so any CLI works. The default is headless Claude Code (`claude -p`), which uses whatever login that CLI has, for example your Claude subscription. That suits a server you run for yourself. If other people will use the service, run Claude Code with an API key (`ANTHROPIC_API_KEY`) instead, and check Anthropic's usage terms. The LLM never hears the audio: it reasons from the same numbers a person would read in `timing.json`.
+The model is reached through a command that reads the prompt on stdin and prints the answer, so any CLI works. The default is headless Claude Code (`claude -p`), which uses whatever login that CLI has, for example your Claude subscription (in Docker, the `CLAUDE_CODE_OAUTH_TOKEN` [above](#docker)). Since the lyrics are user input, it runs with no built-in tools and no MCP servers and saves no session; a replacement `KARAOKE_LLM_CMD` should be as limited. That suits a server you run for yourself. If other people will use the service, run Claude Code with an API key (`ANTHROPIC_API_KEY`) instead, and check Anthropic's usage terms. The LLM never hears the audio: it reasons from the same numbers a person would read in `timing.json`.
 
 ## Performance
 
