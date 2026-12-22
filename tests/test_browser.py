@@ -7,6 +7,7 @@ import json
 import os
 import re
 import threading
+import time
 from urllib.parse import quote
 
 import httpx
@@ -46,7 +47,10 @@ class App:
         self.gate = threading.Event()  # clear it to hold the re-render
         self.gate.set()
         self.render_error = None
-        app = create_app(data, run=self._run, rerender=self._rerender, fetch_lyrics=self._fetch_lyrics)
+        self.rebuild_error = None
+        app = create_app(data, run=self._run, rerender=self._rerender, fetch_lyrics=self._fetch_lyrics,
+                         rebuild=self._rebuild)
+        self.store = app.state.store
         self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
 
@@ -56,6 +60,12 @@ class App:
             sf.write(d / stem, silence, 8000)
         (d / "timing.json").write_text(json.dumps(self.doc))
         (d / "karaoke.mp4").write_bytes(b"mp4")
+
+    def _rebuild(self, job_id, d, progress):
+        self.gate.wait(20)
+        if self.rebuild_error:
+            raise RuntimeError(self.rebuild_error)
+        self._run(job_id, d, progress)
 
     def _fetch_lyrics(self, params):
         return [{"trackName": "Song", "artistName": "Band", "albumName": album, "duration": d,
@@ -999,3 +1009,27 @@ def test_upload_form_finds_lyrics(page, serve):
     expect(lyrics).to_have_value("first words")
     matches.select_option("-1")
     expect(lyrics).to_have_value("my own words")
+
+
+def test_a_cleared_karaoke_is_rebuilt_and_the_preview_carries_on(serve, page):
+    app = serve()
+    app.store.clean_up(now=time.time() + 31 * 24 * 3600)
+    app.gate.clear()
+    app.rebuild_error = "out of memory"
+    page.goto(app.player)
+    info, toggle = page.locator("#info"), page.get_by_role("button", name="Edit timing")
+    expect(info).to_contain_text("Rebuilding")
+    expect(toggle).to_be_disabled()
+    app.gate.set()
+    expect(info).to_contain_text("out of memory")
+
+    app.gate.clear()
+    app.rebuild_error = None
+    page.get_by_role("button", name="Try again").click()
+    expect(info).to_contain_text("Rebuilding")
+    app.gate.set()
+    expect(toggle).to_be_enabled()
+    expect(info).to_contain_text("flagged")
+    toggle.click()
+    word(page, "there").click()
+    expect(selected(page)).to_have_text("there: 4.50 s")

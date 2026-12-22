@@ -427,7 +427,35 @@ addEventListener('beforeunload', e => {
   }
 });
 
-getJSON(C.timing).then(d => {
+// Vocals and instrumental unused for a long time are cleared: opening this page rebuilds them.
+// Wait for that; false if it failed.
+async function rebuilt() {
+  const info = $('info'), usual = info.textContent;
+  for (;;) {
+    let job;
+    try {
+      job = await getJSON(C.job);
+    } catch (e) {
+      if (e.status && e.status < 500) throw e;
+    }
+    if (job && job.action !== 'rebuild') break;
+    if (job?.status === 'done') break;
+    if (job?.status === 'failed') {
+      const again = Object.assign(document.createElement('button'), {textContent: 'Try again'});
+      again.onclick = () => location.reload();
+      info.replaceChildren('Rebuilding the audio failed: ' + job.error + ' ', again);
+      return false;
+    }
+    if (job) info.textContent = 'Rebuilding the audio of this karaoke. The preview starts when it is ready…';
+    await new Promise(done => setTimeout(done, 1000));
+  }
+  info.textContent = usual;
+  return true;
+}
+
+rebuilt().then(async ready => {
+  if (!ready) return;
+  const d = await getJSON(C.timing);
   doc = d;
   flagged = flagKeys(d);
   au.src = C.audio;
