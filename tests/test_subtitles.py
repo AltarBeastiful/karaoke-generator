@@ -72,7 +72,7 @@ def test_no_full_song_progress_bar(doc):
     _delay(doc["lines"], 20)  # a long intro, so there is a break bar
     _delay(doc["lines"][2:], 20)  # and one between the sections
     doc["duration"] = 70.0
-    drawn = [l for l in subtitles.build_ass(doc).splitlines() if r"\p1" in l or r"\clip" in l]
+    drawn = [l for l in subtitles.build_ass(doc).splitlines() if (r"\p1" in l or r"\clip" in l) and ",SlideIn," not in l]
     assert drawn and all(",BreakBar," in l for l in drawn)
     assert all(e - s < 30 for s, e, _ in _events("\n".join(drawn), "BreakBar"))
 
@@ -317,3 +317,52 @@ def test_break_bar_stays_clear_of_everything_on_screen_with_it():
                     assert abs(y - _y(text)) > size + subtitles.BAR_H / 2, (name, text)
     assert met == set(half)
     assert any("instrumental" in t for _, _, t in _events(ass, "Sub"))
+
+
+def _slides(ass):
+    return [(round(s, 2), round(e, 2)) for s, e, _ in _events(ass, "SlideIn")]
+
+
+def test_slide_in_before_every_line_after_a_pause_and_no_other():
+    # 1.5 s of silence before the first word, then 1.49 s, 1.5 s and none
+    doc = _song([(1.5, 3.0), (4.49, 6.0), (7.5, 9.0), (9.0, 11.0)])
+    assert _slides(subtitles.build_ass(doc)) == [(0.0, 1.5), (6.0, 7.5)]
+    assert _slides(subtitles.build_ass(_song([(1.4, 3.0)]))) == []
+
+
+def _move(text):
+    """(x0, y0, x1, y1, t0 ms, t1 ms) of an event's movement."""
+    return tuple(int(v) for v in re.search(r"\\move\(([^)]*)\)", text).group(1).split(","))
+
+
+def test_slide_in_always_takes_a_second_and_a_half_at_the_same_speed():
+    short, long = _song([(10, 12)]), _song([(20.333, 22)])
+    long["lines"][0]["words"][0]["text"] = "a much much longer line than the other one"
+    moves = []
+    for doc in (short, long):
+        (t0, t1, text), = _events(subtitles.build_ass(doc), "SlideIn")
+        x0, y0, x1, y1, m0, m1 = _move(text)
+        assert round(t1 - t0, 2) == 1.5 and (m0, m1) == (0, 1500)  # moving from start to finish
+        assert y0 == y1
+        moves.append(x1 - x0)
+    assert moves[0] == moves[1] > 0  # left to right, the same distance
+
+
+def test_slide_in_ends_with_the_last_countdown_dot(doc):
+    ass = subtitles.build_ass(doc)
+    assert max(e for _, e, _ in _events(ass, "Count")[-3:]) == _events(ass, "SlideIn")[-1][1] == 13.0
+
+
+def test_line_is_on_screen_for_its_whole_slide():
+    # short quick pairs, then a pause of just 1.5 s before the next pair, and before a single line
+    doc = _song([(10, 10.3), (10.3, 10.6), (10.6, 10.9), (10.9, 11.2),
+                 (12.7, 12.9), (12.9, 13.1), (14.6, 14.8), (14.8, 15.0),
+                 (16.5, 16.7)])
+    ass = subtitles.build_ass(doc)
+    lyric = _events(ass, "Lyric")
+    slides = _events(ass, "SlideIn")
+    assert [e for _, e, _ in slides] == [10.0, 12.7, 14.6, 16.5]
+    for start, end, _ in slides:
+        show, hide, _ = next(l for l, ln in zip(lyric, doc["lines"]) if ln["words"][0]["start"] == end)
+        assert show + subtitles.FADE <= start + 0.011 and hide >= end  # faded in before it sets off
+    _assert_no_position_is_shared(doc)
