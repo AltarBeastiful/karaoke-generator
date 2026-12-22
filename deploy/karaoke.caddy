@@ -1,0 +1,22 @@
+# karaoke-generator, behind philou's Caddy on the "main" server.
+# Installed as /home/ubuntu/caddy-sites/karaoke.caddy by deploy/deploy.sh.
+# No access log on purpose: browser links carry the API key as ?key=.
+
+karaoke.92.5.91.253.sslip.io {
+	encode zstd gzip
+
+	# The app caps audio at 80 MB and the background image at 15 MB; stop bigger bodies here.
+	request_body {
+		max_size 100MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	reverse_proxy karaoke-generator:8000
+}
