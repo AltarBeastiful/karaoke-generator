@@ -7,7 +7,8 @@ GET    /jobs/{id}               status, stage, error, review list, file links
 GET    /jobs/{id}/timing        the timing document (JSON)
 PUT    /jobs/{id}/timing        corrected timing -> re-render only (no AI)
 GET    /jobs/{id}/files/{name}  karaoke.mp4, karaoke.ass, timing.json, instrumental.wav, vocals.wav, lyrics_used.txt
-GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from timing.json
+GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from timing.json;
+                                rebuilds vocals and instrumental first if they were cleared
 DELETE /jobs/{id}
 GET    /health
 GET    /                        a small upload form
@@ -34,7 +35,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
 
 from . import finder, media, pipeline, subtitles, timing, web
-from .jobs import ACTIVE, JobStore
+from .jobs import ACTIVE, REBUILD, JobStore
 from .lyrics import LyricsError, parse
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif"}
@@ -56,10 +57,11 @@ Runner = Callable[[str, Path, Callable[[str], None]], None]
 
 def create_app(data_dir: str | Path | None = None, run: Runner | None = None, rerender: Runner | None = None,
                workers: int | None = None, fetch_lyrics: Callable | None = None,
-               clean_every: float = 3600) -> FastAPI:
+               clean_every: float = 3600, rebuild: Runner | None = None) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
     store = JobStore(data, workers=workers or int(os.environ.get("KARAOKE_WORKERS", "1")),
-                     failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")))
+                     failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")),
+                     cache_days=float(os.environ.get("KARAOKE_CACHE_DAYS", "30")))
 
     def default_run(job_id, d, progress):
         doc = pipeline.run(d, store.cache_dir, progress)
@@ -69,7 +71,11 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         doc = json.loads((d / "timing.json").read_text(encoding="utf-8"))
         pipeline.render(d, doc, progress=progress)
 
-    actions = {"run": run or default_run, "render": rerender or default_rerender}
+    def default_rebuild(job_id, d, progress):
+        pipeline.separate_song(d, store.cache_dir, progress)
+
+    actions = {"run": run or default_run, "render": rerender or default_rerender,
+               REBUILD: rebuild or default_rebuild}
 
     def clean_up_until(stop: threading.Event) -> None:
         while True:
@@ -111,7 +117,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     def public(job: dict, request: Request) -> dict:
         d = store.dir(job["id"])
         base = str(request.base_url).rstrip("/") + f"/jobs/{job['id']}"
-        keep = ("id", "status", "stage", "error", "created", "updated", "finished", "options", "review", "changes", "filename")
+        keep = ("id", "status", "stage", "error", "action", "created", "updated", "finished", "options", "review",
+                "changes", "filename")
         out = {k: job.get(k) for k in keep}
         # jobs saved before an option existed report its default
         out["options"] = {**pipeline.Options().to_dict(), **(job.get("options") or {})}
@@ -245,7 +252,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             raise HTTPException(409, "job is still running")
         d = store.dir(job_id)
         if not (d / "timing.json").exists() or not (d / "instrumental.wav").exists():
-            raise HTTPException(409, "this job has no timing to edit (did it fail before aligning?)")
+            raise HTTPException(409, "this job has no timing to edit (did it fail before aligning, "
+                                     "or was its audio cleared? Opening the preview rebuilds it)")
         old = json.loads((d / "timing.json").read_text(encoding="utf-8"))
         try:
             doc = await request.json()
@@ -276,6 +284,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         d = store.dir(job_id)
         if not (d / "timing.json").exists():
             raise HTTPException(409, "timing is not ready yet")
+        store.open_preview(job_id, actions[REBUILD])
         doc = json.loads((d / "timing.json").read_text(encoding="utf-8"))
         opts = pipeline.Options.load(d)
         key = request.query_params.get("key", "")

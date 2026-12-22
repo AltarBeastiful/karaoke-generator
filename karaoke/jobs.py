@@ -20,17 +20,20 @@ from typing import Callable
 ACTIVE = ("queued", "running")
 DAY = 24 * 3600
 DECODED = "song.wav"  # the decoded copy of the upload, only needed while processing
+STEMS = ("instrumental.wav", "vocals.wav")  # cached: cleared when unused, rebuilt when needed
+REBUILD = "rebuild"  # the action that brings the stems back
 
 
 class JobStore:
-    def __init__(self, root: Path, workers: int = 1, failed_days: float = 7):
+    def __init__(self, root: Path, workers: int = 1, failed_days: float = 7, cache_days: float = 30):
         self.failed_days = failed_days
+        self.cache_days = cache_days
         self.root = Path(root)
         self.jobs_dir = self.root / "jobs"
         self.cache_dir = self.root / "stems"
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()  # held while job.json or cached files change
         self._pool = ThreadPoolExecutor(max_workers=max(1, workers), thread_name_prefix="karaoke")
 
     # ------------------------------------------------------------- storage
@@ -59,9 +62,10 @@ class JobStore:
             tmp.replace(d / "job.json")
 
     def update(self, job_id: str, **fields) -> dict:
-        job = self.get(job_id)
-        job.update(fields, updated=time.time())
-        self.save(job)
+        with self._lock:
+            job = self.get(job_id)
+            job.update(fields, updated=time.time())
+            self.save(job)
         return job
 
     def list(self) -> list[dict]:
@@ -74,27 +78,80 @@ class JobStore:
         return sorted(out, key=lambda j: j.get("created", 0), reverse=True)
 
     def delete(self, job_id: str) -> None:
-        job = self.get(job_id)
-        if job["status"] in ACTIVE:
-            raise RuntimeError("job is still running")
-        shutil.rmtree(self.dir(job_id))
+        with self._lock:
+            if self.get(job_id)["status"] in ACTIVE:
+                raise RuntimeError("job is still running")
+            entry = self._stem_entry(job_id)
+            shutil.rmtree(self.dir(job_id))
+            if entry and not any(self._stem_entry(j["id"]) == entry for j in self.list()):
+                shutil.rmtree(entry, ignore_errors=True)
 
     def clean_up(self, now: float | None = None) -> None:
-        """Remove what processing left behind, as of `now`. Queued and running jobs are left alone."""
+        """Remove what is no longer needed, as of `now`. Queued and running jobs are left alone."""
         now = time.time() if now is None else now
+        with self._lock:
+            for job in self.list():
+                if job["status"] in ACTIVE:
+                    continue
+                d = self.dir(job["id"])
+                old = now - job.get("updated", now) > self.failed_days * DAY
+                if job["status"] == "failed" and old and not (d / "karaoke.mp4").exists():
+                    self.delete(job["id"])
+                else:
+                    (d / DECODED).unlink(missing_ok=True)
+            self._clear_cache(now)
+
+    # ------------------------------------------------------------- cache
+    def open_preview(self, job_id: str, rebuild: Callable) -> None:
+        """Restart the days the job's stems are kept for, and queue `rebuild` if they were cleared."""
+        with self._lock:
+            job = self.get(job_id)
+            job["used"] = time.time()
+            self.save(job)  # not update(): the job itself has not changed
+            cleared = not all((self.dir(job_id) / n).exists() for n in STEMS)
+            if cleared and job["status"] not in ACTIVE:
+                self.submit(job_id, REBUILD, rebuild)
+
+    def _stem_entry(self, job_id: str) -> Path | None:
+        """The shared cache entry the job's instrumental is a link to."""
+        mine = self.dir(job_id) / STEMS[0]
+        if not mine.exists():
+            return None
+        return next((e for e in self.cache_dir.iterdir()
+                     if (e / STEMS[0]).exists() and mine.samefile(e / STEMS[0])), None)
+
+    def _clear_cache(self, now: float) -> None:
+        limit = self.cache_days * DAY
+        entries = {job["id"]: self._stem_entry(job["id"]) for job in self.list()}
+        unused = []
+        kept = set()
         for job in self.list():
-            if job["status"] in ACTIVE:
-                continue
-            d = self.dir(job["id"])
-            old = now - job.get("updated", now) > self.failed_days * DAY
-            if job["status"] == "failed" and old and not (d / "karaoke.mp4").exists():
-                shutil.rmtree(d, ignore_errors=True)
+            # jobs saved before "used" existed count from their last change
+            if job["status"] in ACTIVE or now - job.get("used", job.get("updated", now)) <= limit:
+                kept.add(entries[job["id"]])
             else:
-                (d / DECODED).unlink(missing_ok=True)
+                unused.append(job["id"])
+        for job_id in unused:
+            if entries[job_id] is None or entries[job_id] not in kept:
+                for name in STEMS:
+                    (self.dir(job_id) / name).unlink(missing_ok=True)
+        for entry in self.cache_dir.iterdir():
+            # its own age too: a job being processed may have only just taken it
+            if entry not in kept and now - entry.stat().st_mtime > limit:
+                shutil.rmtree(entry, ignore_errors=True)
 
     # ------------------------------------------------------------- work
     def submit(self, job_id: str, action: str, fn: Callable[[str, Path, Callable[[str], None]], None]) -> None:
-        self.update(job_id, status="queued", stage=None, action=action, error=None)
+        with self._lock:
+            job = self.get(job_id)
+            before = job.get("before")
+            if action != REBUILD:
+                before = None
+            elif job["status"] == "failed" and job.get("action") != REBUILD:
+                # a rebuild says nothing about the video: keep what went wrong with it
+                before = {k: job.get(k) for k in ("status", "action", "error")}
+            self.update(job_id, status="queued", stage=None, action=action, error=None, before=before,
+                        used=time.time())
 
         def work():
             self.update(job_id, status="running", started=time.time())
@@ -104,10 +161,11 @@ class JobStore:
                 finally:  # gone before the job reports that it ended
                     (self.dir(job_id) / DECODED).unlink(missing_ok=True)
             except Exception as e:  # report any failure on the job itself
-                self.update(job_id, status="failed", stage=None, error=f"{type(e).__name__}: {e}",
+                self.update(job_id, status="failed", stage=None, error=f"{type(e).__name__}: {e}", used=time.time(),
                             trace=traceback.format_exc()[-2000:] if os.environ.get("KARAOKE_DEBUG") else None)
             else:
-                self.update(job_id, status="done", stage=None, finished=time.time())
+                restored = self.get(job_id).get("before") or {"status": "done", "finished": time.time()}
+                self.update(job_id, stage=None, used=time.time(), before=None, **restored)
 
         self._pool.submit(work)
 
