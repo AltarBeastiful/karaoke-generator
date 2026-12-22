@@ -7,7 +7,7 @@ Turn a song you own and its lyrics into a karaoke video, automatically:
 - a **1080p or 720p MP4** laid out like a usual karaoke track: two lines on screen, words light up as they are sung, the next line waits in the other position, and after every silence of 3.5 s or more the lyrics come up first and three countdown dots above the start of the line vanish one per second, the last one exactly on the first word; during a long intro or a long break between sections, a break bar fills and is full when the lyrics return; optional quiet guide vocal;
 - the editable `.ass` subtitle file, `timing.json`, and a browser preview page.
 
-It runs as a small web API (FastAPI) or from the command line. You supply both the audio and the lyrics. Nothing is downloaded from streaming sites and no lyrics are transcribed or invented.
+It runs as a small web API (FastAPI) or from the command line. You supply the audio; nothing is downloaded from streaming sites. You paste the lyrics, or let the upload form look them up on [LRCLIB](https://lrclib.net); no lyrics are transcribed or invented.
 
 ## What is AI and what is not
 
@@ -56,6 +56,7 @@ docker run -p 8000:8000 -v $PWD/data:/data -e KARAOKE_API_KEY=change-me karaoke-
 
 | Method | Path | |
 |---|---|---|
+| `POST` | `/lyrics/search` | multipart form, all optional: `audio` (file), `title`, `artist`. Returns the `artist` and `title` searched for (yours, else from the file's tags, else from its `Artist - Title` name) and up to 8 `matches` with their `lyrics`, the one closest to the audio's duration first. Only the artist and title are sent to LRCLIB |
 | `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `background` (image file). Returns `202` with the job. |
 | `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`), `stage`, `error`, `review` (flagged words), `changes`, `files`, `player` |
 | `GET` | `/jobs/{id}/timing` | the timing document |

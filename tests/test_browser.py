@@ -46,7 +46,7 @@ class App:
         self.gate = threading.Event()  # clear it to hold the re-render
         self.gate.set()
         self.render_error = None
-        app = create_app(data, run=self._run, rerender=self._rerender)
+        app = create_app(data, run=self._run, rerender=self._rerender, fetch_lyrics=self._fetch_lyrics)
         self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
 
@@ -56,6 +56,11 @@ class App:
             sf.write(d / stem, silence, 8000)
         (d / "timing.json").write_text(json.dumps(self.doc))
         (d / "karaoke.mp4").write_bytes(b"mp4")
+
+    def _fetch_lyrics(self, params):
+        return [{"trackName": "Song", "artistName": "Band", "albumName": album, "duration": d,
+                 "plainLyrics": text, "instrumental": False}
+                for album, d, text in (("One", 200, "first words"), ("Two", 300, "other words"))]
 
     def _rerender(self, job_id, d, progress):
         self.gate.wait(20)
@@ -968,3 +973,29 @@ def test_a_save_that_cannot_bring_the_preview_up_to_date_says_so(serve, page):
     page.route(re.compile(r"/player$"), lambda route: route.fulfill(content_type="text/html", body="<p>moved</p>"))
     save(page)
     expect(status(page)).to_contain_text("Reload the page to update the preview.")
+
+
+def test_upload_form_finds_lyrics(page, serve):
+    app = serve()
+    page.goto(app.url)
+    audio, lyrics, title, artist = (page.locator(f"[name={n}]") for n in ("audio", "lyrics", "title", "artist"))
+    matches = page.locator("#matches")
+
+    audio.set_input_files({"name": "Band - Song.mp3", "mimeType": "audio/mpeg", "buffer": b"ID3fake"})
+    expect(lyrics).to_have_value("first words")
+    expect(title).to_have_value("Song")
+    expect(artist).to_have_value("Band")
+    matches.select_option("1")
+    expect(lyrics).to_have_value("other words")
+
+    # what was typed is kept until a match is chosen
+    lyrics.fill("my own words")
+    title.fill("My title")
+    page.get_by_role("button", name="Find lyrics").click()
+    expect(matches).to_have_value("-1")
+    expect(lyrics).to_have_value("my own words")
+    expect(title).to_have_value("My title")
+    matches.select_option("0")
+    expect(lyrics).to_have_value("first words")
+    matches.select_option("-1")
+    expect(lyrics).to_have_value("my own words")

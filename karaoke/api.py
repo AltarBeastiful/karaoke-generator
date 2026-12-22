@@ -1,5 +1,6 @@
 """HTTP API.
 
+POST   /lyrics/search           artist, title and/or the audio -> lyrics found on LRCLIB
 POST   /jobs                    upload audio + lyrics -> 202 {id, ...}
 GET    /jobs                    list jobs
 GET    /jobs/{id}               status, stage, error, review list, file links
@@ -19,15 +20,17 @@ import json
 import os
 import secrets
 import shutil
+import tempfile
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Callable
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import pipeline, subtitles, timing, web
+from . import finder, media, pipeline, subtitles, timing, web
 from .jobs import ACTIVE, JobStore
 from .lyrics import LyricsError, parse
 
@@ -49,7 +52,7 @@ Runner = Callable[[str, Path, Callable[[str], None]], None]
 
 
 def create_app(data_dir: str | Path | None = None, run: Runner | None = None, rerender: Runner | None = None,
-               workers: int | None = None) -> FastAPI:
+               workers: int | None = None, fetch_lyrics: Callable | None = None) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
     store = JobStore(data, workers=workers or int(os.environ.get("KARAOKE_WORKERS", "1")))
 
@@ -115,6 +118,34 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     @app.get("/", response_class=HTMLResponse)
     def index():
         return web.INDEX_HTML
+
+    @app.post("/lyrics/search", dependencies=[Depends(auth)])
+    async def search_lyrics(
+        artist: str = Form(""),
+        title: str = Form(""),
+        audio: UploadFile | None = File(None),
+    ):
+        tags, duration, name = {}, None, ""
+        if audio is not None and audio.filename:
+            name = audio.filename
+            ext = Path(name).suffix.lower()
+            if ext not in AUDIO_EXT:
+                raise HTTPException(400, f"audio must be one of {sorted(AUDIO_EXT)}")
+            with tempfile.TemporaryDirectory() as tmp:
+                song = Path(tmp) / f"song{ext}"
+                await save_upload(audio, song, MAX_UPLOAD)
+                try:
+                    tags = await run_in_threadpool(media.probe_tags, song)
+                    duration = await run_in_threadpool(media.probe_duration, song)
+                except (media.MediaError, ValueError):
+                    pass  # an unreadable file still has a name to search by
+        found_artist, found_title = finder.guess(tags, name)
+        artist, title = artist.strip()[:120] or found_artist, title.strip()[:120] or found_title
+        try:
+            matches = await run_in_threadpool(finder.search, artist, title, duration, fetch_lyrics)
+        except finder.FinderError as e:
+            raise HTTPException(502, str(e)) from None
+        return {"artist": artist, "title": title, "matches": matches}
 
     @app.post("/jobs", status_code=202, dependencies=[Depends(auth)])
     async def create_job(

@@ -33,6 +33,17 @@ def probe_duration(path: Path) -> float:
         raise MediaError("could not read the audio duration") from e
 
 
+def probe_tags(path: Path) -> dict[str, str]:
+    """The file's metadata tags, keys lower-cased. Ogg and Opus keep them on the stream."""
+    r = _run(["ffprobe", "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", str(path)],
+             timeout=60)
+    info = json.loads(r.stdout)
+    tags: dict[str, str] = {}
+    for part in [*info.get("streams", []), info.get("format", {})]:
+        tags.update({k.lower(): v for k, v in part.get("tags", {}).items()})
+    return tags
+
+
 def decode(src: Path, dst: Path, max_seconds: float) -> float:
     """Decode any audio ffmpeg reads to 44.1 kHz stereo WAV. Returns the duration."""
     _run(["ffmpeg", "-hide_banner", "-nostdin", "-y", "-i", str(src), "-vn", "-ac", "2", "-ar", "44100",

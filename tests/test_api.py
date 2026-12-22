@@ -7,6 +7,7 @@ from html.parser import HTMLParser
 import pytest
 from fastapi.testclient import TestClient
 
+from karaoke import finder
 from karaoke.api import create_app
 
 from .conftest import make_doc
@@ -364,3 +365,35 @@ def test_a_tap_that_pushed_words_is_accepted_and_they_appear_on_the_review_list(
     assert [(r["text"], r["reasons"]) for r in saved["review"]] == [
         (t, ["pushed"]) for t in ("my", "friend", "sing", "along")]
     assert times(saved, 0) == [(4.0, 6.0), (6.6, 6.72), (6.72, 6.84), (6.84, 6.96)]  # "hello": at most 2 s
+
+
+def found(params):
+    return [{"trackName": "Song", "artistName": "Band", "albumName": "A", "duration": 3.0,
+             "plainLyrics": "hello there", "instrumental": False}]
+
+
+def searcher(tmp_path, fetch):
+    return TestClient(create_app(tmp_path, fetch_lyrics=fetch))
+
+
+def test_lyrics_search_guesses_from_the_file_name_and_keeps_typed_values(tmp_path, monkeypatch):
+    monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
+    c = searcher(tmp_path, found)
+    audio = {"audio": ("Band - Song.mp3", b"ID3fake", "audio/mpeg")}
+    j = c.post("/lyrics/search", files=audio).json()
+    assert (j["artist"], j["title"], j["matches"][0]["lyrics"]) == ("Band", "Song", "hello there")
+    j = c.post("/lyrics/search", data={"artist": "Other"}, files=audio).json()
+    assert (j["artist"], j["title"]) == ("Other", "Song")
+    assert c.post("/lyrics/search").json()["matches"] == []
+    assert c.post("/lyrics/search", files={"audio": ("a.exe", b"x", "x/y")}).status_code == 400
+
+
+def test_lyrics_search_needs_the_key_and_reports_an_unreachable_service(tmp_path, monkeypatch):
+    def down(params):
+        raise finder.FinderError("could not reach the lyrics service")
+
+    monkeypatch.setenv("KARAOKE_API_KEY", "k")
+    c = searcher(tmp_path, down)
+    assert c.post("/lyrics/search", data={"title": "Song"}).status_code == 401
+    r = c.post("/lyrics/search", data={"title": "Song"}, headers={"X-API-Key": "k"})
+    assert r.status_code == 502 and "lyrics service" in r.json()["detail"]
