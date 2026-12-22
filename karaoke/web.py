@@ -1,4 +1,4 @@
-"""The two small HTML pages: an upload form, and an instant browser preview that can also
+"""The small HTML pages: an upload form, the list of karaoke, and an instant browser preview that can also
 edit word timing (its HTML, CSS and script are in player/; no build step)."""
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ INDEX_HTML = """<!DOCTYPE html>
 </style></head><body>
 <h1>Karaoke generator</h1>
 <p>Upload a song you have the rights to, paste its lyrics, get a karaoke video.</p>
+<p><a id="list" href="list">Your karaoke</a></p>
 <form id="f">
  <label>Audio file</label><input type="file" name="audio" accept="audio/*" required>
  <label>Lyrics (one sung line per line)</label><textarea name="lyrics" required></textarea>
@@ -71,6 +72,9 @@ async function find(){
  sel.hidden=false;msg.textContent='Read the lyrics through and fix anything that differs from your recording.'}
 sel.onchange=()=>{if(matches[sel.value])use(matches[sel.value]);else{el('lyrics').value=own;delete el('lyrics').dataset.auto}};
 document.getElementById('find').onclick=find;
+// The access key comes from ?key= or its field, and goes on to the list.
+const link=()=>{const k=el('key').value;document.getElementById('list').href='list'+(k?'?key='+encodeURIComponent(k):'')};
+el('key').value=new URLSearchParams(location.search).get('key')||'';el('key').oninput=link;link();
 el('audio').onchange=()=>{
  FOUND.forEach(k=>{if(el(k).dataset.auto){el(k).value='';delete el(k).dataset.auto}});
  if(el('audio').files[0])find()};
@@ -86,6 +90,66 @@ f.onsubmit=async e=>{e.preventDefault();const fd=new FormData(f),key=fd.get('key
  const n=(j.review||[]).length;
  st.innerHTML='Done. <a href="'+j.files['karaoke.mp4']+q+'">Download video</a> · <a href="'+j.player+q+
   '" target="_blank">Preview in browser</a>'+(n?'<br>'+n+' word(s) flagged for a check: see the preview.':'')}
+</script></body></html>"""
+
+
+LIST_HTML = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Your karaoke</title>
+<style>
+ body{font:16px/1.5 system-ui,sans-serif;background:#120c1c;color:#eee;max-width:640px;margin:40px auto;padding:0 16px;
+ overflow-wrap:anywhere}
+ h1{font-weight:700} h2{font-size:1.1em;margin:0} a{color:#ffc840} input{width:100%;box-sizing:border-box;
+ background:#1d1530;color:#eee;border:1px solid #3a2d55;border-radius:6px;padding:8px;font:inherit}
+ .acts{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-top:8px} button{margin-left:auto;background:none;
+ color:#eee;border:1px solid #3a2d55;border-radius:6px;padding:6px 14px;font:inherit;cursor:pointer}
+ ul{list-style:none;padding:0} li{border-top:1px solid #3a2d55;padding:14px 0} p{margin:4px 0}
+</style></head><body>
+<h1>Your karaoke</h1>
+<p><a id="new" href="./">Make a karaoke</a></p>
+<form id="f"><label for="key">API key (if the server needs one)</label><input id="key" type="password"></form>
+<div id="msg" role="status"></div>
+<ul id="list"></ul>
+<script>
+const list=document.getElementById('list'),msg=document.getElementById('msg');
+const key=document.getElementById('key'),home=document.getElementById('new');
+key.value=new URLSearchParams(location.search).get('key')||'';
+const query=()=>key.value?'?key='+encodeURIComponent(key.value):'';
+const headers=()=>key.value?{'X-API-Key':key.value}:{};
+const add=(to,tag,text)=>{const e=document.createElement(tag);if(text)e.textContent=text;to.append(e);return e};
+function entry(j){
+ const li=add(list,'li'),o=j.options,n=(j.review||[]).length,name=o.title||j.filename||'untitled';
+ add(li,'h2',name);
+ add(li,'p',[o.artist,new Date(j.created*1000).toLocaleDateString()].filter(Boolean).join(' · '));
+ const status=j.status==='running'&&j.stage?'running: '+j.stage:j.status==='failed'?'failed: '+j.error:j.status;
+ add(li,'p',status+(n?' · '+n+' flagged word'+(n>1?'s':''):''));
+ const acts=add(li,'div');acts.className='acts';
+ if(j.files['karaoke.mp4'])add(acts,'a','Download video').href=j.files['karaoke.mp4']+query();
+ if(j.player){const a=add(acts,'a','Preview');a.href=j.player+query();a.target='_blank'}
+ const del=add(acts,'button','Delete');
+ del.disabled=['queued','running'].includes(j.status);
+ del.onclick=async()=>{if(!confirm('Delete "'+name+'"? Its video and timing are removed for good.'))return;
+  const r=await fetch('jobs/'+j.id,{method:'DELETE',headers:headers()});
+  await load();
+  if(!r.ok&&r.status!==404)msg.textContent='Could not delete: '+(await r.json()).detail};
+}
+// Only the latest load counts, and only it plans the next one.
+let asked=0,timer,shown='';
+async function load(){
+ const n=++asked;clearTimeout(timer);home.href='./'+query();
+ let r,jobs;
+ try{r=await fetch('jobs',{headers:headers()});jobs=await r.json()}
+ catch(e){if(n===asked){msg.textContent='Could not reach the server, trying again...';timer=setTimeout(load,5000)}return}
+ if(n!==asked)return;
+ if(!r.ok){list.replaceChildren();shown='';msg.textContent='Error: '+(jobs.detail||r.status);return}
+ // rebuilt only on a change, so a link is not swapped out from under a finger
+ const now=JSON.stringify([query(),jobs]);
+ if(now!==shown){shown=now;list.replaceChildren();jobs.forEach(entry)}
+ msg.textContent=jobs.length?'':'No karaoke yet.';
+ if(jobs.some(j=>['queued','running'].includes(j.status)))timer=setTimeout(load,2000)}
+document.getElementById('f').onsubmit=e=>{e.preventDefault();load()};
+key.onchange=load;
+load();
 </script></body></html>"""
 
 
