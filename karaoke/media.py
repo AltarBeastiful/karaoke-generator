@@ -56,6 +56,22 @@ def decode(src: Path, dst: Path, max_seconds: float) -> float:
     return d
 
 
+def mix(a: Path, b: Path, out: Path) -> None:
+    """Add two 16-bit WAV files of the same rate and channels into one, clipping what goes over."""
+    import soundfile as sf
+
+    tmp = out.with_name(out.name + ".tmp")
+    with sf.SoundFile(a) as one, sf.SoundFile(b) as two, sf.SoundFile(
+            tmp, "w", one.samplerate, one.channels, "PCM_16", format="WAV") as dst:
+        while True:
+            x, y = (f.read(65536, dtype="int16", always_2d=True) for f in (one, two))
+            n = min(len(x), len(y))
+            if not n:
+                break
+            dst.write(np.clip(x[:n].astype(np.int32) + y[:n], -32768, 32767).astype(np.int16))
+    tmp.replace(out)
+
+
 def make_background(out: Path, size: tuple[int, int], image: Path | None = None, seed: int = 7) -> None:
     """Default: dark night-drive gradient with blurred red/amber lights away from the
     lyric area. With an image: cover-crop it, darken and blur slightly so text stays readable."""
