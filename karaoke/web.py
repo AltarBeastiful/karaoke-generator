@@ -37,7 +37,7 @@ INDEX_HTML = """<!DOCTYPE html>
  <label>Background image (optional)</label><input type="file" name="background" accept="image/*">
  <input type="hidden" name="break_bar" value="false">
  <label class="check"><input type="checkbox" name="break_bar" value="true" checked> Show a break bar during a long intro or break</label>
- <label class="check"><input type="checkbox" name="llm_review" value="true"> Let the configured LLM tidy the lyrics split and check flagged timings</label>
+ <label class="check"><input type="checkbox" name="llm_review" value="true" checked> Let the configured LLM tidy the lyrics split and check flagged timings</label>
  <label class="check"><input type="checkbox" name="rights_confirmed" value="true" required> I own or have the rights to this music and lyrics</label>
  <label>API key (if the server needs one)</label><input name="key" type="password">
  <button>Make karaoke</button>
@@ -123,6 +123,7 @@ function entry(j){
  add(li,'p',[o.artist,new Date(j.created*1000).toLocaleDateString()].filter(Boolean).join(' · '));
  const status=j.status==='running'&&j.stage?'running: '+j.stage:j.status==='failed'?'failed: '+j.error:j.status;
  add(li,'p',status+(n?' · '+n+' flagged word'+(n>1?'s':''):''));
+ if(j.review_skipped)add(li,'p','AI review skipped: '+j.review_skipped);
  const acts=add(li,'div');acts.className='acts';
  if(j.files['karaoke.mp4'])add(acts,'a','Download video').href=j.files['karaoke.mp4']+query();
  if(j.player){const a=add(acts,'a','Preview');a.href=j.player+query();a.target='_blank'}

@@ -1160,3 +1160,30 @@ def test_list_fits_a_phone(serve, phone):
     phone.goto(app.url + "/list")
     expect(entries(phone)).to_have_count(2)
     assert phone.evaluate("document.documentElement.scrollWidth") <= 390
+
+
+def test_list_says_a_review_was_skipped_and_why(serve, page):
+    app = serve()
+    app.store.update(app.job, review_skipped="Not logged in · Please run /login")
+    app.add(title="Reviewed")
+    page.goto(app.url + "/list")
+    expect(entries(page).filter(has_text="Reviewed")).not_to_contain_text("AI review")
+    expect(entries(page).filter(has_text="song.mp3")).to_contain_text(
+        "AI review skipped: Not logged in · Please run /login")
+
+
+@pytest.mark.parametrize("untick", [False, True])
+def test_form_has_the_ai_review_ticked_and_it_can_be_unticked(serve, page, untick):
+    app = serve()
+    page.goto(app.url + "/")
+    box = page.get_by_role("checkbox", name="LLM")
+    expect(box).to_be_checked()
+    if untick:
+        box.uncheck()
+    page.locator("input[name=audio]").set_input_files(
+        {"name": "new.mp3", "mimeType": "audio/mpeg", "buffer": b"ID3fake"})
+    page.locator("textarea[name=lyrics]").fill("some words")
+    page.get_by_role("checkbox", name="rights").check()
+    page.get_by_role("button", name="Make karaoke").click()
+    expect(page.locator("#status")).to_contain_text("Done.")
+    assert app.http.get("/jobs").json()[0]["options"]["llm_review"] is not untick

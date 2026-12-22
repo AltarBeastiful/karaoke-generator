@@ -34,7 +34,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import finder, media, pipeline, subtitles, timing, web
+from . import finder, media, pipeline, review, subtitles, timing, web
 from .jobs import ACTIVE, REBUILD, JobStore
 from .lyrics import LyricsError, parse
 
@@ -65,7 +65,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
 
     def default_run(job_id, d, progress):
         doc = pipeline.run(d, store.cache_dir, progress)
-        store.update(job_id, review=doc["review"], changes=doc["changes"])
+        store.update(job_id, review=doc["review"], changes=doc["changes"],
+                     review_skipped=review.skipped(doc["changes"]))
 
     def default_rerender(job_id, d, progress):
         doc = json.loads((d / "timing.json").read_text(encoding="utf-8"))
@@ -118,7 +119,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         d = store.dir(job["id"])
         base = str(request.base_url).rstrip("/") + f"/jobs/{job['id']}"
         keep = ("id", "status", "stage", "error", "action", "created", "updated", "finished", "options", "review",
-                "changes", "filename")
+                "changes", "review_skipped", "filename")
         out = {k: job.get(k) for k in keep}
         # jobs saved before an option existed report its default
         out["options"] = {**pipeline.Options().to_dict(), **(job.get("options") or {})}
