@@ -28,16 +28,44 @@ class TimingError(ValueError):
     pass
 
 
+def _word_end(start: float, nxt: float | None, pauses: list, duration: float) -> float:
+    """Highlight a word until the next word, the next pause or MAX_WORD, whichever is first."""
+    pause = min((a for a, b in pauses if a > start + 0.05), default=duration)
+    end = max(min(start + MAX_WORD if nxt is None else nxt, pause, start + MAX_WORD), start + 0.12)
+    if nxt is not None:
+        end = min(end, nxt)  # never overlap the next word
+    return round(min(end, duration), 3)
+
+
 def _word_ends(words: list[dict], pauses: list, duration: float) -> None:
-    """Highlight each word until the next word, the next pause or MAX_WORD, whichever is first."""
     for i, w in enumerate(words):
-        has_next = i + 1 < len(words)
-        nxt = words[i + 1]["start"] if has_next else w["start"] + MAX_WORD
-        pause = min((a for a, b in pauses if a > w["start"] + 0.05), default=duration)
-        end = max(min(nxt, pause, w["start"] + MAX_WORD), w["start"] + 0.12)
-        if has_next:
-            end = min(end, nxt)  # never overlap the next word
-        w["end"] = round(min(end, duration), 3)
+        nxt = words[i + 1]["start"] if i + 1 < len(words) else None
+        w["end"] = _word_end(w["start"], nxt, pauses, duration)
+
+
+def recompute_ends(doc, stored: dict) -> None:
+    """Bring end times up to date after an edit that moved word starts, in place.
+
+    An end is recomputed when its word, or the word after it, got a new start and
+    the end itself was left as stored (an end set by hand is kept). Nothing happens
+    unless `doc` has the same lines and words as `stored`. `doc` is not validated
+    yet, and anything malformed is left for validate() to reject.
+    """
+    try:
+        if [[w["text"] for w in ln["words"]] for ln in doc["lines"]] != \
+                [[w["text"] for w in ln["words"]] for ln in stored["lines"]]:
+            return
+        words = [w for ln in doc["lines"] for w in ln["words"]]
+        old = [w for ln in stored["lines"] for w in ln["words"]]
+        starts = [round(float(w["start"]), 3) for w in words]
+        moved = [s != o["start"] for s, o in zip(starts, old)] + [False]
+        for i, (w, o) in enumerate(zip(words, old)):
+            if (moved[i] or moved[i + 1]) and round(float(w["end"]), 3) == o["end"]:
+                nxt = starts[i + 1] if i + 1 < len(words) else None
+                end = _word_end(starts[i], nxt, stored.get("pauses", []), stored["duration"])
+                w["end"] = max(end, starts[i])
+    except (KeyError, TypeError, ValueError):
+        return
 
 
 def split_long_lines(lines: list[dict], blocks: list[int], max_chars: int = MAX_LINE_CHARS):

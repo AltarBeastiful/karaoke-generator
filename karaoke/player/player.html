@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Karaoke preview</title>
+<style>
+ :root{--hi:__HI__}
+__BAR_CSS__
+__CSS__</style></head><body>
+<div id="info">Instrumental + live lyrics from timing.json. Dashed words were flagged for a check.</div>
+<button id="toggle" aria-pressed="false" disabled>Edit timing</button>
+<div class="l" id="a"></div><div class="l" id="b"></div><div id="bar"><div id="fill"></div></div>
+<main id="editor">
+ <div id="tools">
+  <span id="selected">Click a word to select it.</span>
+  <button id="undo" disabled>Undo</button>
+  <button id="save" disabled>Save</button>
+  <span id="status" role="status"></span>
+  <div id="help">← → move the selected word by 50 ms · Shift+← → move its whole line · Ctrl+Z undo</div>
+ </div>
+ <div id="lines"></div>
+</main>
+<audio id="au" controls></audio>
+<script>const C=__CONFIG__;</script>
+<script>
+__JS__</script></body></html>

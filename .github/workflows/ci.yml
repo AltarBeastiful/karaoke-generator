@@ -13,4 +13,6 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
       # The unit tests do not need PyTorch or the models (the [ml] extra).
       - run: pip install -e ".[dev]"
+      # For the browser tests of the preview page; they may not be skipped here.
+      - run: playwright install --with-deps chromium
       - run: pytest -q

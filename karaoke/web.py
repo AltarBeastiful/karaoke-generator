@@ -1,9 +1,14 @@
-"""The two small HTML pages: an upload form and an instant browser preview."""
+"""The two small HTML pages: an upload form, and an instant browser preview that can also
+edit word timing (its HTML, CSS and script are in player/; no build step)."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
+from urllib.parse import quote
 
 from . import subtitles
+
+PLAYER = Path(__file__).with_name("player")
 
 INDEX_HTML = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -56,51 +61,19 @@ def _bar_css() -> str:
     W = subtitles.W
     left, width = 100 * (W - subtitles.BAR_W) / 2 / W, 100 * subtitles.BAR_W / W
     height = 100 * subtitles.BAR_H / W  # in vw, so the bar keeps its shape
-    return (f"left:{left:.3f}%;width:{width:.3f}%;top:calc(50% - {height / 2:.3f}vw);"
-            f"height:{height:.3f}vw;border-radius:{height / 2:.3f}vw")
+    return (f" #bar{{left:{left:.3f}%;width:{width:.3f}%;top:calc(50% - {height / 2:.3f}vw);"
+            f"height:{height:.3f}vw;border-radius:{height / 2:.3f}vw}}")
 
 
 def player_html(job_id: str, key: str = "", bars: list | None = None, highlight: str = "#FFC840") -> str:
     hi = "#" + highlight.strip().lstrip("#")  # ASS colours may omit the "#", CSS may not
-    q = ("?key=" + key) if key else ""
+    q = ("?key=" + quote(key, safe="")) if key else ""
     cfg = json.dumps({"timing": f"../{job_id}/timing{q}", "audio": f"../{job_id}/files/instrumental.wav{q}",
+                      "job": f"../{job_id}{q}", "video": f"../{job_id}/files/karaoke.mp4{q}",
                       "bars": [b._asdict() for b in bars or []],
                       "fade": subtitles.BAR_FADE / 1000})
-    return """<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Karaoke preview</title>
-<style>
- :root{--hi:""" + hi + """}
- body{margin:0;height:100vh;background:radial-gradient(ellipse at center,#2a1030,#0c0a1e);color:#fff;
- font:700 5vw/1.3 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center}
- .l{min-height:1.4em;text-align:center;text-shadow:0 3px 8px #000} .w{transition:color .08s}
- .s{color:var(--hi)} .f{outline:2px dashed #ff6a5a;outline-offset:2px} audio{position:fixed;bottom:16px;width:80%}
- #info{position:fixed;top:12px;font:14px system-ui;opacity:.7}
- #bar{position:fixed;""" + _bar_css() + """;overflow:hidden;
- background:#ffffff40;opacity:0} #fill{height:100%;width:0;background:var(--hi)}
-</style></head><body>
-<div id="info">Instrumental + live lyrics from timing.json. Dashed words were flagged for a check.</div>
-<div class="l" id="a"></div><div class="l" id="b"></div><div id="bar"><div id="fill"></div></div>
-<audio id="au" controls></audio>
-<script>
-const C=""" + cfg + """;let lines=[];
-fetch(C.timing).then(r=>r.json()).then(d=>{lines=d.lines;document.getElementById('au').src=C.audio;
- const flagged=new Set((d.review||[]).map(r=>r.line+':'+r.word));
- lines.forEach((l,i)=>{l.el=l.words.map((w,j)=>{const s=document.createElement('span');s.className='w'+
-  (flagged.has(i+':'+j)?' f':'');s.textContent=w.text+' ';s.title=w.start.toFixed(2)+'s';return s})});
- requestAnimationFrame(tick)});
-function tick(){const t=document.getElementById('au').currentTime;
- let i=lines.findIndex(l=>l.words[l.words.length-1].end+0.3>t);if(i<0)i=lines.length;
- // lines after the next break bar (from upTo on) stay off the page until it ends; the line before it
- // stays up until it clears, then there are no lyrics at all
- const next=C.bars.find(b=>t<b.end),after=next?lines.findIndex(l=>l.words[0].start>=next.end):-1,
-  upTo=after<0?lines.length:after,hidden=!!next&&t>=next.hide_from;
- if(next&&!hidden&&i>=upTo)i=upTo-1;
- const slots=[document.getElementById('a'),document.getElementById('b')];
- [i,i+1].forEach((k,n)=>{const s=slots[(k%2+2)%2];s.replaceChildren(...(k<upTo&&lines[k]?lines[k].el:[]));});
- lines.forEach(l=>l.words.forEach((w,j)=>l.el[j].classList.toggle('s',t>=w.start)));
- const bar=C.bars.find(b=>t>=b.start&&t<b.end),box=document.getElementById('bar');
- slots.forEach(s=>s.style.visibility=hidden?'hidden':'visible');
- box.style.opacity=bar?Math.min(1,(t-bar.start)/C.fade,(bar.end-t)/C.fade):0;
- if(bar)document.getElementById('fill').style.width=100*(t-bar.start)/(bar.end-bar.start)+'%';
- requestAnimationFrame(tick)}
-</script></body></html>"""
+    html, css, js = (PLAYER.joinpath(f"player.{ext}").read_text(encoding="utf-8") for ext in ("html", "css", "js"))
+    for mark, value in (("__HI__", hi), ("__BAR_CSS__", _bar_css()), ("__CSS__", css), ("__JS__", js),
+                        ("__CONFIG__", cfg)):
+        html = html.replace(mark, value)
+    return html

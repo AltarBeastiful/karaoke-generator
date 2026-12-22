@@ -1,0 +1,363 @@
+"""The preview page's edit mode, in a real browser against a running app without the models.
+
+Needs Playwright and its browser (`playwright install chromium`). Skipped on a
+machine without them, but never in CI.
+"""
+import json
+import os
+import re
+import threading
+from urllib.parse import quote
+
+import httpx
+import numpy as np
+import pytest
+import soundfile as sf
+import uvicorn
+
+from karaoke.api import create_app
+
+from .conftest import make_doc
+
+IN_CI = bool(os.environ.get("CI"))
+if not IN_CI:
+    pytest.importorskip("playwright")
+from playwright.sync_api import Error, expect, sync_playwright  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as p:
+        try:
+            b = p.chromium.launch()
+        except Error as e:
+            if IN_CI:
+                raise
+            pytest.skip(f"no browser: {e}")
+        yield b
+        b.close()
+
+
+class App:
+    """A running app holding one finished job."""
+
+    def __init__(self, data, doc):
+        self.doc = doc
+        self.gate = threading.Event()  # clear it to hold the re-render
+        self.gate.set()
+        self.render_error = None
+        app = create_app(data, run=self._run, rerender=self._rerender)
+        self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
+        self.thread = threading.Thread(target=self.server.run, daemon=True)
+
+    def _run(self, job_id, d, progress):
+        sf.write(d / "instrumental.wav", np.zeros(int(self.doc["duration"] * 8000), dtype="float32"), 8000)
+        (d / "timing.json").write_text(json.dumps(self.doc))
+        (d / "karaoke.mp4").write_bytes(b"mp4")
+
+    def _rerender(self, job_id, d, progress):
+        self.gate.wait(20)
+        if self.render_error:
+            raise RuntimeError(self.render_error)
+
+    def start(self):
+        self.thread.start()
+        while not self.server.started:
+            assert self.thread.is_alive(), "server did not start"
+            self.gate.wait(0.01)
+        port = self.server.servers[0].sockets[0].getsockname()[1]
+        self.url = f"http://127.0.0.1:{port}"
+        key = os.environ.get("KARAOKE_API_KEY")
+        self.http = httpx.Client(base_url=self.url, headers={"X-API-Key": key} if key else {})
+        r = self.http.post("/jobs", data={"lyrics": "a", "rights_confirmed": "true"},
+                           files={"audio": ("song.mp3", b"ID3fake", "audio/mpeg")})
+        self.job = r.json()["id"]
+        while self.http.get(f"/jobs/{self.job}").json()["status"] != "done":
+            self.gate.wait(0.01)
+        self.player = f"{self.url}/jobs/{self.job}/player" + (f"?key={quote(key, safe='')}" if key else "")
+
+    def stop(self):
+        self.gate.set()
+        self.server.should_exit = True
+        self.thread.join(10)
+        self.http.close()
+
+    def words(self):
+        """The stored (start, end) of every word, by line."""
+        doc = self.http.get(f"/jobs/{self.job}/timing").json()
+        return [[(w["start"], w["end"]) for w in ln["words"]] for ln in doc["lines"]]
+
+
+@pytest.fixture
+def serve(tmp_path, monkeypatch):
+    monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
+    apps = []
+
+    def serve(doc=None):
+        apps.append(App(tmp_path, doc or make_doc()))
+        apps[-1].start()
+        return apps[-1]
+
+    yield serve
+    for a in apps:
+        a.stop()
+
+
+@pytest.fixture
+def page(browser):
+    context = browser.new_context()
+    page = context.new_page()
+    page.set_default_timeout(8000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    yield page
+    context.close()
+    assert not errors
+
+
+def edit(page, app):
+    page.goto(app.player)
+    page.get_by_role("button", name="Edit timing").click()
+
+
+def word(page, text):
+    return page.get_by_role("button", name=text, exact=True)
+
+
+def press(page, key, times=1):
+    for _ in range(times):
+        page.keyboard.press(key)
+
+
+def selected(page):
+    return page.locator("#selected")
+
+
+def save(page):
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator("#status")).to_contain_text("New video ready")
+
+
+def test_select_nudge_undo_and_save_twice(serve, page):
+    app = serve()
+    bodies = []
+    page.on("request", lambda r: r.method == "PUT" and bodies.append(r.post_data_json))
+    edit(page, app)
+
+    word(page, "there").click()
+    expect(selected(page)).to_have_text("there: 4.50 s")
+    press(page, "ArrowRight", 3)
+    expect(selected(page)).to_have_text("there: 4.65 s")
+    page.get_by_role("button", name="Undo").click()
+    expect(selected(page)).to_have_text("there: 4.60 s")
+    save(page)
+    assert app.words()[0] == [(4.0, 4.6), (4.6, 5.0), (5.0, 5.4), (5.5, 5.9)]
+
+    press(page, "ArrowLeft")
+    save(page)
+    assert app.words()[0] == [(4.0, 4.55), (4.55, 5.0), (5.0, 5.4), (5.5, 5.9)]
+    # the second save was sent with the ends the server worked out after the first
+    assert [(w["start"], w["end"]) for w in bodies[1]["lines"][0]["words"][:2]] == [(4.0, 4.6), (4.55, 5.0)]
+
+
+def status(page):
+    return page.locator("#status")
+
+
+def save_button(page):
+    return page.get_by_role("button", name="Save")
+
+
+def nudge(page, text, key, times=40):
+    """Press `key` on a word often enough to hit whatever stops it."""
+    word(page, text).click()
+    press(page, key, times)
+    return selected(page)
+
+
+def test_nudge_stops_short_of_the_neighbouring_words(serve, page):
+    edit(page, serve())
+    expect(nudge(page, "there", "ArrowRight")).to_have_text("there: 4.88 s")
+    expect(nudge(page, "there", "ArrowLeft")).to_have_text("there: 4.12 s")
+    expect(nudge(page, "hello", "ArrowLeft", 90)).to_have_text("hello: 0.00 s")
+    expect(nudge(page, "ends", "ArrowRight", 90)).to_have_text("ends: 20.00 s")
+
+
+def test_nudge_does_not_bring_words_already_too_close_any_closer(serve, page):
+    doc = make_doc()
+    doc["lines"][0]["words"][1].update(start=4.05, end=4.4)  # 0.05 s after "hello"
+    edit(page, serve(doc))
+    expect(nudge(page, "there", "ArrowLeft", 3)).to_have_text("there: 4.05 s")
+    expect(nudge(page, "there", "ArrowRight", 1)).to_have_text("there: 4.10 s")
+
+
+def test_shift_arrow_moves_the_line_up_to_the_neighbouring_lines(serve, page):
+    app = serve()
+    edit(page, app)
+    # 6.5 s, after a line whose last word starts at 5.5 s: 0.88 s of room
+    expect(nudge(page, "sing", "Shift+ArrowLeft")).to_have_text("sing: 5.62 s")
+    save(page)
+    assert [s for s, _ in app.words()[1]] == [5.62, 6.12, 6.62, 7.12]
+    assert [s for s, _ in app.words()[0]] == [4.0, 4.5, 5.0, 5.5]
+    assert [s for s, _ in app.words()[2]] == [13.0, 13.5, 14.0]
+    expect(nudge(page, "with", "Shift+ArrowRight", 200)).to_have_text("with: 12.38 s")  # up to "second" at 13 s
+
+
+def test_undo_steps_back_one_change_at_a_time(serve, page):
+    edit(page, serve())
+    undo = page.get_by_role("button", name="Undo")
+    expect(undo).to_be_disabled()
+    expect(save_button(page)).to_be_disabled()
+    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "sing", "Shift+ArrowRight", 1)
+    undo.click()
+    expect(nudge(page, "sing", "ArrowLeft", 0)).to_have_text("sing: 6.50 s")
+    expect(save_button(page)).to_be_enabled()
+    press(page, "Control+z")
+    expect(nudge(page, "there", "ArrowLeft", 0)).to_have_text("there: 4.50 s")
+    expect(undo).to_be_disabled()
+    expect(save_button(page)).to_be_disabled()
+
+
+def test_editing_goes_on_while_the_video_renders(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 1)
+    app.gate.clear()
+    save_button(page).click()
+    expect(status(page)).to_contain_text("Rendering")
+    nudge(page, "friend", "ArrowRight", 1)
+    expect(selected(page)).to_have_text("friend: 5.55 s")
+    expect(save_button(page)).to_be_disabled()
+    app.gate.set()
+    expect(status(page)).to_contain_text("New video ready")
+    link = page.get_by_role("link", name="Download video")
+    assert app.http.get(link.evaluate("a => a.href")).content == b"mp4"
+    save(page)  # the change made during the render is still there to save
+    assert [s for s, _ in app.words()[0]] == [4.0, 4.55, 5.0, 5.55]
+
+
+def test_page_opened_during_a_render_waits_for_it(serve, page):
+    app = serve()
+    app.gate.clear()
+    assert app.http.put(f"/jobs/{app.job}/timing", json=make_doc()).status_code == 202
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 1)
+    expect(save_button(page)).to_be_disabled()
+    app.gate.set()
+    expect(save_button(page)).to_be_enabled()
+
+
+def test_failed_save_says_why_and_keeps_the_changes(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 1)
+    page.route(re.compile(r"/timing$"), lambda route: route.fulfill(status=400, json={"detail": "disk is full"})
+               if route.request.method == "PUT" else route.continue_())
+    save_button(page).click()
+    expect(status(page)).to_contain_text("Not saved: disk is full")
+    expect(selected(page)).to_have_text("there: 4.55 s")
+    page.unroute(re.compile(r"/timing$"))
+    save(page)
+    assert app.words()[0][1][0] == 4.55
+
+
+def test_failed_render_says_why_and_can_be_saved_again(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 1)
+    app.render_error = "ffmpeg fell over"
+    save_button(page).click()
+    expect(status(page)).to_contain_text("ffmpeg fell over")
+    expect(selected(page)).to_have_text("there: 4.55 s")
+    app.render_error = None
+    page.reload()  # the failure is still reported, and the job can still be saved
+    page.get_by_role("button", name="Edit timing").click()
+    expect(status(page)).to_contain_text("ffmpeg fell over")
+    save(page)
+
+
+def warns_before_leaving(page):
+    return page.evaluate("!dispatchEvent(new Event('beforeunload', {cancelable: true}))")
+
+
+def test_leaving_with_unsaved_changes_warns(serve, page):
+    edit(page, serve())
+    assert not warns_before_leaving(page)
+    nudge(page, "there", "ArrowRight", 1)
+    assert warns_before_leaving(page)
+    save(page)
+    assert not warns_before_leaving(page)
+
+
+def test_edit_and_save_from_a_link_with_the_access_key(serve, page, monkeypatch):
+    monkeypatch.setenv("KARAOKE_API_KEY", "s3 cr&t+#")
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 1)
+    save(page)
+    assert app.words()[0][1][0] == 4.55
+    link = page.get_by_role("link", name="Download video")
+    assert httpx.get(link.evaluate("a => a.href")).content == b"mp4"
+
+
+def seek(page, t):
+    page.wait_for_function("document.getElementById('au').readyState > 0")
+    page.evaluate(f"document.getElementById('au').currentTime = {t}")
+
+
+def sung(locator):
+    return locator.evaluate("e => e.classList.contains('s')")
+
+
+def test_edit_mode_lists_every_line_and_the_preview_comes_back(serve, page):
+    doc = make_doc()
+    doc["lines"][1]["words"][0]["flags"] = ["split_across_pause"]
+    doc["review"] = [{"line": 1, "word": 0, "text": "sing", "start": 6.5, "reasons": ["split_across_pause"]}]
+    app = serve(doc)
+    page.goto(app.player)
+    slots = page.locator(".l")
+    expect(slots.first).to_have_text("hello there my friend")
+    expect(word(page, "there")).to_be_hidden()
+
+    toggle = page.get_by_role("button", name="Edit timing")
+    toggle.click()
+    expect(page.locator("#lines section")).to_have_count(2)
+    expect(page.locator("#lines .line")).to_have_text(
+        [re.compile(r"\s*".join(ln["text"].split())) for ln in doc["lines"]])
+    expect(slots.first).to_be_hidden()
+    expect(word(page, "sing")).to_have_css("outline-style", "dashed")
+    expect(word(page, "hello")).to_have_css("outline-style", "none")
+
+    seek(page, 4.7)
+    expect(word(page, "there")).to_have_class(re.compile(r"\bs\b"))
+    assert not sung(word(page, "my"))
+
+    toggle.click()
+    expect(word(page, "there")).to_be_hidden()
+    expect(slots.first).to_have_text("hello there my friend")
+    expect(slots.nth(1)).to_have_text("sing along with me")
+
+
+def test_arrows_nudge_instead_of_seeking_when_the_audio_has_focus(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    seek(page, 4.0)
+    page.locator("#au").focus()
+    press(page, "ArrowRight")
+    expect(selected(page)).to_have_text("there: 4.55 s")
+    assert page.evaluate("document.getElementById('au').currentTime") == 4.0
+
+
+def test_break_bar_in_the_preview_follows_a_saved_edit(serve, page):
+    doc = make_doc(duration=60.0)
+    for ln in doc["lines"][2:]:  # a long break before the second section
+        for w in ln["words"]:
+            w.update(start=w["start"] + 17, end=w["end"] + 17)
+    edit(page, serve(doc))
+    nudge(page, "and", "Shift+ArrowRight", 100)     # make room, then
+    expect(nudge(page, "second", "Shift+ArrowRight", 100)).to_have_text("second: 35.00 s")  # was 30 s
+    save(page)
+    page.get_by_role("button", name="Edit timing").click()
+    seek(page, 26.0)  # the bar used to end at 25 s, when these lyrics appeared
+    expect(page.locator("#bar")).to_have_css("opacity", "1")

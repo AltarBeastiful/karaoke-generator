@@ -194,6 +194,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         old = json.loads((d / "timing.json").read_text(encoding="utf-8"))
         try:
             doc = await request.json()
+            timing.recompute_ends(doc, old)  # before validating: a start may have passed its old end
             doc = timing.validate(doc, duration=old["duration"])
         except (ValueError, timing.TimingError) as e:
             raise HTTPException(400, f"invalid timing: {e}") from None

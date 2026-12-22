@@ -61,7 +61,7 @@ docker run -p 8000:8000 -v $PWD/data:/data -e KARAOKE_API_KEY=change-me karaoke-
 | `GET` | `/jobs/{id}/timing` | the timing document |
 | `PUT` | `/jobs/{id}/timing` | corrected timing document → validated, then **re-render only** (no AI, ~1 min) |
 | `GET` | `/jobs/{id}/files/{name}` | `karaoke.mp4`, `karaoke.ass`, `timing.json`, `instrumental.wav`, `vocals.wav`, `lyrics_used.txt` |
-| `GET` | `/jobs/{id}/player` | instant browser preview: instrumental + live lyrics from `timing.json`, flagged words outlined, the break bar at the same times as in the video |
+| `GET` | `/jobs/{id}/player` | instant browser preview: instrumental + live lyrics from `timing.json`, flagged words outlined, the break bar at the same times as in the video. **Edit timing** lists every line so you can move word starts and re-render |
 | `GET` | `/jobs` · `DELETE /jobs/{id}` · `GET /health` | |
 
 ```bash
@@ -94,6 +94,10 @@ Stems are cached by a hash of the decoded audio, so re-timing or re-styling a so
 - `long_word`: a single word was aligned over more than 3 seconds.
 
 The aligner is a speech model applied to singing. On the test song every word was within about 0.1 s of a hand-checked timing except one, which came out 0.25–0.5 s off depending on the run and was **not** flagged. Preview in `/player`, fix such words in `timing.json`, `PUT` it back.
+
+## Fixing timing in the browser
+
+On the preview page, **Edit timing** lists every line. Click a word, then `←` / `→` move its start by 50 ms and `Shift`+arrow moves the whole line; words stay in order and at least 0.12 s apart. `Ctrl`+`Z` undoes. **Save** sends the document to `PUT /jobs/{id}/timing` and the page links to the new video when it is ready. On a timing update the server recalculates the end of each word whose start moved, and of the word before it, unless you changed that end yourself.
 
 ## Optional LLM review
 
@@ -129,6 +133,7 @@ A GPU brings separation down to a few seconds. Re-rendering after a timing edit 
 
 ```bash
 pip install -e ".[dev]"        # no PyTorch needed for the unit tests
+playwright install chromium    # for the browser tests; without it they are skipped (never in CI)
 pytest
 # full pipeline on a real song (needs [ml], ffmpeg and the models):
 KARAOKE_E2E_AUDIO=song.mp3 KARAOKE_E2E_LYRICS=lyrics.txt pytest -m slow

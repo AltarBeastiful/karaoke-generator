@@ -258,3 +258,85 @@ def test_preview_page_uses_the_job_highlight_colour(client, given):
     assert "--hi:#00FF80" in html  # one colour for the sung words and the bar fill
     assert ".s{color:var(--hi)}" in html and "background:var(--hi)" in html
     assert "#ffc840" not in html.lower()
+
+
+def editable(client):
+    """A finished job and its stored timing document (conftest's make_doc)."""
+    job_id = submit(client).json()["id"]
+    wait(client, job_id)
+    return job_id, client.get(f"/jobs/{job_id}/timing").json()
+
+
+def save(client, job_id, doc):
+    r = client.put(f"/jobs/{job_id}/timing", json=doc)
+    assert r.status_code == 202, r.text
+    wait(client, job_id)
+    return client.get(f"/jobs/{job_id}/timing").json()
+
+
+def times(doc, line):
+    return [(w["start"], w["end"]) for w in doc["lines"][line]["words"]]
+
+
+def test_moved_start_recalculates_that_word_and_the_previous_one(client):
+    job_id, doc = editable(client)
+    doc["lines"][0]["words"][1]["start"] = 4.6  # "there", was 4.5-4.9
+    saved = save(client, job_id, doc)
+    # both words now last until the next word; every other word keeps its times
+    assert times(saved, 0) == [(4.0, 4.6), (4.6, 5.0), (5.0, 5.4), (5.5, 5.9)]
+    assert times(saved, 1) == [(6.5, 6.9), (7.0, 7.4), (7.5, 7.9), (8.0, 8.4)]
+
+
+def test_start_moved_past_the_old_end_is_accepted(client):
+    job_id, doc = editable(client)
+    doc["lines"][0]["words"][1]["start"] = 4.95  # the old end was 4.9
+    assert times(save(client, job_id, doc), 0)[:2] == [(4.0, 4.95), (4.95, 5.0)]
+
+
+@pytest.mark.parametrize("line,word,start,end", [
+    (1, 3, 8.2, 8.5),     # before a pause: ends where the pause starts
+    (3, 3, 16.6, 17.0),   # last word of the song
+])
+def test_recalculated_end_stops_at_the_next_pause(client, line, word, start, end):
+    job_id, doc = editable(client)
+    doc["lines"][line]["words"][word]["start"] = start
+    assert times(save(client, job_id, doc), line)[word] == (start, end)
+
+
+def test_recalculated_end_lasts_at_most_two_seconds(client):
+    job_id, doc = editable(client)
+    doc["pauses"] = []
+    client.app.state.store.dir(job_id).joinpath("timing.json").write_text(json.dumps(doc))
+    doc["lines"][1]["words"][3]["start"] = 8.2  # the next word is at 13.0
+    assert times(save(client, job_id, doc), 1)[3] == (8.2, 10.2)
+
+
+def test_edited_ends_are_kept(client):
+    job_id, doc = editable(client)
+    hello, there = doc["lines"][0]["words"][:2]
+    hello["end"] = 4.2
+    there.update(start=4.6, end=4.7)
+    assert times(save(client, job_id, doc), 0)[:2] == [(4.0, 4.2), (4.6, 4.7)]
+
+
+@pytest.mark.parametrize("change", ["text", "word removed", "line removed"])
+def test_no_ends_recalculated_when_the_words_differ(client, change):
+    job_id, doc = editable(client)
+    doc["lines"][0]["words"][1]["start"] = 4.6
+    if change == "text":
+        doc["lines"][0]["words"][0]["text"] = "hallo"
+    elif change == "word removed":
+        del doc["lines"][1]["words"][3]
+    else:
+        del doc["lines"][3]
+    assert times(save(client, job_id, doc), 0)[:2] == [(4.0, 4.4), (4.6, 4.9)]
+
+
+@pytest.mark.parametrize("body", [
+    {"lines": [1]},
+    {"lines": [{"words": "no"}]},
+    [1],
+])
+def test_malformed_timing_is_still_rejected(client, body):
+    job_id, _ = editable(client)
+    assert client.put(f"/jobs/{job_id}/timing", json=body).status_code == 400
