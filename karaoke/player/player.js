@@ -1,7 +1,10 @@
 // The preview page: two lines of lyrics as in the video, and an edit mode that lists every
-// line and moves word starts. The page defines C (URLs and break bar times) before this.
+// line and moves word starts.
+// the page carries its settings as JSON: URLs, break bar times and fade, the gap between words
+const config = page => JSON.parse(page.getElementById('config').textContent);
+const C = config(document);
 const STEP = 0.05;  // one nudge
-const GAP = 0.12;   // nudged words stay this far apart
+const GAP = C.gap;  // nudged words stay this far apart
 const DRIFT = 0.08; // the vocals are put back in step when further off than this
 const LEAD = 1;     // a replay starts this long before the line
 const CORRECTION = 'karaoke.correction';  // where the browser keeps the value set on the page
@@ -17,8 +20,10 @@ let selected = null;
 let sungLine = -1;   // the line the list last followed the song to
 let history = [];     // unsaved edits, each a list of [word, its editable fields before the edit]
 let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental at full speed
+let blocked = false;  // the browser would not start the vocals: only a click or a key can
 let correction = 0.1;  // reaction time: a tap counts as this much earlier, in the listener's seconds
 let saving = false, rendering = false, renderFailed = false;
+let stale = false;    // the last save could not bring the page's ends and bars up to date
 
 const ms = x => Math.round(x * 1000) / 1000;
 // every field an edit may change, for undo
@@ -76,11 +81,11 @@ function show() {
   $('next').disabled = !left;
   $('undo').disabled = !history.length;
   $('save').disabled = saving || rendering || !(dirty() || renderFailed);
-  light();
+  highlightSung();
 }
 
 // words light up once sung, in the preview and in the list
-function light() {
+function highlightSung() {
   const t = au.currentTime;
   for (const w of words) {
     w.span.classList.toggle('s', t >= w.data.start);
@@ -89,13 +94,13 @@ function light() {
 }
 
 // a word a person has retimed or marked as right needs no other look
-function check(w) {
+function markChecked(w) {
   Object.assign(w.data, {checked: true, flags: []});
 }
 
 function mark() {
   history.push([[selected, editable(selected)]]);
-  check(selected);
+  markChecked(selected);
   show();
 }
 
@@ -112,7 +117,7 @@ function nudge(group, direction) {
   history.push(group.map(w => [w, editable(w)]));
   for (const w of group) {
     w.data.start = ms(w.data.start + delta);
-    check(w);
+    markChecked(w);
   }
   show();
   replay();
@@ -140,7 +145,7 @@ function tap() {
   // within the song, leaving room for the words on either side
   const t = au.currentTime - correction * au.playbackRate;
   w.data.start = ms(Math.max(w.i * GAP, Math.min(t, doc.duration - (words.length - 1 - w.i) * GAP)));
-  check(w);
+  markChecked(w);
   history.push([[w, before], ...push(w, -1), ...push(w, 1)]);
   selected = words[w.i + 1] || w;
   show();
@@ -151,6 +156,9 @@ function replay() {
   if (!selected) return;
   au.currentTime = Math.max(0, lines[selected.line][0].data.start - LEAD);
   au.play().catch(() => {});
+  blocked = false;
+  follow();  // here, inside the click or key press, and not only from the play event
+  showVocals();
 }
 
 function undo() {
@@ -170,7 +178,7 @@ function nextFlagged() {
 
 // Take the server's end times and review list, keeping the starts as they are here. The server
 // takes an end that differs from its own for one set by hand, so ends must never go stale.
-async function sync() {
+async function pullServerEnds() {
   const server = await getJSON(C.timing);
   const theirs = server.lines.flatMap(l => l.words);
   if (theirs.length === words.length) words.forEach((w, i) => { w.data.end = theirs[i].end; });
@@ -179,9 +187,9 @@ async function sync() {
 
 // the break bars move with the lyrics: read them again from this page
 async function refreshBars() {
-  const html = await (await fetch(location.href, {cache: 'no-store'})).text();
-  const config = html.match(/const C=(\{.*\});/);
-  if (config) C.bars = JSON.parse(config[1]).bars;
+  const r = await fetch(location.href, {cache: 'no-store'});
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  C.bars = config(new DOMParser().parseFromString(await r.text(), 'text/html')).bars;
 }
 
 function say(...content) { $('status').replaceChildren(...content); }
@@ -191,7 +199,7 @@ async function save() {
   say('Saving…');
   show();
   try {
-    await sync();
+    await pullServerEnds();
     const sent = new Set(history), sentWords = words.map(snapshot);
     await getJSON(C.timing, {method: 'PUT', headers: {'Content-Type': 'application/json'},
                              body: JSON.stringify(doc)});
@@ -201,7 +209,7 @@ async function save() {
     say('Not saved: ' + e.message + '. Your changes are kept.');
     saving = false;
     show();
-    if (e.status === 409) watch();  // already rendering: offer Save again once that is over
+    if (e.status === 409) followRender(true);  // already rendering: offer Save again once that is over
     return;
   }
   saving = false;
@@ -209,14 +217,18 @@ async function save() {
   renderFailed = false;
   say('Saved. Rendering the new video…');
   show();
-  // if either fails, the next save syncs again and a reload brings the bars up to date
-  await Promise.all([sync(), refreshBars()]).catch(() => {});
+  // if either fails, the next save pulls the ends again and a reload brings the bars up to date
+  stale = false;
+  await Promise.all([pullServerEnds(), refreshBars()]).catch(e => {
+    stale = true;
+    console.error(e);
+  });
   show();
-  await watch();
+  await followRender();
 }
 
-// Follow the job until its render is over.
-async function watch() {
+// Follow the job until its render is over. `refused` says a save was turned down because of it.
+async function followRender(refused) {
   rendering = true;
   show();
   let job;
@@ -236,9 +248,11 @@ async function watch() {
   renderFailed = job.status !== 'done';
   if (renderFailed) {
     say('Render failed: ' + job.error + '. Your changes are kept: save to try again.');
+  } else if (refused) {
+    say('Your changes are still not saved: you can save them now.');
   } else {
     const link = Object.assign(document.createElement('a'), {href: C.video, textContent: 'Download video'});
-    say('New video ready. ', link);
+    say('New video ready. ', link, stale ? ' Reload the page to update the preview.' : '');
   }
   show();
 }
@@ -267,10 +281,39 @@ function preview(t) {
 // set the players up for the mode and the choices made in edit mode
 function sound() {
   au.playbackRate = au.defaultPlaybackRate = document.body.classList.contains('edit') ? speed : 1;
-  $('vocals').setAttribute('aria-pressed', vocals);
+  showVocals();
   for (const b of $('speeds').children) b.setAttribute('aria-pressed', +b.dataset.rate === speed);
   follow();
 }
+
+function showVocals() {
+  $('vocals').setAttribute('aria-pressed', vocals && !blocked);
+  $('vocals').textContent = blocked ? 'Vocals blocked: press to hear' : 'Vocals';
+}
+
+function playVocals() {
+  vo.play().catch(e => {
+    if (e.name !== 'NotAllowedError') return;  // a pause got in first
+    blocked = true;
+    showVocals();
+  });
+}
+
+// Some browsers (iOS Safari) let script start a player only after it has been started inside
+// a click or a key press: call this inside one, so that play events can start the vocals later.
+function unlockVocals() {
+  blocked = false;
+  if (au.paused) {
+    playVocals();
+    vo.pause();
+  }
+  showVocals();
+}
+
+// Whether to seek the vocals back into step. Not while they are still seeking or fetching:
+// on a slow connection another seek would only start that over, and they would stutter.
+const drifted = () => !vo.seeking && vo.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA &&
+  Math.abs(vo.currentTime - au.currentTime) > DRIFT;
 
 // keep the vocals doing what the instrumental does
 function follow() {
@@ -280,9 +323,9 @@ function follow() {
   vo.playbackRate = au.playbackRate;
   if (au.paused) {
     vo.pause();
-  } else if (vo.paused || Math.abs(vo.currentTime - au.currentTime) > DRIFT) {
+  } else if (!blocked && (vo.paused || drifted())) {
     vo.currentTime = au.currentTime;
-    vo.play().catch(() => {});
+    playVocals();
   }
 }
 
@@ -306,7 +349,7 @@ function scrollToSung() {
 
 function tick() {
   preview(au.currentTime);
-  light();
+  highlightSung();
   scrollToSung();
   requestAnimationFrame(tick);
 }
@@ -314,12 +357,16 @@ function tick() {
 $('toggle').onclick = () => {
   const editing = document.body.classList.toggle('edit');
   $('toggle').setAttribute('aria-pressed', editing);
-  if (editing && !vo.src) vo.src = C.vocals;
+  if (editing) {
+    if (!vo.src) vo.src = C.vocals;
+    unlockVocals();
+  }
   sungLine = -1;
   sound();
 };
 $('vocals').onclick = () => {
-  vocals = !vocals;
+  vocals = blocked || !vocals;  // pressing blocked vocals asks for them again
+  blocked = false;
   sound();
 };
 for (const b of $('speeds').children) b.onclick = () => { speed = +b.dataset.rate; sound(); };
@@ -350,13 +397,16 @@ addEventListener('keydown', e => {
   if (!document.body.classList.contains('edit') || e.altKey) return;
   // in the correction field the arrows and Ctrl+Z edit its text
   if (e.target === $('correction') && e.key !== ' ' && e.key !== 'Enter') return;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+  const command = e.ctrlKey || e.metaKey;  // Ctrl+Z is the only shortcut taken with one of these
+  if (command && e.key.toLowerCase() === 'z' && !e.shiftKey) {
     undo();
-  } else if (!e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+  } else if (command) {
+    return;
+  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     if (selected) nudge(e.shiftKey ? lines[selected.line] : [selected], e.key === 'ArrowLeft' ? -1 : 1);
-  } else if (!e.ctrlKey && !e.metaKey && e.key === ' ') {
+  } else if (e.key === ' ') {
     if (!e.repeat) tap();  // a held key is one tap
-  } else if (!e.ctrlKey && !e.metaKey && e.key === 'Enter') {
+  } else if (e.key === 'Enter') {
     nextFlagged();
   } else {
     return;
@@ -386,5 +436,5 @@ getJSON(C.timing).then(d => {
   $('toggle').disabled = false;
   requestAnimationFrame(tick);
   // a render may be under way, or the last one may have failed
-  getJSON(C.job).then(job => { if (job.status !== 'done') watch(); }).catch(() => {});
+  getJSON(C.job).then(job => { if (job.status !== 'done') followRender(); }).catch(() => {});
 });

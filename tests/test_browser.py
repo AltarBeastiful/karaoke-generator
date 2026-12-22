@@ -274,6 +274,22 @@ def test_failed_save_says_why_and_keeps_the_changes(serve, page):
     assert app.words()[0][1][0] == 4.55
 
 
+def test_a_save_refused_during_another_render_stays_unsaved_until_saved_again(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 1)
+    app.gate.clear()  # a render started from somewhere else
+    assert app.http.put(f"/jobs/{app.job}/timing", json=make_doc()).status_code == 202
+    save_button(page).click()
+    expect(status(page)).to_contain_text("Not saved")
+    app.gate.set()
+    expect(status(page)).to_contain_text("Your changes are still not saved: you can save them now.")
+    expect(status(page)).not_to_contain_text("New video ready")
+    assert app.words()[0][1][0] == 4.5
+    save(page)
+    assert app.words()[0][1][0] == 4.55
+
+
 def test_failed_render_says_why_and_can_be_saved_again(serve, page):
     app = serve()
     edit(page, app)
@@ -883,3 +899,72 @@ def test_the_line_being_sung_stays_clear_of_the_buttons_on_a_phone(serve, phone)
             return r.top >= document.getElementById('tools').getBoundingClientRect().bottom
                 && r.bottom <= document.getElementById('actions').getBoundingClientRect().top;
         }""", arg=text)
+
+
+# iOS Safari's rule: a player may be started by script only once it has been started from a click or a key
+AS_ON_IOS = """
+const real = HTMLMediaElement.prototype.play;
+HTMLMediaElement.prototype.play = function () {
+    if (this.id === 'vo') {
+        const gesture = window.event?.isTrusted && ['click', 'keydown', 'pointerdown'].includes(window.event.type);
+        if (gesture && !window.refuse) this.unlocked = true;
+        if (!this.unlocked || window.refuse)
+            return Promise.reject(new DOMException('not from a gesture', 'NotAllowedError'));
+    }
+    return real.call(this);
+};
+"""
+
+
+def test_entering_edit_mode_lets_the_audio_controls_start_the_vocals(serve, page):
+    page.add_init_script(AS_ON_IOS)
+    edit(page, serve())
+    play(page)  # not from a click the page sees, like the audio control's own button
+    expect_in_step(page)
+
+
+def test_vocals_the_browser_refuses_show_as_off_and_can_be_asked_for_again(serve, page):
+    page.add_init_script(AS_ON_IOS)
+    page.add_init_script("window.refuse = true")
+    edit(page, serve())
+    page.wait_for_function("document.getElementById('au').readyState > 0")
+    page.evaluate("document.getElementById('au').play()")
+    vocals = page.get_by_role("button", name="Vocals")
+    expect(vocals).to_have_attribute("aria-pressed", "false")
+    expect(vocals).to_contain_text("blocked")
+    page.evaluate("window.refuse = false")
+    vocals.click()
+    expect(vocals).to_have_attribute("aria-pressed", "true")
+    expect(vocals).to_have_text("Vocals")
+    expect_in_step(page)
+    assert not audio(page, "vo")["muted"]
+
+
+def test_vocals_still_fetching_are_not_sought_again_and_again(serve, page):
+    edit(page, serve())
+    play(page)
+    expect_in_step(page)
+    # as on a slow connection: the vocals are behind, and busy getting to where they were last sent
+    page.evaluate("""() => {
+        const au = document.getElementById('au'), vo = document.getElementById('vo');
+        window.seeks = 0;
+        window.vocalsState = {seeking: true, readyState: 4};
+        Object.defineProperty(vo, 'currentTime', {get: () => au.currentTime - 2, set: () => window.seeks++});
+        for (const name of ['seeking', 'readyState'])
+            Object.defineProperty(vo, name, {get: () => window.vocalsState[name]});
+    }""")
+    page.wait_for_timeout(700)  # a few timeupdates
+    page.evaluate("window.vocalsState = {seeking: false, readyState: 2}")  # arrived, nothing to play yet
+    page.wait_for_timeout(700)
+    assert page.evaluate("window.seeks") == 0
+    page.evaluate("window.vocalsState = {seeking: false, readyState: 4}")  # able to play: put back in step
+    page.wait_for_function("window.seeks > 0")
+
+
+def test_a_save_that_cannot_bring_the_preview_up_to_date_says_so(serve, page):
+    edit(page, serve())
+    nudge(page, "there", "ArrowRight", 1)
+    # the page read again for its break bars no longer carries them
+    page.route(re.compile(r"/player$"), lambda route: route.fulfill(content_type="text/html", body="<p>moved</p>"))
+    save(page)
+    expect(status(page)).to_contain_text("Reload the page to update the preview.")

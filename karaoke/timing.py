@@ -23,6 +23,7 @@ from .lyrics import Line
 VERSION = 1
 SECTION_GAP = 4.0  # seconds of no singing that start a new on-screen section
 MAX_WORD = 2.0  # longest highlight for one word
+MIN_GAP = 0.12  # shortest highlight, and how far apart the preview page's editor keeps word starts
 LONG_WORD = 3.0  # aligned words longer than this get flagged
 MAX_LINE_CHARS = 56  # longer lines are split; shorter ones shrink to fit, keeping the phrase whole
 
@@ -34,10 +35,14 @@ class TimingError(ValueError):
 def _word_end(start: float, nxt: float | None, pauses: list, duration: float) -> float:
     """Highlight a word until the next word, the next pause or MAX_WORD, whichever is first."""
     pause = min((a for a, b in pauses if a > start + 0.05), default=duration)
-    end = max(min(start + MAX_WORD if nxt is None else nxt, pause, start + MAX_WORD), start + 0.12)
+    end = max(min(start + MAX_WORD if nxt is None else nxt, pause, start + MAX_WORD), start + MIN_GAP)
     if nxt is not None:
         end = min(end, nxt)  # never overlap the next word
     return round(min(end, duration), 3)
+
+
+def _flat_words(lines: list[dict]) -> list[dict]:
+    return [w for ln in lines for w in ln["words"]]
 
 
 def _word_ends(words: list[dict], pauses: list, duration: float) -> None:
@@ -58,8 +63,7 @@ def recompute_ends(doc, stored: dict) -> None:
         if [[w["text"] for w in ln["words"]] for ln in doc["lines"]] != \
                 [[w["text"] for w in ln["words"]] for ln in stored["lines"]]:
             return
-        words = [w for ln in doc["lines"] for w in ln["words"]]
-        old = [w for ln in stored["lines"] for w in ln["words"]]
+        words, old = _flat_words(doc["lines"]), _flat_words(stored["lines"])
         starts = [round(float(w["start"]), 3) for w in words]
         moved = [s != o["start"] for s, o in zip(starts, old)] + [False]
         for i, (w, o) in enumerate(zip(words, old)):
@@ -139,8 +143,7 @@ def build(
             for t in tws
         ]
         out_lines.append({"text": ln.text, "words": words})
-    flat = [w for ln in out_lines for w in ln["words"]]
-    _word_ends(flat, pauses, duration)
+    _word_ends(_flat_words(out_lines), pauses, duration)
     out_lines, blocks = split_long_lines(out_lines, [ln.block for ln in lines])
     assign_sections(out_lines, blocks)
     doc = {

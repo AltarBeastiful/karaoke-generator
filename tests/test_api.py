@@ -194,7 +194,7 @@ def long_breaks_doc(second_section=30.0):
 
 def page_config(client, job_id):
     html = client.get(f"/jobs/{job_id}/player").text
-    return json.loads(re.search(r"const C=(\{.*?\});", html).group(1))
+    return json.loads(re.search(r'id="config">(.*?)</script>', html).group(1))
 
 
 def page_bars(client, job_id):
@@ -260,7 +260,7 @@ def test_preview_page_uses_the_job_highlight_colour(client, given):
     assert "#ffc840" not in html.lower()
 
 
-def editable(client):
+def finished_job(client):
     """A finished job and its stored timing document (conftest's make_doc)."""
     job_id = submit(client).json()["id"]
     wait(client, job_id)
@@ -279,7 +279,7 @@ def times(doc, line):
 
 
 def test_moved_start_recalculates_that_word_and_the_previous_one(client):
-    job_id, doc = editable(client)
+    job_id, doc = finished_job(client)
     doc["lines"][0]["words"][1]["start"] = 4.6  # "there", was 4.5-4.9
     saved = save(client, job_id, doc)
     # both words now last until the next word; every other word keeps its times
@@ -288,7 +288,7 @@ def test_moved_start_recalculates_that_word_and_the_previous_one(client):
 
 
 def test_start_moved_past_the_old_end_is_accepted(client):
-    job_id, doc = editable(client)
+    job_id, doc = finished_job(client)
     doc["lines"][0]["words"][1]["start"] = 4.95  # the old end was 4.9
     assert times(save(client, job_id, doc), 0)[:2] == [(4.0, 4.95), (4.95, 5.0)]
 
@@ -298,13 +298,13 @@ def test_start_moved_past_the_old_end_is_accepted(client):
     (3, 3, 16.6, 17.0),   # last word of the song
 ])
 def test_recalculated_end_stops_at_the_next_pause(client, line, word, start, end):
-    job_id, doc = editable(client)
+    job_id, doc = finished_job(client)
     doc["lines"][line]["words"][word]["start"] = start
     assert times(save(client, job_id, doc), line)[word] == (start, end)
 
 
 def test_recalculated_end_lasts_at_most_two_seconds(client):
-    job_id, doc = editable(client)
+    job_id, doc = finished_job(client)
     doc["pauses"] = []
     client.app.state.store.dir(job_id).joinpath("timing.json").write_text(json.dumps(doc))
     doc["lines"][1]["words"][3]["start"] = 8.2  # the next word is at 13.0
@@ -312,7 +312,7 @@ def test_recalculated_end_lasts_at_most_two_seconds(client):
 
 
 def test_edited_ends_are_kept(client):
-    job_id, doc = editable(client)
+    job_id, doc = finished_job(client)
     hello, there = doc["lines"][0]["words"][:2]
     hello["end"] = 4.2
     there.update(start=4.6, end=4.7)
@@ -321,7 +321,7 @@ def test_edited_ends_are_kept(client):
 
 @pytest.mark.parametrize("change", ["text", "word removed", "line removed"])
 def test_no_ends_recalculated_when_the_words_differ(client, change):
-    job_id, doc = editable(client)
+    job_id, doc = finished_job(client)
     doc["lines"][0]["words"][1]["start"] = 4.6
     if change == "text":
         doc["lines"][0]["words"][0]["text"] = "hallo"
@@ -338,13 +338,13 @@ def test_no_ends_recalculated_when_the_words_differ(client, change):
     [1],
 ])
 def test_malformed_timing_is_still_rejected(client, body):
-    job_id, _ = editable(client)
+    job_id, _ = finished_job(client)
     assert client.put(f"/jobs/{job_id}/timing", json=body).status_code == 400
 
 
 @pytest.mark.parametrize("end,reasons", [(6.9, ["split_across_pause"]), (10.0, [])])  # flagged; long
 def test_checked_word_stays_off_the_review_list(client, end, reasons):
-    job_id, doc = editable(client)
+    job_id, doc = finished_job(client)
     sing = doc["lines"][1]["words"][0]  # "sing", from 6.5
     sing.update(end=end, flags=reasons)
     assert [r["text"] for r in save(client, job_id, doc)["review"]] == ["sing"]
@@ -355,7 +355,7 @@ def test_checked_word_stays_off_the_review_list(client, end, reasons):
 
 
 def test_a_tap_that_pushed_words_is_accepted_and_they_appear_on_the_review_list(client):
-    job_id, doc = editable(client)
+    job_id, doc = finished_job(client)
     words = doc["lines"][0]["words"] + doc["lines"][1]["words"]
     words[1].update(start=6.6, checked=True)  # "there", tapped past the next three words
     for w, start in zip(words[2:6], (6.72, 6.84, 6.96, 7.08)):

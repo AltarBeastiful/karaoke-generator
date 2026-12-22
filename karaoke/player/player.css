@@ -4,7 +4,8 @@
  .s{color:var(--hi)} .f{outline:2px dashed #ff6a5a;outline-offset:2px} audio{position:fixed;bottom:16px;left:10%;width:80%}
  #info{position:fixed;top:12px;font:14px system-ui;opacity:.7}
  #bar{position:fixed;overflow:hidden;background:#ffffff40;opacity:0} #fill{height:100%;width:0;background:var(--hi)}
- button{touch-action:manipulation;user-select:none;-webkit-user-select:none;font:600 14px system-ui;color:#fff;background:#2b2045;border:1px solid #4a3a6e;border-radius:6px;
+ button,#correction{color:#fff;background:#2b2045;border:1px solid #4a3a6e;border-radius:6px}
+ button{touch-action:manipulation;user-select:none;-webkit-user-select:none;font:600 14px system-ui;
  padding:6px 12px;cursor:pointer} button:disabled{opacity:.4;cursor:default}
  #toggle{position:fixed;top:8px;right:8px;z-index:2} #toggle[aria-pressed=true]{border-color:var(--hi)}
  #editor{display:none;width:100%;max-width:900px}
@@ -20,8 +21,7 @@
  .line button[aria-pressed=true]{background:#4a3a6e;border-color:#fff}
  audio{z-index:2}
  #tools [aria-pressed=true]{border-color:var(--hi)}
- #correction{font:inherit;color:#fff;background:#2b2045;border:1px solid #4a3a6e;border-radius:6px;
- padding:5px 6px;width:5em}
+ #correction{font:inherit;padding:5px 6px;width:5em}
  #actions{display:contents} #tap{touch-action:none}
  /* a phone: the buttons are large and stay under the thumbs, above the audio control */
  @media (max-width:700px),(pointer:coarse){
