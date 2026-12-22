@@ -215,3 +215,15 @@ def test_no_break_bar_overlaps_a_lyric_line(doc):
     assert len(bars) == 2
     for b0, b1 in bars:
         assert not any(s < b1 and e > b0 for s, e, _ in _events(ass, "Lyric"))
+
+
+def _style(ass, name):
+    fields = ass.split("Format: ", 1)[1].splitlines()[0].split(", ")
+    line = next(l for l in ass.splitlines() if l.startswith(f"Style: {name},"))
+    return dict(zip(fields, line.removeprefix("Style: ").split(",")))
+
+
+def test_lyrics_are_big_with_a_thick_outline(doc):
+    lyric = _style(subtitles.build_ass(doc), "Lyric")
+    assert int(lyric["Fontsize"]) == 101  # 15 % over the first version's 88
+    assert float(lyric["Outline"]) >= 7  # it was 5

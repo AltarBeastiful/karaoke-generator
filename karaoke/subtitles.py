@@ -19,14 +19,16 @@ from functools import lru_cache
 from typing import NamedTuple
 
 W, H = 1920, 1080
-SLOT_Y = (470, 610)
-LYRIC_SIZE = 88
+SLOT_Y = (460, 620)  # centres of the two lines, with room for dots between them
+LYRIC_SIZE = 101
+LYRIC_OUTLINE = 7
 MAX_TEXT_W = 1760
 LEAD_IN = 5.0  # seconds a section's first lines are shown before singing starts
 COUNT_DOTS = 3  # countdown dots, one per second, over the last seconds before singing
 COUNT_MIN_GAP = 3.5  # a line sung after at least this much silence gets a countdown
 COUNT_SIZE = 56
 COUNT_STEP = 62  # px between dots
+COUNT_ABOVE = 84  # px from the centre of a line up to its dots
 BAR_DELAY = 0.3  # seconds between the last line clearing and the break bar
 BAR_INTRO_START = 0.3  # the intro bar comes up with the title card
 BAR_MIN = 4.0  # a break too short to show the bar this long gets none
@@ -178,7 +180,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Lyric,{family},{LYRIC_SIZE},{hi},{tx},{ol},&H80000000,-1,0,0,0,100,100,1,0,1,5,3,5,60,60,0,1
+Style: Lyric,{family},{LYRIC_SIZE},{hi},{tx},{ol},&H80000000,-1,0,0,0,100,100,1,0,1,{LYRIC_OUTLINE},3,5,60,60,0,1
 Style: Title,{family},112,{tx},{tx},{ol},&H80000000,-1,0,0,0,100,100,2,0,1,5,3,5,60,60,0,1
 Style: Sub,{family},54,{sub},{sub},{ol},&H80000000,0,0,0,0,100,100,6,0,1,3,2,5,60,60,0,1
 Style: Count,{family},{COUNT_SIZE},{hi},{hi},{ol},&H80000000,-1,0,0,0,100,100,0,0,1,4,2,5,60,60,0,1
@@ -233,12 +235,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         words = ln["words"]
         plain = " ".join(w["text"] for w in words)
         width = _text_width(plain, LYRIC_SIZE, font_file)
-        size = r"\fs%d" % int(LYRIC_SIZE * MAX_TEXT_W / width) if width > MAX_TEXT_W else ""
+        size = ""
+        if width > MAX_TEXT_W:  # the letter spacing (1 px each) does not shrink with the font
+            size = r"\fs%d" % int(LYRIC_SIZE * (MAX_TEXT_W - len(plain)) / (width - len(plain)))
         first = words[0]["start"]
         if first - prev_end >= COUNT_MIN_GAP:
             # dots above the start of the line, vanishing right to left; the last at the first word
             left = W / 2 - min(width, MAX_TEXT_W) / 2 + COUNT_SIZE / 4
-            y = SLOT_Y[slot] - 70
+            y = SLOT_Y[slot] - COUNT_ABOVE
             for k in range(COUNT_DOTS):
                 add(max(show, first - COUNT_DOTS), first - k, "Count",
                     r"{\an5\pos(%d,%d)}●" % (round(left + k * COUNT_STEP), y), layer=2)
