@@ -1,6 +1,6 @@
 # Tap-to-fix timing editor
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 

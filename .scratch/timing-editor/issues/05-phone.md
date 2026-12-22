@@ -4,9 +4,9 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Buttons for tap, earlier, later, replay, mark as right, next flagged word, undo and save
-- [ ] The lyrics fit a narrow screen and can be read without zooming
-- [ ] No swipe gestures or other phone-only features
-- [ ] A Playwright test uses the buttons at a phone-sized viewport
+- [x] Buttons for tap, earlier, later, replay, mark as right, next flagged word, undo and save
+- [x] The lyrics fit a narrow screen and can be read without zooming
+- [x] No swipe gestures or other phone-only features
+- [x] A Playwright test uses the buttons at a phone-sized viewport

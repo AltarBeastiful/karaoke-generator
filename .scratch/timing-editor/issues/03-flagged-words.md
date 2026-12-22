@@ -4,13 +4,13 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Enter jumps to the next flagged word, whichever control has focus
-- [ ] A flagged word can be marked as right without moving it
-- [ ] Retiming or marking a word sets its optional "checked" mark and clears its flags
-- [ ] A checked word stays off the review list after saving, including a long one
-- [ ] Existing timing documents without the mark are still valid
-- [ ] The page says when no flagged words are left
-- [ ] Undo restores a cleared flag
-- [ ] API and Playwright tests cover marking, saving and the review list
+- [x] Enter jumps to the next flagged word, whichever control has focus
+- [x] A flagged word can be marked as right without moving it
+- [x] Retiming or marking a word sets its optional "checked" mark and clears its flags
+- [x] A checked word stays off the review list after saving, including a long one
+- [x] Existing timing documents without the mark are still valid
+- [x] The page says when no flagged words are left
+- [x] Undo restores a cleared flag
+- [x] API and Playwright tests cover marking, saving and the review list

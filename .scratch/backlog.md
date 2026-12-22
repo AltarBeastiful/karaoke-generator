@@ -10,7 +10,7 @@ Checked against `main` at 80b6f42 on 2026-12-21.
 | 2 | Beat grid and beat-synced countdown | [beat-countdown](beat-countdown/spec.md) | 1 day | nothing | ready-for-agent |
 | 3 | Break bar in musical bars | [break-bar](break-bar/spec.md) (step 2) | 1/2 day | 2 | ready-for-agent |
 | 4 | Timing benchmark | [timing-benchmark](timing-benchmark/spec.md) | 1/2 day + checking songs | nothing | ready-for-human |
-| 5 | Tap-to-fix timing editor | [timing-editor](timing-editor/spec.md) | 1 day | nothing | ready-for-agent |
+| 5 | Tap-to-fix timing editor | [timing-editor](timing-editor/spec.md) | 1 day | nothing | resolved |
 
 The smooth break bar is a quick visible win. Beats come next because the countdown and the segmented bar both use them. The benchmark comes before any further timing rules.
 
