@@ -3,7 +3,7 @@
  .l{min-height:1.4em;text-align:center;text-shadow:0 3px 8px #000} .w{transition:color .08s}
  .s{color:var(--hi)} .f{outline:2px dashed #ff6a5a;outline-offset:2px} audio{position:fixed;bottom:16px;left:10%;width:80%}
  #info{position:fixed;top:12px;font:14px system-ui;opacity:.7}
- #bar{position:fixed;overflow:hidden;background:#ffffff40;opacity:0} #fill{height:100%;width:0;background:var(--hi)}
+ #bar{flex:none;overflow:hidden;background:#ffffff40;opacity:0} #fill{height:100%;width:0;background:var(--hi)}
  button,#correction{color:#fff;background:#2b2045;border:1px solid #4a3a6e;border-radius:6px}
  button{touch-action:manipulation;user-select:none;-webkit-user-select:none;font:600 14px system-ui;
  padding:6px 12px;cursor:pointer} button:disabled{opacity:.4;cursor:default}

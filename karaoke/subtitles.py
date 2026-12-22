@@ -8,8 +8,8 @@ shortly after its last word before a break. After a break the lines come up firs
 (LEAD_IN), then countdown dots sit above the start of the line to be sung and vanish
 one per second in place, the last one exactly when the first word starts. A title card
 covers a long intro and the outro, and an "instrumental" label covers long breaks. A
-break bar fills during a long intro or a long silence between sections and is full
-when the lyrics return. Coordinates are for 1920x1080; libass scales them to the real
+break bar fills during a break of BAR_MIN_BREAK or more, stays up with the lyrics
+through the lead-in and is full when singing starts. Coordinates are for 1920x1080; libass scales them to the real
 video size.
 """
 from __future__ import annotations
@@ -38,11 +38,11 @@ COUNT_STEP = 62  # px between dots
 COUNT_ABOVE = 84  # px from the centre of a line up to its dots
 BAR_DELAY = 0.3  # seconds between the last line clearing and the break bar
 BAR_INTRO_START = 0.3  # the intro bar comes up with the title card
-BAR_MIN = 4.0  # a break too short to show the bar this long gets none
-BAR_FADE = 500  # ms
+BAR_MIN_BREAK = 5.0  # seconds of silence before a section that earn a bar
+BAR_FADE = 500  # ms, in only: the bar leaves, full, as singing starts
 BAR_W, BAR_H = 800, 14
 BAR_Y = 610  # centre line, clear of the instrumental label
-BAR_TITLE_Y = 680  # under a title card: below the artist name
+BAR_TITLE_Y = 650  # under a title card: between the artist name and the lower lines
 
 
 @dataclass
@@ -154,14 +154,14 @@ def _pill(w: int, h: int) -> str:
 
 class BreakBar(NamedTuple):
     start: float
-    end: float  # when the next lyrics appear
+    end: float  # when singing starts again
     intro: bool
     hide_from: float  # when the lyrics before the break have cleared; 0 for the intro
+    lyrics_from: float  # when the lyrics after the break appear
 
 
 def break_bars(doc: dict) -> list[BreakBar]:
-    """Every break bar, in seconds: the intro and the silences between sections that
-    leave a bar visible for at least BAR_MIN. The video and the preview page both take
+    """Every break bar, in seconds: one for each break of BAR_MIN_BREAK or more. The video and the preview page both take
     their times from here."""
     lines = doc["lines"]
     win = line_windows(lines)
@@ -169,11 +169,13 @@ def break_bars(doc: dict) -> list[BreakBar]:
     for i in range(len(lines)):
         if i and lines[i].get("section", 0) == lines[i - 1].get("section", 0):
             continue
+        end = lines[i]["words"][0]["start"]
+        silence = end - (lines[i - 1]["words"][-1]["end"] if i else 0.0)
+        if silence < BAR_MIN_BREAK - 0.001:  # tolerance for float word times
+            continue
         cleared = max((hide for _, hide, _ in win[:i]), default=0.0)
         start = cleared + BAR_DELAY if i else BAR_INTRO_START
-        end = min(show for show, _, _ in win[i:])
-        if end - start >= BAR_MIN - 0.001:  # tolerance for float word times
-            bars.append(BreakBar(start, end, not i, cleared))
+        bars.append(BreakBar(start, end, not i, cleared, min(show for show, _, _ in win[i:])))
     return bars
 
 
@@ -235,10 +237,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     x0, x1 = (W - BAR_W) // 2, (W + BAR_W) // 2
     pill = _pill(BAR_W, BAR_H)
-    for t0, t1, intro, _ in break_bars(doc) if break_bar else []:
+    for t0, t1, intro, *_ in break_bars(doc) if break_bar else []:
         cy = BAR_TITLE_Y if title_card and intro else BAR_Y
         top, bottom = cy - BAR_H // 2, cy + BAR_H // 2
-        place = r"\an7\pos(%d,%d)\fad(%d,%d)" % (x0, top, BAR_FADE, BAR_FADE)
+        place = r"\an7\pos(%d,%d)\fad(%d,0)" % (x0, top, BAR_FADE)
         fill_ms = (_cs(t1) - _cs(t0)) * 10  # on the same centisecond grid as the event times
         reveal = r"\clip(%d,%d,%d,%d)\t(0,%d,\clip(%d,%d,%d,%d))" % (
             x0, top, x0, bottom, fill_ms, x0, top, x1, bottom)

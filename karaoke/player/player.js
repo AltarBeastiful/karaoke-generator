@@ -262,9 +262,10 @@ function preview(t) {
   const end = l => Math.max(l[l.length - 1].data.start, l[l.length - 1].data.end);
   let i = lines.findIndex(l => end(l) + 0.3 > t);
   if (i < 0) i = lines.length;
-  // lines after the next break bar (from upTo on) stay off the page until it ends; the line before it
+  // lines after the next break (from upTo on) stay off the page until its lead-in; the line before it
   // stays up until it clears, then there are no lyrics at all
-  const next = C.bars.find(b => t < b.end), after = next ? lines.findIndex(l => l[0].data.start >= next.end) : -1,
+  const next = C.bars.find(b => t < b.lyrics_from),
+    after = next ? lines.findIndex(l => l[0].data.start >= next.lyrics_from) : -1,
     upTo = after < 0 ? lines.length : after, hidden = !!next && t >= next.hide_from;
   if (next && !hidden && i >= upTo) i = upTo - 1;
   const slots = [$('a'), $('b')];
@@ -274,7 +275,7 @@ function preview(t) {
   });
   const bar = C.bars.find(b => t >= b.start && t < b.end), box = $('bar');
   slots.forEach(s => s.style.visibility = hidden ? 'hidden' : 'visible');
-  box.style.opacity = bar ? Math.min(1, (t - bar.start) / C.fade, (bar.end - t) / C.fade) : 0;
+  box.style.opacity = bar ? Math.min(1, (t - bar.start) / C.fade) : 0;  // no fade out, as in the video
   if (bar) $('fill').style.width = 100 * (t - bar.start) / (bar.end - bar.start) + '%';
 }
 
