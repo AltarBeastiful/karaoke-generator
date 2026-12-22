@@ -1,4 +1,6 @@
 import json
+import os
+import sys
 
 from karaoke import review
 
@@ -66,7 +68,21 @@ def test_no_flags_no_call(doc):
 def test_command_llm_unwraps_claude_json(tmp_path):
     script = tmp_path / "fake_claude.py"
     script.write_text("import sys, json; sys.stdin.read(); print(json.dumps({'result': '{\"fixes\": []}'}))")
-    import sys
-
     llm = review.CommandLLM(f"{sys.executable} {script}")
     assert review.extract_json(llm("hi")) == {"fixes": []}
+
+
+def test_default_command_gives_claude_no_tools_and_saves_no_session(tmp_path, monkeypatch):
+    # lyrics are user input, so the model reading them must not be able to act
+    claude = tmp_path / "claude"
+    claude.write_text(f"#!{sys.executable}\nimport json, sys\nsys.stdin.read()\n"
+                      "print(json.dumps({'result': json.dumps(sys.argv[1:])}))\n")
+    claude.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.delenv("KARAOKE_LLM_CMD", raising=False)
+
+    args = json.loads(review.CommandLLM()("hi"))
+
+    assert "-p" in args and "--no-session-persistence" in args
+    assert args[args.index("--tools") + 1] == ""
+    assert "--strict-mcp-config" in args  # --tools only covers the built-in ones
