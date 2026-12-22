@@ -363,4 +363,4 @@ def test_a_tap_that_pushed_words_is_accepted_and_they_appear_on_the_review_list(
     saved = save(client, job_id, doc)
     assert [(r["text"], r["reasons"]) for r in saved["review"]] == [
         (t, ["pushed"]) for t in ("my", "friend", "sing", "along")]
-    assert times(saved, 0) == [(4.0, 6.6), (6.6, 6.72), (6.72, 6.84), (6.84, 6.96)]
+    assert times(saved, 0) == [(4.0, 6.0), (6.6, 6.72), (6.72, 6.84), (6.84, 6.96)]  # "hello": at most 2 s
