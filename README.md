@@ -97,7 +97,7 @@ The aligner is a speech model applied to singing. On the test song every word wa
 
 ## Fixing timing in the browser
 
-On the preview page, **Edit timing** lists every line. Click a word, then `←` / `→` move its start by 50 ms and `Shift`+arrow moves the whole line; words stay in order and at least 0.12 s apart. `Ctrl`+`Z` undoes. **Save** sends the document to `PUT /jobs/{id}/timing` and the page links to the new video when it is ready. On a timing update the server recalculates the end of each word whose start moved, and of the word before it, unless you changed that end yourself.
+On the preview page, **Edit timing** lists every line. Click a word, then `←` / `→` move its start by 50 ms and `Shift`+arrow moves the whole line; words stay in order and at least 0.12 s apart. `Ctrl`+`Z` undoes. `Enter` jumps to the next flagged word; retiming it, or **Mark as right**, clears its flag (and sets `"checked": true` on the word, which keeps it off the review list). **Save** sends the document to `PUT /jobs/{id}/timing` and the page links to the new video when it is ready. On a timing update the server recalculates the end of each word whose start moved, and of the word before it, unless you changed that end yourself.
 
 ## Optional LLM review
 

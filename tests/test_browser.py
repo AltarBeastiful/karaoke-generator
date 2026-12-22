@@ -361,3 +361,87 @@ def test_break_bar_in_the_preview_follows_a_saved_edit(serve, page):
     page.get_by_role("button", name="Edit timing").click()
     seek(page, 26.0)  # the bar used to end at 25 s, when these lyrics appeared
     expect(page.locator("#bar")).to_have_css("opacity", "1")
+
+
+def flagged_doc():
+    """make_doc with two flagged words: "there", and "sing", which is flagged for being long."""
+    doc = make_doc()
+    doc["lines"][0]["words"][1]["flags"] = ["split_across_pause"]
+    doc["lines"][1]["words"][0]["end"] = 10.0
+    doc["review"] = [{"line": 0, "word": 1, "text": "there", "start": 4.5, "reasons": ["split_across_pause"]},
+                     {"line": 1, "word": 0, "text": "sing", "start": 6.5, "reasons": ["long_word"]}]
+    return doc
+
+
+def test_enter_goes_from_one_flagged_word_to_the_next_whatever_has_focus(serve, page):
+    edit(page, serve(flagged_doc()))
+    press(page, "Enter")  # the Edit timing button has focus: it must not leave edit mode
+    expect(selected(page)).to_have_text("there: 4.50 s")
+    press(page, "Enter")
+    expect(selected(page)).to_have_text("sing: 6.50 s")
+    word(page, "friend").focus()
+    press(page, "Enter")  # nothing flagged after "sing": round to the start again
+    expect(selected(page)).to_have_text("there: 4.50 s")
+    page.locator("#au").focus()
+    press(page, "Enter")
+    expect(selected(page)).to_have_text("sing: 6.50 s")
+
+
+def flags_left(page):
+    return page.locator("#flags")
+
+
+def mark_button(page):
+    return page.get_by_role("button", name="Mark as right")
+
+
+def test_marked_and_retimed_words_stay_off_the_review_list_after_saving(serve, page):
+    app = serve(flagged_doc())
+    edit(page, app)
+    expect(flags_left(page)).to_have_text("2 flagged words left")
+    expect(mark_button(page)).to_be_disabled()
+    word(page, "hello").click()
+    expect(mark_button(page)).to_be_disabled()  # not flagged
+
+    press(page, "Enter")
+    mark_button(page).click()
+    expect(word(page, "there")).to_have_css("outline-style", "none")
+    expect(selected(page)).to_have_text("there: 4.50 s")  # not moved
+    expect(flags_left(page)).to_have_text("1 flagged word left")
+
+    press(page, "Enter")  # the long word
+    press(page, "ArrowRight")
+    expect(word(page, "sing")).to_have_css("outline-style", "none")
+    expect(flags_left(page)).to_have_text("No flagged words left")
+    save(page)
+
+    expect(flags_left(page)).to_have_text("No flagged words left")
+    doc = app.http.get(f"/jobs/{app.job}/timing").json()
+    assert doc["review"] == []
+    there, sing = doc["lines"][0]["words"][1], doc["lines"][1]["words"][0]
+    assert (there["start"], there["flags"], there["checked"]) == (4.5, [], True)
+    assert (sing["start"], sing["flags"], sing["checked"]) == (6.55, [], True)
+    page.reload()
+    page.get_by_role("button", name="Edit timing").click()
+    expect(flags_left(page)).to_have_text("No flagged words left")
+    expect(word(page, "there")).to_have_css("outline-style", "none")
+
+
+def test_undo_restores_a_cleared_flag(serve, page):
+    edit(page, serve(flagged_doc()))
+    undo = page.get_by_role("button", name="Undo")
+    press(page, "Enter")
+    mark_button(page).click()
+    expect(save_button(page)).to_be_enabled()  # a mark alone is something to save
+    assert warns_before_leaving(page)
+    undo.click()
+    expect(word(page, "there")).to_have_css("outline-style", "dashed")
+    expect(flags_left(page)).to_have_text("2 flagged words left")
+    expect(save_button(page)).to_be_disabled()
+    assert not warns_before_leaving(page)
+
+    press(page, "Shift+ArrowRight")  # retiming the line checks its flagged word too
+    expect(flags_left(page)).to_have_text("1 flagged word left")
+    press(page, "Control+z")
+    expect(word(page, "there")).to_have_css("outline-style", "dashed")
+    expect(flags_left(page)).to_have_text("2 flagged words left")

@@ -7,15 +7,17 @@ const au = $('au');
 
 let doc;              // the timing document: edited in place and sent back whole
 let lines = [];       // per line, its words as below
-let words = [];       // {data: the doc's word, line, saved: start last saved, span: preview, button: editor}
-let flagged = new Set();
+let words = [];       // {data: the doc's word, line, saved: snapshot() last saved, span: preview, button: editor}
+let flagged = new Set();  // keys of the words on the server's review list
 let selected = null;
 let history = [];     // unsaved edits, each a list of [word, its editable fields before the edit]
 let saving = false, rendering = false, renderFailed = false;
 
 const ms = x => Math.round(x * 1000) / 1000;
-const editable = w => ({start: w.data.start});  // every field an edit may change, for undo
-const dirty = () => words.some(w => w.data.start !== w.saved);
+// every field an edit may change, for undo
+const editable = w => ({start: w.data.start, flags: w.data.flags, checked: w.data.checked});
+const snapshot = w => JSON.stringify(editable(w));
+const dirty = () => words.some(w => snapshot(w) !== w.saved);
 const flagKeys = d => new Set((d.review || []).map(r => r.line + ':' + r.word));
 
 async function getJSON(url, options) {
@@ -35,8 +37,9 @@ function build() {
     const row = box.appendChild(document.createElement('div'));
     row.className = 'line';
     lines.push(l.words.map((data, wi) => {
-      const w = {data, line: li, key: li + ':' + wi, i: words.length, saved: data.start,
+      const w = {data, line: li, key: li + ':' + wi, i: words.length,
                  span: document.createElement('span'), button: document.createElement('button')};
+      w.saved = snapshot(w);
       w.span.textContent = data.text + ' ';
       w.button.textContent = data.text;
       w.button.onclick = () => { selected = w; show(); };
@@ -47,15 +50,20 @@ function build() {
   });
 }
 
+const isFlagged = w => flagged.has(w.key) && !w.data.checked;
+
 function show() {
   for (const w of words) {
-    const flag = flagged.has(w.key) ? ' f' : '';
+    const flag = isFlagged(w) ? ' f' : '';
     w.span.className = 'w' + flag;
     w.button.className = 'w' + flag;
     w.span.title = w.button.title = w.data.start.toFixed(2) + 's';
     w.button.setAttribute('aria-pressed', w === selected);
   }
   if (selected) $('selected').textContent = selected.data.text + ': ' + selected.data.start.toFixed(2) + ' s';
+  const left = words.filter(isFlagged).length;
+  $('flags').textContent = left ? left + ' flagged word' + (left > 1 ? 's' : '') + ' left' : 'No flagged words left';
+  $('mark').disabled = !(selected && isFlagged(selected));
   $('undo').disabled = !history.length;
   $('save').disabled = saving || rendering || !(dirty() || renderFailed);
   light();
@@ -70,6 +78,17 @@ function light() {
   }
 }
 
+// a word a person has retimed or marked as right needs no other look
+function check(w) {
+  Object.assign(w.data, {checked: true, flags: []});
+}
+
+function mark() {
+  history.push([[selected, editable(selected)]]);
+  check(selected);
+  show();
+}
+
 // Move a run of neighbouring words by one step, stopping GAP short of the words around it.
 // Words already closer than that are not brought closer still.
 function nudge(group, direction) {
@@ -81,13 +100,26 @@ function nudge(group, direction) {
   const delta = direction * ms(Math.min(STEP, Math.max(0, room)));
   if (!delta) return;
   history.push(group.map(w => [w, editable(w)]));
-  for (const w of group) w.data.start = ms(w.data.start + delta);
+  for (const w of group) {
+    w.data.start = ms(w.data.start + delta);
+    check(w);
+  }
   show();
 }
 
 function undo() {
   for (const [w, fields] of history.pop() || []) Object.assign(w.data, fields);
   show();
+}
+
+// Select the first flagged word after the selected one, going round to the start of the song.
+function nextFlagged() {
+  const from = selected ? selected.i + 1 : 0;
+  const next = [...words.slice(from), ...words.slice(0, from)].find(isFlagged);
+  if (!next) return;
+  selected = next;
+  show();
+  next.button.scrollIntoView({block: 'center'});
 }
 
 // Take the server's end times and review list, keeping the starts as they are here. The server
@@ -114,10 +146,10 @@ async function save() {
   show();
   try {
     await sync();
-    const sent = new Set(history), starts = words.map(w => w.data.start);
+    const sent = new Set(history), sentWords = words.map(snapshot);
     await getJSON(C.timing, {method: 'PUT', headers: {'Content-Type': 'application/json'},
                              body: JSON.stringify(doc)});
-    words.forEach((w, i) => { w.saved = starts[i]; });
+    words.forEach((w, i) => { w.saved = sentWords[i]; });
     history = history.filter(edit => !sent.has(edit));
   } catch (e) {
     say('Not saved: ' + e.message + '. Your changes are kept.');
@@ -195,6 +227,7 @@ function tick() {
 $('toggle').onclick = () => {
   $('toggle').setAttribute('aria-pressed', document.body.classList.toggle('edit'));
 };
+$('mark').onclick = mark;
 $('undo').onclick = undo;
 $('save').onclick = save;
 
@@ -205,6 +238,8 @@ addEventListener('keydown', e => {
     undo();
   } else if (!e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     if (selected) nudge(e.shiftKey ? lines[selected.line] : [selected], e.key === 'ArrowLeft' ? -1 : 1);
+  } else if (!e.ctrlKey && !e.metaKey && e.key === 'Enter') {
+    nextFlagged();
   } else {
     return;
   }
