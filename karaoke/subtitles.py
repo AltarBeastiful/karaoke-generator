@@ -1,14 +1,16 @@
 """Karaoke subtitles (ASS) from a timing document. Deterministic, no AI.
 
-Layout follows the usual karaoke conventions: two lines on screen, the line
-being sung fills word by word (\\kf) while the next one waits in the other
-slot, and a line is replaced as soon as it has been sung. After a break the
-lines come up first (LEAD_IN), then countdown dots sit above the start of the
-line to be sung and vanish one per second in place, the last one exactly when
-the first word starts. A title card covers a long intro and the outro, and an
-"instrumental" label covers long breaks. A break bar fills during a long intro
-or a long silence between sections and is full when the lyrics return.  Coordinates are for 1920x1080;
-libass scales them to the real video size.
+Layout follows the usual karaoke conventions: lines go up two at a time, read top
+then bottom, the pairs alternating between the upper and lower half of the screen,
+and the line being sung fills word by word (\\kf). The next pair comes up early,
+while the current one is sung; a sung pair leaves once the next has started, or
+shortly after its last word before a break. After a break the lines come up first
+(LEAD_IN), then countdown dots sit above the start of the line to be sung and vanish
+one per second in place, the last one exactly when the first word starts. A title card
+covers a long intro and the outro, and an "instrumental" label covers long breaks. A
+break bar fills during a long intro or a long silence between sections and is full
+when the lyrics return. Coordinates are for 1920x1080; libass scales them to the real
+video size.
 """
 from __future__ import annotations
 
@@ -19,11 +21,16 @@ from functools import lru_cache
 from typing import NamedTuple
 
 W, H = 1920, 1080
-SLOT_Y = (460, 620)  # centres of the two lines, with room for dots between them
+# centres of the lines: a pair in the upper half, a pair in the lower, with room for the
+# countdown dots above each line and for the label and the break bar between the halves
+SLOT_Y = (190, 350, 730, 890)
 LYRIC_SIZE = 101
 LYRIC_OUTLINE = 7
 MAX_TEXT_W = 1760
 LEAD_IN = 5.0  # seconds a section's first lines are shown before singing starts
+FADE = 0.25  # seconds a lyric line takes to fade in or out
+NEXT_EARLY = 1.0  # seconds a pair is fully visible before its first word, where the singing allows
+LINGER = 1.2  # seconds a pair stays after its last word when there is no next pair to wait for
 COUNT_DOTS = 3  # countdown dots, one per second, over the last seconds before singing
 COUNT_MIN_GAP = 3.5  # a line sung after at least this much silence gets a countdown
 COUNT_SIZE = 56
@@ -101,32 +108,40 @@ def _esc(text: str) -> str:
 
 
 def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
-    """(show, hide, slot) for every line, with no two lines in the same slot at once."""
-    win = []
-    by_sec: dict[int, list[int]] = {}
+    """(show, hide, slot) for every line, with no two lines in the same slot at once.
+
+    Lines go up in pairs (the last of an odd section alone), and each pair takes the
+    other half of the screen from the one before. The slot indexes SLOT_Y."""
+    pairs: list[list[int]] = []
     for i, ln in enumerate(lines):
-        by_sec.setdefault(ln.get("section", 0), []).append(i)
-    for sec_lines in by_sec.values():
-        s0 = lines[sec_lines[0]]["words"][0]["start"]
-        for k, i in enumerate(sec_lines):
-            ln = lines[i]
-            show = s0 - LEAD_IN if k < 2 else lines[sec_lines[k - 2]]["words"][-1]["end"] + 0.3
-            last = k + 2 >= len(sec_lines)
-            hide = ln["words"][-1]["end"] + (1.2 if last else 0.3)
-            win.append([i, show, hide, k % 2])
-    win.sort()
-    # resolve overlaps in each slot (e.g. sections close together)
-    for slot in (0, 1):
-        same = [w for w in win if w[3] == slot]
-        for a, b in zip(same, same[1:]):
-            if a[2] > b[1] - 0.05:
-                a[2] = max(lines[a[0]]["words"][-1]["end"] + 0.05, b[1] - 0.05)
-                b[1] = max(b[1], a[2] + 0.05)
-    out = []
-    for i, show, hide, slot in win:
-        first = lines[i]["words"][0]["start"]
-        out.append((max(0.0, min(show, first - 0.2)), hide, slot))
-    return out
+        if pairs and len(pairs[-1]) == 1 and lines[pairs[-1][0]].get("section", 0) == ln.get("section", 0):
+            pairs[-1].append(i)
+        else:
+            pairs.append([i])
+    first = [lines[p[0]]["words"][0]["start"] for p in pairs]
+    end = [lines[p[-1]]["words"][-1]["end"] for p in pairs]
+    section = [lines[p[0]].get("section", 0) for p in pairs]
+
+    show: list[float] = []
+    hide: list[float] = []
+    opening = 0.0  # when the current section's first pair is due
+    for n in range(len(pairs)):
+        if not n or section[n] != section[n - 1]:
+            opening = up = first[n] - LEAD_IN
+        else:  # once the pair before is being sung, or sooner if that leaves too little time
+            up = max(opening, min(first[n - 1] + FADE, first[n] - NEXT_EARLY - FADE))
+        stays = n + 1 < len(pairs) and section[n + 1] == section[n]
+        hide.append(first[n + 1] + FADE if stays else end[n] + LINGER)
+        if n >= 2:  # the pair two back had this half of the screen
+            # the earliest it may leave: the next pair has started, or before a break, its last word
+            floor = end[n - 2] + 0.05
+            if section[n - 2] == section[n - 1]:
+                floor = max(floor, min(first[n - 1] + FADE, first[n] - 0.2))
+            up = max(up, floor, min(hide[n - 2], first[n] - NEXT_EARLY - FADE))
+            hide[n - 2] = min(hide[n - 2], up)
+        show.append(max(0.0, up))
+
+    return [(show[n], hide[n], 2 * (n % 2) + k) for n, p in enumerate(pairs) for k in range(len(p))]
 
 
 def _pill(w: int, h: int) -> str:
@@ -247,7 +262,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 add(max(show, first - COUNT_DOTS), first - k, "Count",
                     r"{\an5\pos(%d,%d)}●" % (round(left + k * COUNT_STEP), y), layer=2)
         prev_end = words[-1]["end"]
-        text = r"{\an5\pos(960,%d)\fad(250,250)%s}" % (SLOT_Y[slot], size)
+        text = r"{\an5\pos(960,%d)\fad(%d,%d)%s}" % (SLOT_Y[slot], FADE * 1000, FADE * 1000, size)
         text += r"{\k%d}" % _cs(words[0]["start"] - show)
         for j, w in enumerate(words):
             text += r"{\kf%d}%s" % (_cs(w["end"] - w["start"]), _esc(w["text"]))
