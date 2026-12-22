@@ -1,18 +1,18 @@
-# Deployment on the main server
+# Deployment on the second server
 
-Target: the `main` host (Ubuntu 24.04, aarch64, 2 cores, 10 GB RAM), shared with other services.
-Same pattern as they use:
+Target: the `second` host (Oracle Cloud A1, Ubuntu 26.04, aarch64, 2 cores, 11 GB RAM, no swap),
+used only by this app.
 
-- the container joins the external Docker network `deploy_default` and publishes no port;
-- philou's Caddy serves it from `/home/ubuntu/caddy-sites/karaoke.caddy`;
-- the domain is `karaoke.92.5.91.253.sslip.io`, so there is no DNS work.
+- `deploy/compose.yaml` runs the app and its own Caddy (`deploy/caddy/Caddyfile`);
+- the domain is `karaoke.130.110.243.27.sslip.io`, so there is no DNS work;
+- ports 80 and 443 (TCP) must be open in the Oracle VCN security list. Docker handles the host firewall.
 
-URL: <https://karaoke.92.5.91.253.sslip.io>
+URL: <https://karaoke.130.110.243.27.sslip.io>
 
 ## Deploy
 
 ```
-deploy/deploy.sh              # rsync, build on the server, start, install Caddy site, smoke test
+deploy/deploy.sh              # rsync, build on the server, start, reload Caddy, smoke test
 deploy/deploy.sh --no-build   # restart only
 ```
 
@@ -21,16 +21,16 @@ deploy/deploy.sh --no-build   # restart only
 Every job route needs the API key, generated on first deploy:
 
 ```
-ssh main cat karaoke-generator.env
+ssh second cat karaoke-generator.env
 ```
 
 Paste it into the form's "API key" field. Links opened in the browser carry it as `?key=`.
 
 ## Resources
 
-- One song at a time, memory capped at 4 GB, `cpu_shares: 512` so other services win contention.
-- Songs are limited to 8 minutes. At 12 minutes the container was OOM-killed, and the app re-queues
-  an interrupted job on restart, so a song that never fits would loop. Delete its job to stop it.
+- One song at a time, memory capped at 9 GB, songs up to 12 minutes (the app's default).
+- The app re-queues an interrupted job on restart, so a job that crashes it every time loops.
+  Delete the job to stop it.
 - Disk: each job keeps its upload, stems and video, and nothing expires. Delete old jobs with
   `DELETE /jobs/{id}`; the stem cache (`/data/stems` in the volume) is not removed with them.
 - `llm_review` does not work here: the image has no Claude CLI. Jobs that ask for it keep the
@@ -39,7 +39,7 @@ Paste it into the form's "API key" field. Links opened in the browser carry it a
 ## Operations
 
 ```
-ssh main
+ssh second
 cd karaoke-generator
 docker compose -f deploy/compose.yaml logs -f --tail 100
 docker compose -f deploy/compose.yaml restart

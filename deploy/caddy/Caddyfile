@@ -1,8 +1,7 @@
-# karaoke-generator, behind philou's Caddy on the "main" server.
-# Installed as /home/ubuntu/caddy-sites/karaoke.caddy by deploy/deploy.sh.
+# karaoke-generator on the "second" server: Caddy (deploy/compose.yaml) gets the certificate and proxies to the app.
 # No access log on purpose: browser links carry the API key as ?key=.
 
-karaoke.92.5.91.253.sslip.io {
+karaoke.130.110.243.27.sslip.io {
 	encode zstd gzip
 
 	# The app caps audio at 80 MB and the background image at 15 MB; stop bigger bodies here.

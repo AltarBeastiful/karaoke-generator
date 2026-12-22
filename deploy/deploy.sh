@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Deploy karaoke-generator to the "main" server (ssh alias from ~/.ssh/config).
+# Deploy karaoke-generator to the "second" server (ssh alias from ~/.ssh/config).
 #
-#   deploy/deploy.sh            # sync, build on the server, (re)start, install the Caddy site, smoke test
+#   deploy/deploy.sh            # sync, build on the server, (re)start, reload Caddy, smoke test
 #   deploy/deploy.sh --no-build # sync and restart without rebuilding the image
 set -euo pipefail
 
-HOST=${DEPLOY_HOST:-main}
+HOST=${DEPLOY_HOST:-second}
 REMOTE_DIR=${DEPLOY_DIR:-karaoke-generator}
-DOMAIN=karaoke.92.5.91.253.sslip.io
+DOMAIN=karaoke.130.110.243.27.sslip.io
 BUILD=1
 [[ "${1:-}" == "--no-build" ]] && BUILD=0
 
@@ -30,12 +30,7 @@ if [[ "$2" == "1" ]]; then
   docker compose -f deploy/compose.yaml build
 fi
 docker compose -f deploy/compose.yaml up -d
-# Caddy site: copy only when it changed, then reload the running Caddy.
-if ! cmp -s deploy/karaoke.caddy ~/caddy-sites/karaoke.caddy; then
-  cp deploy/karaoke.caddy ~/caddy-sites/karaoke.caddy
-  docker exec philou-web caddy reload --config /etc/caddy/Caddyfile
-  echo "caddy site installed and reloaded"
-fi
+docker compose -f deploy/compose.yaml exec -T caddy caddy reload --config /etc/caddy/Caddyfile
 docker image prune -f >/dev/null
 REMOTE
 
