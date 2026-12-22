@@ -16,14 +16,21 @@ _Avoid_: Block (that is the grouping in the uploaded lyrics), verse
 The silence before a section: the intro, or the gap between two sections. A silence inside a section and the outro are not breaks.
 _Avoid_: Gap, pause (that is any quiet stretch in the vocal track)
 
+**Pair**:
+Two lines shown together and read top then bottom.
+
 **Lead-in**:
 The time a section's first lines are on screen before singing starts.
 
 **Countdown**:
 The dots above a line that vanish one by one until its first word. It can follow any long silence, not only a break.
 
+**Slide-in**:
+The small block that slides towards the start of a line after a pause and touches its first letter as that word starts.
+_Avoid_: Cursor, arrow
+
 **Break bar**:
-A bar that fills during a break and is full when the next lyrics appear. It measures the time until the lyrics return, not until singing starts.
+A bar that fills during a break and is full when singing starts.
 _Avoid_: Progress bar (that was the removed full-song bar)
 
 **Flagged word**:

@@ -16,6 +16,10 @@ Measure word timing across several songs, so changes to the timing rules (and th
   - tempo found versus a tapped reference.
 - **Before/after:** each timing change reports its result next to the previous one, and ships only if it makes no song worse.
 
+## Pass mark
+
+95 % of words start within 0.1 s of the reference, and none is off by more than 0.3 s without being flagged ([video-style](../video-style/spec.md)). The report says whether each song passes.
+
 ## What it answers
 
 - Whether the "word does not straddle a pause" rule helps beyond the test song.

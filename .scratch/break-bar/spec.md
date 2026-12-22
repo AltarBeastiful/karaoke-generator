@@ -1,6 +1,8 @@
 # Break bar
 
-Status: resolved (step 1; step 2 not started)
+Status: resolved (step 1; step 2 dropped with the beat grid)
+
+When the bar shows and ends has changed since: see [video-style](../video-style/spec.md).
 
 This spec covers step 1, the smooth bar. Step 2 is kept under Further Notes.
 

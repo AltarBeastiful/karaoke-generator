@@ -1,6 +1,8 @@
 # Beat grid and beat-synced countdown
 
-Status: ready-for-agent
+Status: wontfix
+
+Dropped on 2026-12-22: the countdown stays at one dot per second. See [video-style](../video-style/spec.md).
 
 ## Goal
 

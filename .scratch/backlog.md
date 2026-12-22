@@ -7,12 +7,13 @@ Checked against `main` at 80b6f42 on 2026-12-21.
 | # | Feature | Spec | Size | Needs | Status |
 |---|---|---|---|---|---|
 | 1 | Break bar, smooth fill | [break-bar](break-bar/spec.md) (step 1) | 1/2 day | nothing | resolved |
-| 2 | Beat grid and beat-synced countdown | [beat-countdown](beat-countdown/spec.md) | 1 day | nothing | ready-for-agent |
-| 3 | Break bar in musical bars | [break-bar](break-bar/spec.md) (step 2) | 1/2 day | 2 | ready-for-agent |
+| 2 | Beat grid and beat-synced countdown | [beat-countdown](beat-countdown/spec.md) | 1 day | nothing | wontfix |
+| 3 | Break bar in musical bars | [break-bar](break-bar/spec.md) (step 2) | 1/2 day | 2 | wontfix |
 | 4 | Timing benchmark | [timing-benchmark](timing-benchmark/spec.md) | 1/2 day + checking songs | nothing | ready-for-human |
 | 5 | Tap-to-fix timing editor | [timing-editor](timing-editor/spec.md) | 1 day | nothing | resolved |
+| 6 | Video style: look and cues | [video-style](video-style/spec.md) | not sized | nothing | ready-for-agent |
 
-The smooth break bar is a quick visible win. Beats come next because the countdown and the segmented bar both use them. The benchmark comes before any further timing rules.
+The smooth break bar is a quick visible win. Beats and the segmented bar were dropped on 2026-12-22. The benchmark comes before any further timing rules.
 
 ## Done
 
