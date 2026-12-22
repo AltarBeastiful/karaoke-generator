@@ -214,8 +214,10 @@ def test_preview_page_carries_the_video_break_bar_times(client):
     job_id = submit(client).json()["id"]
     wait(client, job_id)
     put_timing(client, job_id, long_breaks_doc())
-    # intro bar until the first lyrics (5 s lead-in); then 0.3 s after the last line clears (16.4 + 1.2)
-    assert page_bars(client, job_id) == [pytest.approx((0.3, 7.0)), pytest.approx((17.9, 25.0))]
+    # intro bar until the first word; then from 0.3 s after the last line clears (16.4 + 1.2)
+    assert page_bars(client, job_id) == [pytest.approx((0.3, 12.0)), pytest.approx((17.9, 30.0))]
+    # the lyrics come up one 5 s lead-in before, while the bar runs
+    assert [b["lyrics_from"] for b in page_config(client, job_id)["bars"]] == pytest.approx([7.0, 25.0])
 
 
 def test_preview_page_hides_lyrics_from_when_the_previous_line_clears(client):
@@ -232,7 +234,7 @@ def test_preview_page_follows_timing_edits(client):
     put_timing(client, job_id, long_breaks_doc())
     page_bars(client, job_id)
     put_timing(client, job_id, long_breaks_doc(second_section=40.0))
-    assert page_bars(client, job_id)[-1] == pytest.approx([17.9, 35.0])
+    assert page_bars(client, job_id)[-1] == pytest.approx([17.9, 40.0])
 
 
 @pytest.mark.parametrize("extra,count", [({"break_bar": "false"}, 0), ({}, 2)])

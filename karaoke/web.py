@@ -159,12 +159,11 @@ load();
 
 
 def _bar_css() -> str:
-    """The video's bar geometry, as fractions of the page width."""
+    """The video's bar size, as fractions of the page width. The page lays it out between the two lines."""
     W = subtitles.W
-    left, width = 100 * (W - subtitles.BAR_W) / 2 / W, 100 * subtitles.BAR_W / W
+    width = 100 * subtitles.BAR_W / W
     height = 100 * subtitles.BAR_H / W  # in vw, so the bar keeps its shape
-    return (f" #bar{{left:{left:.3f}%;width:{width:.3f}%;top:calc(50% - {height / 2:.3f}vw);"
-            f"height:{height:.3f}vw;border-radius:{height / 2:.3f}vw}}")
+    return f" #bar{{width:{width:.3f}%;height:{height:.3f}vw;border-radius:{height / 2:.3f}vw}}"
 
 
 def player_html(job_id: str, key: str = "", bars: list | None = None, highlight: str = "#FFC840") -> str:

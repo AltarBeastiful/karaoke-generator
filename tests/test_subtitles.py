@@ -1,5 +1,7 @@
 import re
 
+import pytest
+
 from karaoke import subtitles
 
 
@@ -125,20 +127,26 @@ def _bar_times(ass):
     return sorted({(round(s, 2), round(e, 2)) for s, e, _ in _events(ass, "BreakBar")})
 
 
-def test_long_break_gets_a_bar_until_the_lyrics_return(doc):
+def test_break_bar_is_full_on_the_first_word_after_the_break(doc):
     _delay(doc["lines"][2:], 12)  # silence from 8.4 to 25.0 s
     doc["duration"] = 40.0
     ass = subtitles.build_ass(doc)
-    assert _bar_times(ass) == [(9.9, 20.0)]
-    assert _events(ass, "Lyric")[2][0] == 20.0
+    assert _bar_times(ass) == [(9.9, 25.0)]
+    assert _events(ass, "Lyric")[2][0] == 20.0  # up all the lead-in, with the bar
+    assert max(d[1] for d in _events(ass, "Count")) == 25.0  # the last dot goes with it
 
 
-def test_break_bar_needs_four_visible_seconds(doc):
-    doc["duration"] = 40.0
-    _delay(doc["lines"][2:], 5.8)  # 10.4 s of silence
-    assert _bar_times(subtitles.build_ass(doc)) == []
-    _delay(doc["lines"][2:], 0.1)  # 10.5 s
-    assert _bar_times(subtitles.build_ass(doc)) == [(9.9, 13.9)]
+@pytest.mark.parametrize("delay,bars", [(0.3, []), (0.4, [(9.9, 13.4)])])  # 4.9 and 5 s of silence
+def test_a_break_of_five_seconds_gets_a_bar(doc, delay, bars):
+    _delay(doc["lines"][2:], delay)
+    assert _bar_times(subtitles.build_ass(doc)) == bars
+
+
+@pytest.mark.parametrize("delay,bars", [(0.9, []), (1.0, [(0.3, 5.0)])])  # first word at 4.9 and 5 s
+def test_an_intro_of_five_seconds_gets_a_bar(doc, delay, bars):
+    _delay(doc["lines"], delay)
+    doc["lines"][2:] = []
+    assert _bar_times(subtitles.build_ass(doc)) == bars
 
 
 def test_no_break_bar_inside_a_section_or_over_the_outro(doc):
@@ -148,29 +156,18 @@ def test_no_break_bar_inside_a_section_or_over_the_outro(doc):
     assert _bar_times(subtitles.build_ass(doc)) == []
 
 
-def test_long_intro_gets_a_bar(doc):
-    doc["duration"] = 40.0
-    _delay(doc["lines"], 5.3)  # first word at 9.3 s, lyrics up at 4.3 s
-    assert _bar_times(subtitles.build_ass(doc)) == [(0.3, 4.3)]
-
-
-def test_short_intro_gets_no_bar(doc):
-    _delay(doc["lines"], 5.2)
-    assert _bar_times(subtitles.build_ass(doc)) == []
-
-
 def test_break_bar_fills_left_to_right_over_its_whole_duration(doc):
     _delay(doc["lines"][2:], 12)
     doc["duration"] = 40.0
     track, fill = _events(subtitles.build_ass(doc, subtitles.Style(highlight="#112233")), "BreakBar")
-    assert track[:2] == fill[:2] == (9.9, 20.0)
+    assert track[:2] == fill[:2] == (9.9, 25.0)
     for _, _, text in (track, fill):
-        assert r"\p1" in text and r"\fad(500,500)" in text
+        assert r"\p1" in text and r"\fad(500,0)" in text  # still there, full, on the first word
     assert r"\1c&H00332211" in fill[2] and r"\clip" not in track[2]
     x0, x1 = map(int, re.search(r"\\clip\((\d+),\d+,(\d+),", fill[2]).groups())
     t0, t1, x2 = map(int, re.search(r"\\t\((\d+),(\d+),\\clip\(\d+,\d+,(\d+),", fill[2]).groups())
     assert x0 == x1 < x2  # empty at first, full at the end
-    assert (t0, t1) == (0, 10100)
+    assert (t0, t1) == (0, 15100)
 
 
 def _bar_y(ass):
@@ -198,17 +195,6 @@ def test_instrumental_label_keeps_its_own_times_and_stays_out_of_the_intro(doc):
     ass = subtitles.build_ass(doc)
     labels = [(s, e) for s, e, text in _events(ass, "Sub") if "instrumental" in text]
     assert labels == [(30.4, 39.0)]
-
-
-def test_no_break_bar_overlaps_a_lyric_line(doc):
-    _delay(doc["lines"], 20)
-    _delay(doc["lines"][2:], 12)
-    doc["duration"] = 60.0
-    ass = subtitles.build_ass(doc)
-    bars = _bar_times(ass)
-    assert len(bars) == 2
-    for b0, b1 in bars:
-        assert not any(s < b1 and e > b0 for s, e, _ in _events(ass, "Lyric"))
 
 
 def _style(ass, name):
@@ -298,21 +284,36 @@ def test_odd_section_shows_its_last_line_alone():
     assert y3 < 540 and s3 >= h2  # and the next section takes the half after that
 
 
-def test_countdown_and_break_bar_stay_clear_of_the_lines():
+def _y(text):
+    return int(re.search(r"pos\(\d+,(\d+)\)", text).group(1))
+
+
+def test_countdown_stays_clear_of_the_lines():
     doc = _song(_steady(20, 3), _steady(50, 3), [(70, 71), (76, 77), (82, 83), (88, 89)])
     ass = subtitles.build_ass(doc)
-    lyric, dots, bar = (_events(ass, s) for s in ("Lyric", "Count", "BreakBar"))
-    assert dots and bar
-
-    def y(text):
-        return int(re.search(r"pos\(\d+,(\d+)\)", text).group(1))
-
-    half_line, half_dot = subtitles.LYRIC_SIZE / 2, subtitles.COUNT_SIZE / 4
+    lyric, dots = _events(ass, "Lyric"), _events(ass, "Count")
+    assert dots
     for d0, d1, dot in dots:
         for s, e, line in lyric:
             if s < d1 and e > d0:
-                assert abs(y(dot) - y(line)) >= half_line + half_dot
-    for _, _, line in lyric:  # wherever in time: the bar stays up with the lyrics later on
-        assert abs(subtitles.BAR_Y - y(line)) > half_line + subtitles.BAR_H / 2
-    for d0, d1, dot in dots:
-        assert abs(subtitles.BAR_Y - y(dot)) > half_dot + subtitles.BAR_H / 2
+                assert abs(_y(dot) - _y(line)) >= subtitles.LYRIC_SIZE / 2 + subtitles.COUNT_SIZE / 4
+
+
+def test_break_bar_stays_clear_of_everything_on_screen_with_it():
+    # a title card, quick first lines (the lower pair is up before the first word) and breaks
+    doc = _song([(20, 20.3), (20.4, 20.7), (20.8, 21.1), (21.2, 21.5)], _steady(50, 3), _steady(70, 2))
+    doc.update(title="Test Song", artist="Tester")
+    ass = subtitles.build_ass(doc)
+    bars = [(s, e, int(re.search(r"pos\(\d+,(\d+)\)", t).group(1)) + subtitles.BAR_H / 2)
+            for s, e, t in _events(ass, "BreakBar")]  # placed by their top left corner
+    assert len({(s, e) for s, e, _ in bars}) == 3
+    half = {"Lyric": subtitles.LYRIC_SIZE / 2, "Count": subtitles.COUNT_SIZE / 4, "Title": 112 / 2, "Sub": 54 / 2}
+    met = set()
+    for name, size in half.items():
+        for s, e, text in _events(ass, name):
+            for b0, b1, y in bars:
+                if s < b1 and e > b0:
+                    met.add(name)
+                    assert abs(y - _y(text)) > size + subtitles.BAR_H / 2, (name, text)
+    assert met == set(half)
+    assert any("instrumental" in t for _, _, t in _events(ass, "Sub"))
