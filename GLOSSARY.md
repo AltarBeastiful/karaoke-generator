@@ -22,5 +22,9 @@ The dots above a line that vanish one by one until its first word. It can follow
 A bar that fills during a break and is full when the next lyrics appear. It measures the time until the lyrics return, not until singing starts.
 _Avoid_: Progress bar (that was the removed full-song bar)
 
+**Flagged word**:
+A word whose timing a person should check. It stops being flagged once someone has retimed it or confirmed it is right.
+_Avoid_: Error, wrong word (it may well be right)
+
 **Instrumental label**:
 The "♪ instrumental ♪" text shown during a long break between two sections.
