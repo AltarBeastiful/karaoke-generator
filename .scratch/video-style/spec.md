@@ -31,7 +31,7 @@ Times are before the first word after the silence.
 
 - **Pairs:** lines are shown two at a time, read top then bottom. Successive pairs alternate between the upper and lower half of the screen.
 - **Early:** the next pair is fully visible at least 1 s before its first word, while the current pair may still be being sung.
-- **Late:** a sung pair stays until the next one has started being sung, then fades. Four lines can be on screen for a moment.
+- **Late:** a sung pair stays until the next one has started being sung, then fades. Four lines can be on screen for a moment. Before a break there is no next pair to wait for: it clears shortly after its last word, as today.
 
 ## Look
 
