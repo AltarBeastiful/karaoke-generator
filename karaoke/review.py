@@ -38,31 +38,53 @@ MAX_SHIFT = 3.0
 
 
 class ReviewError(RuntimeError):
-    pass
+    """An answer that could not be used."""
+
+
+class Unavailable(ReviewError):
+    """The review could not run, so there is no answer to judge."""
+
+
+def _left_alone(field: str, e: ReviewError) -> dict:
+    """The change record for a review that changed nothing: it was skipped, or its answer rejected."""
+    return {"by": "llm", "field": field, "skipped" if isinstance(e, Unavailable) else "rejected": str(e)}
+
+
+def skipped(changes: list[dict]) -> str | None:
+    """Why the review could not run, or None if it ran."""
+    return next((c["skipped"] for c in changes if "skipped" in c), None)
 
 
 class CommandLLM:
-    def __init__(self, cmd: str | None = None, timeout: int = TIMEOUT):
+    def __init__(self, cmd: str | None = None, timeout: float | None = None):
         self.argv = shlex.split(cmd or os.environ.get("KARAOKE_LLM_CMD") or DEFAULT_CMD)
-        self.timeout = timeout
+        self.timeout = TIMEOUT if timeout is None else timeout
 
     def __call__(self, prompt: str) -> str:
         try:
             r = subprocess.run(self.argv, input=prompt, capture_output=True, text=True, timeout=self.timeout)
         except FileNotFoundError:
-            raise ReviewError(f"LLM command not found: {self.argv[0]}") from None
+            raise Unavailable(f"LLM command not found: {self.argv[0]}") from None
         except subprocess.TimeoutExpired:
-            raise ReviewError("LLM command timed out") from None
-        if r.returncode != 0:
-            raise ReviewError(f"LLM command failed: {r.stderr.strip()[-300:]}")
+            raise Unavailable("LLM command timed out") from None
+        except OSError as e:  # e.g. not executable
+            raise Unavailable(f"LLM command could not start: {e}") from None
         out = r.stdout.strip()
-        try:  # claude --output-format json wraps the answer in {"result": "..."}
+        # claude --output-format json wraps the answer in {"result": "..."}, and errors too
+        try:
             wrapped = json.loads(out)
-            if isinstance(wrapped, dict) and isinstance(wrapped.get("result"), str):
-                return wrapped["result"]
         except json.JSONDecodeError:
-            pass
-        return out
+            wrapped = None
+        if not isinstance(wrapped, dict):
+            wrapped = {}
+        result = wrapped.get("result")
+        if wrapped.get("is_error"):  # a login or usage limit error; its subtype can still be "success"
+            errors = "; ".join(map(str, wrapped.get("errors") or []))
+            raise Unavailable(f"LLM command failed: {(result or errors or wrapped.get('subtype') or 'unknown error')[-300:]}")
+        if r.returncode != 0:
+            said = r.stderr.strip() or out or f"exit status {r.returncode}"
+            raise Unavailable(f"LLM command failed: {said[-300:]}")
+        return result if isinstance(result, str) else out
 
 
 def extract_json(text: str) -> dict:
@@ -119,7 +141,7 @@ def review_lyrics(raw: str, llm) -> tuple[str, list[dict]]:
         if _word_keys(" ".join(new_lines).split()) != _word_keys(lyr.words_of(original)):
             raise ReviewError("the suggested split changed the words")
     except ReviewError as e:
-        return lyr.to_text(original), [{"by": "llm", "field": "lyrics", "rejected": str(e)}]
+        return lyr.to_text(original), [_left_alone("lyrics", e)]
 
     out, prev = [], None
     for text, b in zip(new_lines, blocks):
@@ -186,7 +208,7 @@ def review_timing(doc: dict, llm) -> dict:
         if not isinstance(fixes, list):
             raise ReviewError("'fixes' is not a list")
     except ReviewError as e:
-        doc["changes"].append({"by": "llm", "field": "timing", "rejected": str(e)})
+        doc["changes"].append(_left_alone("timing", e))
         return doc
 
     flat = [(i, j) for i, ln in enumerate(doc["lines"]) for j, _ in enumerate(ln["words"])]
