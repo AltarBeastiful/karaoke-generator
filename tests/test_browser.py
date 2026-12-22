@@ -509,60 +509,55 @@ def test_undo_restores_a_cleared_flag(serve, page):
     expect(flags_left(page)).to_have_text("2 flagged words left")
 
 
-def audio(page, name):
-    """What one of the two players is doing: "au" the instrumental, "vo" the vocals."""
-    return page.locator(f"#{name}").evaluate(
-        "a => ({playing: !a.paused, time: a.currentTime, muted: a.muted, rate: a.playbackRate,"
-        " keeps_pitch: a.preservesPitch, ready: a.readyState})")
+def audio(page):
+    """What the player is doing, and which track it has: "mix" has the vocals."""
+    return page.locator("#au").evaluate(
+        "a => ({playing: !a.paused, time: a.currentTime, rate: a.playbackRate,"
+        " keeps_pitch: a.preservesPitch, track: a.currentSrc.split('?')[0].split('/').pop()})")
 
 
 def play(page):
     page.wait_for_function("document.getElementById('au').readyState > 0")
     page.evaluate("document.getElementById('au').play()")
-    page.wait_for_function("!document.getElementById('vo').paused")
+    page.wait_for_function("!document.getElementById('au').paused")
 
 
-def test_edit_mode_plays_the_vocals_and_can_drop_them(serve, page):
+def expect_track(page, name, at=0.0, playing=True):
+    """The player has the track, loaded, and is where it was."""
+    page.wait_for_function("""([name, at, playing]) => {
+        const au = document.getElementById('au');
+        return au.currentSrc.split('?')[0].endsWith('/' + name) && au.readyState > 0 && !au.seeking
+            && au.paused === !playing && au.currentTime >= at && au.currentTime < at + 1.5;
+    }""", arg=[name, at, playing])
+
+
+def test_edit_mode_plays_one_track_with_the_vocals_and_can_drop_them(serve, page):
     edit(page, serve())
+    # two players cannot be kept sample for sample in step: putting them back is heard as stutter
+    assert page.locator("audio").count() == 1
+    expect_track(page, "mix.wav", playing=False)
+    seek(page, 6.0)
     play(page)
     vocals = page.get_by_role("button", name="Vocals")
     expect(vocals).to_have_attribute("aria-pressed", "true")
-    assert not audio(page, "vo")["muted"]
-    vocals.click()  # instrumental only
+    vocals.click()  # instrumental only, from the same place
     expect(vocals).to_have_attribute("aria-pressed", "false")
-    assert audio(page, "vo")["muted"]
-    assert audio(page, "au")["playing"]
+    expect_track(page, "instrumental.wav", at=6.0)
     vocals.click()
-    assert not audio(page, "vo")["muted"]
+    expect_track(page, "mix.wav", at=6.0)
     page.get_by_role("button", name="Edit timing").click()  # the preview is instrumental only
-    page.wait_for_function("document.getElementById('vo').muted")
+    expect_track(page, "instrumental.wav", at=6.0)
 
 
-def expect_in_step(page):
-    page.wait_for_function("""() => {
-        const au = document.getElementById('au'), vo = document.getElementById('vo');
-        return au.paused === vo.paused && au.playbackRate === vo.playbackRate
-            && !au.seeking && !vo.seeking && Math.abs(au.currentTime - vo.currentTime) < 0.15;
-    }""")
-
-
-def test_vocals_stay_in_step_through_seeking_speed_changes_and_pauses(serve, page):
+def test_switching_tracks_while_paused_stays_paused_in_place(serve, page):
     edit(page, serve())
-    seek(page, 12.0)  # before playing: the vocals start from the same place
-    play(page)
-    expect_in_step(page)
-    assert audio(page, "vo")["time"] >= 12.0
-    seek(page, 3.0)
-    expect_in_step(page)
-    assert audio(page, "vo")["time"] < 10
-    page.evaluate("document.getElementById('au').playbackRate = 0.5")  # as the browser's own menu does
-    expect_in_step(page)
-    page.evaluate("document.getElementById('vo').currentTime += 2")  # drifted apart
-    expect_in_step(page)
-    page.evaluate("document.getElementById('au').pause()")
-    expect_in_step(page)
-    seek(page, 7.0)  # while paused
-    expect_in_step(page)
+    expect_track(page, "mix.wav", playing=False)
+    seek(page, 7.0)
+    vocals = page.get_by_role("button", name="Vocals")
+    vocals.click()
+    vocals.click()  # again before the first switch has loaded
+    vocals.click()
+    expect_track(page, "instrumental.wav", at=7.0, playing=False)
 
 
 def test_half_and_three_quarter_speed_keep_the_pitch(serve, page):
@@ -572,16 +567,16 @@ def test_half_and_three_quarter_speed_keep_the_pitch(serve, page):
         button = page.get_by_role("button", name=name, exact=True)
         button.click()
         expect(button).to_have_attribute("aria-pressed", "true")
-        expect_in_step(page)
-        for player in ("au", "vo"):
-            assert audio(page, player)["rate"] == rate
-            assert audio(page, player)["keeps_pitch"]
+        assert audio(page)["rate"] == rate
+        assert audio(page)["keeps_pitch"]
     page.get_by_role("button", name="½×").click()
     toggle = page.get_by_role("button", name="Edit timing")
     toggle.click()  # the preview always plays at full speed
-    assert audio(page, "au")["rate"] == 1
+    expect_track(page, "instrumental.wav")
+    assert audio(page)["rate"] == 1
     toggle.click()
-    assert audio(page, "au")["rate"] == 0.5
+    expect_track(page, "mix.wav")
+    assert audio(page)["rate"] == 0.5
 
 
 def expect_playing_from(page, t):
@@ -602,7 +597,6 @@ def test_replay_plays_the_selected_words_line_from_a_second_before(serve, page):
     stop_at(page, 16.0)
     replay.click()
     expect_playing_from(page, 5.5)
-    expect_in_step(page)
 
 
 def test_a_nudge_replays_the_line_from_a_second_before(serve, page):
@@ -787,13 +781,13 @@ def test_tapping_goes_on_while_the_song_keeps_playing(serve, page):
     seek(page, 4.6)
     play(page)
     page.wait_for_function("document.getElementById('au').currentTime > 4.8")
-    before = audio(page, "au")["time"]
+    before = audio(page)["time"]
     press(page, "Space")
-    after = audio(page, "au")["time"]
+    after = audio(page)["time"]
     expect(selected(page)).to_have_text("my: 5.00 s")
     start = float(word(page, "there").get_attribute("title")[:-1])
     assert before - 0.11 <= start <= after - 0.09
-    assert audio(page, "au")["playing"] and audio(page, "au")["time"] >= after  # no replay
+    assert audio(page)["playing"] and audio(page)["time"] >= after  # no replay
 
 
 def correction(page):
@@ -933,66 +927,6 @@ def test_the_line_being_sung_stays_clear_of_the_buttons_on_a_phone(serve, phone)
             return r.top >= document.getElementById('tools').getBoundingClientRect().bottom
                 && r.bottom <= document.getElementById('actions').getBoundingClientRect().top;
         }""", arg=text)
-
-
-# iOS Safari's rule: a player may be started by script only once it has been started from a click or a key
-AS_ON_IOS = """
-const real = HTMLMediaElement.prototype.play;
-HTMLMediaElement.prototype.play = function () {
-    if (this.id === 'vo') {
-        const gesture = window.event?.isTrusted && ['click', 'keydown', 'pointerdown'].includes(window.event.type);
-        if (gesture && !window.refuse) this.unlocked = true;
-        if (!this.unlocked || window.refuse)
-            return Promise.reject(new DOMException('not from a gesture', 'NotAllowedError'));
-    }
-    return real.call(this);
-};
-"""
-
-
-def test_entering_edit_mode_lets_the_audio_controls_start_the_vocals(serve, page):
-    page.add_init_script(AS_ON_IOS)
-    edit(page, serve())
-    play(page)  # not from a click the page sees, like the audio control's own button
-    expect_in_step(page)
-
-
-def test_vocals_the_browser_refuses_show_as_off_and_can_be_asked_for_again(serve, page):
-    page.add_init_script(AS_ON_IOS)
-    page.add_init_script("window.refuse = true")
-    edit(page, serve())
-    page.wait_for_function("document.getElementById('au').readyState > 0")
-    page.evaluate("document.getElementById('au').play()")
-    vocals = page.get_by_role("button", name="Vocals")
-    expect(vocals).to_have_attribute("aria-pressed", "false")
-    expect(vocals).to_contain_text("blocked")
-    page.evaluate("window.refuse = false")
-    vocals.click()
-    expect(vocals).to_have_attribute("aria-pressed", "true")
-    expect(vocals).to_have_text("Vocals")
-    expect_in_step(page)
-    assert not audio(page, "vo")["muted"]
-
-
-def test_vocals_still_fetching_are_not_sought_again_and_again(serve, page):
-    edit(page, serve())
-    play(page)
-    expect_in_step(page)
-    # as on a slow connection: the vocals are behind, and busy getting to where they were last sent
-    page.evaluate("""() => {
-        const au = document.getElementById('au'), vo = document.getElementById('vo');
-        window.seeks = 0;
-        window.vocalsState = {seeking: true, readyState: 4};
-        Object.defineProperty(vo, 'currentTime', {get: () => au.currentTime - 2, set: () => window.seeks++});
-        for (const name of ['seeking', 'readyState'])
-            Object.defineProperty(vo, name, {get: () => window.vocalsState[name]});
-    }""")
-    page.wait_for_timeout(700)  # a few timeupdates
-    page.evaluate("window.vocalsState = {seeking: false, readyState: 2}")  # arrived, nothing to play yet
-    page.wait_for_timeout(700)
-    assert page.evaluate("window.seeks") == 0
-    page.evaluate("window.vocalsState = {seeking: false, readyState: 4}")  # able to play: put back in step
-    page.wait_for_function("window.seeks > 0")
 
 
 def test_a_save_that_cannot_bring_the_preview_up_to_date_says_so(serve, page):

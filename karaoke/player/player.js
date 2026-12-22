@@ -5,12 +5,12 @@ const config = page => JSON.parse(page.getElementById('config').textContent);
 const C = config(document);
 const STEP = 0.05;  // one nudge
 const GAP = C.gap;  // nudged words stay this far apart
-const DRIFT = 0.08; // the vocals are put back in step when further off than this
 const LEAD = 1;     // a replay starts this long before the line
 const CORRECTION = 'karaoke.correction';  // where the browser keeps the value set on the page
 const $ = id => document.getElementById(id);
-const au = $('au');    // the instrumental: what the controls and the lyrics go by
-const vo = $('vo');    // the vocals, loaded and heard in edit mode only, following au
+// The only player. Two, one per stem, cannot be kept in step: putting them back is heard as
+// stutter. So edit mode plays the two already mixed, and changes track to drop the vocals.
+const au = $('au');
 
 let doc;              // the timing document: edited in place and sent back whole
 let lines = [];       // per line, its words as below
@@ -20,7 +20,6 @@ let selected = null;
 let sungLine = -1;   // the line the list last followed the song to
 let history = [];     // unsaved edits, each a list of [word, its editable fields before the edit]
 let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental at full speed
-let blocked = false;  // the browser would not start the vocals: only a click or a key can
 let correction = 0.1;  // reaction time: a tap counts as this much earlier, in the listener's seconds
 let saving = false, rendering = false, renderFailed = false;
 let stale = false;    // the last save could not bring the page's ends and bars up to date
@@ -156,9 +155,6 @@ function replay() {
   if (!selected) return;
   au.currentTime = Math.max(0, lines[selected.line][0].data.start - LEAD);
   au.play().catch(() => {});
-  blocked = false;
-  follow();  // here, inside the click or key press, and not only from the play event
-  showVocals();
 }
 
 function undo() {
@@ -278,59 +274,23 @@ function preview(t) {
   if (bar) $('fill').style.width = 100 * (t - bar.start) / (bar.end - bar.start) + '%';
 }
 
-// set the players up for the mode and the choices made in edit mode
+// put the track in the player, keeping the place in the song and whether it is playing
+function load(url) {
+  if (au.getAttribute('src') === url) return;
+  const t = au.currentTime, playing = !au.paused;
+  au.src = url;
+  au.currentTime = t;
+  if (playing) au.play().catch(() => {});
+}
+
+// set the player up for the mode and the choices made in edit mode
 function sound() {
-  au.playbackRate = au.defaultPlaybackRate = document.body.classList.contains('edit') ? speed : 1;
-  showVocals();
+  const editing = document.body.classList.contains('edit');
+  load(editing && vocals ? C.mix : C.audio);
+  au.playbackRate = au.defaultPlaybackRate = editing ? speed : 1;
+  $('vocals').setAttribute('aria-pressed', vocals);
   for (const b of $('speeds').children) b.setAttribute('aria-pressed', +b.dataset.rate === speed);
-  follow();
 }
-
-function showVocals() {
-  $('vocals').setAttribute('aria-pressed', vocals && !blocked);
-  $('vocals').textContent = blocked ? 'Vocals blocked: press to hear' : 'Vocals';
-}
-
-function playVocals() {
-  vo.play().catch(e => {
-    if (e.name !== 'NotAllowedError') return;  // a pause got in first
-    blocked = true;
-    showVocals();
-  });
-}
-
-// Some browsers (iOS Safari) let script start a player only after it has been started inside
-// a click or a key press: call this inside one, so that play events can start the vocals later.
-function unlockVocals() {
-  blocked = false;
-  if (au.paused) {
-    playVocals();
-    vo.pause();
-  }
-  showVocals();
-}
-
-// Whether to seek the vocals back into step. Not while they are still seeking or fetching:
-// on a slow connection another seek would only start that over, and they would stutter.
-const drifted = () => !vo.seeking && vo.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA &&
-  Math.abs(vo.currentTime - au.currentTime) > DRIFT;
-
-// keep the vocals doing what the instrumental does
-function follow() {
-  if (!vo.src) return;
-  vo.muted = au.muted || !vocals || !document.body.classList.contains('edit');
-  vo.volume = au.volume;
-  vo.playbackRate = au.playbackRate;
-  if (au.paused) {
-    vo.pause();
-  } else if (!blocked && (vo.paused || drifted())) {
-    vo.currentTime = au.currentTime;
-    playVocals();
-  }
-}
-
-for (const event of ['play', 'pause', 'volumechange', 'ratechange', 'timeupdate']) au.addEventListener(event, follow);
-au.addEventListener('seeking', () => { if (vo.src) vo.currentTime = au.currentTime; });
 
 // When the song reaches another line, bring it into view in the list, unless it is there already.
 function scrollToSung() {
@@ -357,20 +317,12 @@ function tick() {
 $('toggle').onclick = () => {
   const editing = document.body.classList.toggle('edit');
   $('toggle').setAttribute('aria-pressed', editing);
-  if (editing) {
-    if (!vo.src) vo.src = C.vocals;
-    unlockVocals();
-  }
   sungLine = -1;
   sound();
 };
-$('vocals').onclick = () => {
-  vocals = blocked || !vocals;  // pressing blocked vocals asks for them again
-  blocked = false;
-  sound();
-};
+$('vocals').onclick = () => { vocals = !vocals; sound(); };
 for (const b of $('speeds').children) b.onclick = () => { speed = +b.dataset.rate; sound(); };
-au.preservesPitch = vo.preservesPitch = true;
+au.preservesPitch = true;
 function setCorrection(value) {
   const n = parseFloat(value);
   if (n >= 0) correction = n;

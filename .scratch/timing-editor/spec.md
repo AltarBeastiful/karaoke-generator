@@ -88,7 +88,7 @@ It is designed for a computer with a keyboard and mouse, and is usable on a phon
 
 **Sound**
 
-- Edit mode plays the vocal and instrumental stems together by default, with a switch to instrumental only. The two must stay in step through seeking and speed changes, and slowing down must keep the pitch.
+- Edit mode plays the vocal and instrumental stems together by default, with a switch to instrumental only. The page plays them as one track mixed by the server (two players cannot be kept in step: it stutters), and slowing down must keep the pitch.
 
 **Saving**
 
