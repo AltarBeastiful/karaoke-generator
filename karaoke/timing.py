@@ -22,9 +22,8 @@ from .lyrics import Line
 
 VERSION = 1
 SECTION_GAP = 4.0  # seconds of no singing that start a new on-screen section
-MAX_WORD = 2.0  # longest highlight for one word
 MIN_GAP = 0.12  # shortest highlight, and how far apart the preview page's editor keeps word starts
-LONG_WORD = 3.0  # aligned words longer than this get flagged
+LONG_WORD = 3.0  # words that fill for longer than this get flagged
 MAX_LINE_CHARS = 56  # longer lines are split; shorter ones shrink to fit, keeping the phrase whole
 
 
@@ -32,10 +31,10 @@ class TimingError(ValueError):
     pass
 
 
-def _word_end(start: float, nxt: float | None, pauses: list, duration: float) -> float:
-    """Highlight a word until the next word, the next pause or MAX_WORD, whichever is first."""
-    pause = min((a for a, b in pauses if a > start + 0.05), default=duration)
-    end = max(min(start + MAX_WORD if nxt is None else nxt, pause, start + MAX_WORD), start + MIN_GAP)
+def word_end(start: float, nxt: float | None, pauses: list, duration: float) -> float:
+    """Highlight a word for as long as it is held: until the next pause or the next word."""
+    pause = min((a for a, b in pauses if a >= start), default=duration)
+    end = max(min(pause, duration if nxt is None else nxt), start + MIN_GAP)
     if nxt is not None:
         end = min(end, nxt)  # never overlap the next word
     return round(min(end, duration), 3)
@@ -48,7 +47,7 @@ def _flat_words(lines: list[dict]) -> list[dict]:
 def _word_ends(words: list[dict], pauses: list, duration: float) -> None:
     for i, w in enumerate(words):
         nxt = words[i + 1]["start"] if i + 1 < len(words) else None
-        w["end"] = _word_end(w["start"], nxt, pauses, duration)
+        w["end"] = word_end(w["start"], nxt, pauses, duration)
 
 
 def recompute_ends(doc, stored: dict) -> None:
@@ -69,7 +68,7 @@ def recompute_ends(doc, stored: dict) -> None:
         for i, (w, o) in enumerate(zip(words, old)):
             if (moved[i] or moved[i + 1]) and round(float(w["end"]), 3) == o["end"]:
                 nxt = starts[i + 1] if i + 1 < len(words) else None
-                end = _word_end(starts[i], nxt, stored.get("pauses", []), stored["duration"])
+                end = word_end(starts[i], nxt, stored.get("pauses", []), stored["duration"])
                 w["end"] = max(end, starts[i])
     except (KeyError, TypeError, ValueError):
         return

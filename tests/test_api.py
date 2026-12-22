@@ -305,12 +305,12 @@ def test_recalculated_end_stops_at_the_next_pause(client, line, word, start, end
     assert times(save(client, job_id, doc), line)[word] == (start, end)
 
 
-def test_recalculated_end_lasts_at_most_two_seconds(client):
+def test_recalculated_end_of_a_held_word_runs_to_the_next_word(client):
     job_id, doc = finished_job(client)
     doc["pauses"] = []
     client.app.state.store.dir(job_id).joinpath("timing.json").write_text(json.dumps(doc))
     doc["lines"][1]["words"][3]["start"] = 8.2  # the next word is at 13.0
-    assert times(save(client, job_id, doc), 1)[3] == (8.2, 10.2)
+    assert times(save(client, job_id, doc), 1)[3] == (8.2, 13.0)
 
 
 def test_edited_ends_are_kept(client):
@@ -365,7 +365,7 @@ def test_a_tap_that_pushed_words_is_accepted_and_they_appear_on_the_review_list(
     saved = save(client, job_id, doc)
     assert [(r["text"], r["reasons"]) for r in saved["review"]] == [
         (t, ["pushed"]) for t in ("my", "friend", "sing", "along")]
-    assert times(saved, 0) == [(4.0, 6.0), (6.6, 6.72), (6.72, 6.84), (6.84, 6.96)]  # "hello": at most 2 s
+    assert times(saved, 0) == [(4.0, 6.6), (6.6, 6.72), (6.72, 6.84), (6.84, 6.96)]
 
 
 def found(params):
