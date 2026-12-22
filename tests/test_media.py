@@ -1,4 +1,5 @@
 import shutil
+import subprocess
 
 import pytest
 import soundfile as sf
@@ -43,3 +44,45 @@ def test_decode_rejects_too_long(tmp_path, tone):
     sf.write(tmp_path / "in.wav", audio, sr)
     with pytest.raises(media.MediaError, match="longer"):
         media.decode(tmp_path / "in.wav", tmp_path / "song.wav", max_seconds=3)
+
+
+def _ink(tmp_path, ass, style, t):
+    """Boolean mask of the pixels that the events of one style draw at time t, at 1920x1080."""
+    import numpy as np
+    from PIL import Image
+
+    keep = [l for l in ass.splitlines() if not l.startswith("Dialogue:") or f",{style}," in l]
+    (tmp_path / "one.ass").write_text("\n".join(keep) + "\n")
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=1920x1080:r=10",
+         "-vf", f"setpts=PTS+{t}/TB,ass=one.ass", "-frames:v", "1", "ink.png"],
+        cwd=tmp_path, check=True, timeout=60)
+    return np.array(Image.open(tmp_path / "ink.png").convert("RGB")).max(axis=2) > 60
+
+
+@needs_ffmpeg
+def test_very_long_line_still_fits_the_screen(tmp_path, doc):
+    words = doc["lines"][0]["words"]
+    words[-1]["text"] = " ".join(["wonderful"] * 12)
+    cols = _ink(tmp_path, subtitles.build_ass(doc), "Lyric", 4.0).any(axis=0).nonzero()[0]
+    assert cols.min() > 40 and cols.max() < 1880
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("line", [0, 1])  # upper and lower slot
+def test_countdown_sits_clear_of_the_lyrics_above_the_start_of_its_line(tmp_path, doc, line):
+    for ln, text in zip(doc["lines"], ("Ågjpy [quietly] my", "Ågjpy (softly) with")):
+        ln["words"][0]["text"] = text  # tall and deep glyphs
+    doc["lines"][1:2] = [dict(doc["lines"][1], words=[
+        dict(w, start=w["start"] + 4, end=w["end"] + 4) for w in doc["lines"][1]["words"]])]
+    first = doc["lines"][line]["words"][0]["start"]  # both lines are on screen and counted in
+    ass = subtitles.build_ass(doc)
+    t = first - 2.9  # all three dots
+    dots = _ink(tmp_path, ass, "Count", t)
+    text = _ink(tmp_path, ass, "Lyric", t)
+    rows, cols = dots.nonzero()
+    # no text within 4 px of any dot
+    assert not text[rows.min() - 4:rows.max() + 5, cols.min() - 4:cols.max() + 5].any()
+    # above its own line, starting near its left edge
+    own = text[rows.max():rows.max() + 100]
+    assert own.any() and abs(own.any(axis=0).nonzero()[0].min() - cols.min()) < 60
