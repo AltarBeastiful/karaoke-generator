@@ -7,10 +7,13 @@ API (GET/PUT /jobs/{id}/timing) and rendering.  It is plain JSON:
   "version": 1, "title": str, "artist": str, "duration": float,
   "pauses": [[start, end], ...],              # quiet stretches in the vocal stem
   "lines": [{"text": str, "section": int,
-             "words": [{"text", "start", "end", "confidence", "flags"}]}],
+             "words": [{"text", "start", "end", "confidence", "flags", "checked"}]}],
   "review": [{"line", "word", "text", "start", "reasons": [...]}],
   "changes": [{"by", "line", "word", "field", "old", "new", "why"}]
 }
+
+"checked" is optional: true once a person has retimed the word or marked it as right,
+which keeps it off the review list.
 """
 from __future__ import annotations
 
@@ -111,6 +114,8 @@ def review_list(lines: list[dict]) -> list[dict]:
     out = []
     for li, ln in enumerate(lines):
         for wi, w in enumerate(ln["words"]):
+            if w.get("checked"):
+                continue
             reasons = list(w.get("flags") or [])
             if w["end"] - w["start"] > LONG_WORD:
                 reasons.append("long_word")

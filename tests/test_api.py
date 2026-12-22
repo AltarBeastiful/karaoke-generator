@@ -340,3 +340,15 @@ def test_no_ends_recalculated_when_the_words_differ(client, change):
 def test_malformed_timing_is_still_rejected(client, body):
     job_id, _ = editable(client)
     assert client.put(f"/jobs/{job_id}/timing", json=body).status_code == 400
+
+
+@pytest.mark.parametrize("end,reasons", [(6.9, ["split_across_pause"]), (10.0, [])])  # flagged; long
+def test_checked_word_stays_off_the_review_list(client, end, reasons):
+    job_id, doc = editable(client)
+    sing = doc["lines"][1]["words"][0]  # "sing", from 6.5
+    sing.update(end=end, flags=reasons)
+    assert [r["text"] for r in save(client, job_id, doc)["review"]] == ["sing"]
+    sing["checked"] = True
+    saved = save(client, job_id, doc)
+    assert saved["review"] == [] and client.get(f"/jobs/{job_id}").json()["review"] == []
+    assert saved["lines"][1]["words"][0]["checked"] is True

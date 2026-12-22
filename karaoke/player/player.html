@@ -12,13 +12,15 @@ __CSS__</style></head><body>
  <div id="tools">
   <span id="selected">Click a word to select it.</span>
   <button id="replay" disabled>Replay line</button>
+  <button id="mark" disabled>Mark as right</button>
   <button id="undo" disabled>Undo</button>
   <button id="save" disabled>Save</button>
   <button id="vocals" aria-pressed="true">Vocals</button>
   <span id="speeds" role="group" aria-label="Speed"><button data-rate="0.5" aria-pressed="false">½×</button>
    <button data-rate="0.75" aria-pressed="false">¾×</button> <button data-rate="1" aria-pressed="true">1×</button></span>
+  <span id="flags"></span>
   <span id="status" role="status"></span>
-  <div id="help">← → move the selected word by 50 ms · Shift+← → move its whole line · Ctrl+Z undo</div>
+  <div id="help">← → move the selected word by 50 ms · Shift+← → move its whole line · Enter next flagged word · Ctrl+Z undo</div>
  </div>
  <div id="lines"></div>
 </main>
