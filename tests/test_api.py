@@ -323,6 +323,46 @@ def test_edited_ends_are_kept(client):
     assert times(save(client, job_id, doc), 0)[:2] == [(4.0, 4.2), (4.6, 4.7)]
 
 
+def set_end(client, line=0, word=1, end=4.7):
+    """A finished job in which "there" (4.5 s, next word at 5.0 s) had its end set by hand."""
+    job_id, doc = finished_job(client)
+    doc["lines"][line]["words"][word]["end"] = end
+    return job_id, save(client, job_id, doc)
+
+
+def test_end_set_by_hand_is_recorded(client):
+    _, saved = set_end(client)
+    assert [w.get("end_set", False) for w in saved["lines"][0]["words"]] == [False, True, False, False]
+
+
+@pytest.mark.parametrize("moved,start,expected", [
+    (1, 4.6, (4.6, 4.7)),    # its own start moves
+    (2, 5.2, (4.5, 4.7)),    # the next word moves later
+    (2, 4.6, (4.5, 4.6)),    # the next word now starts before the end: shortened
+    (1, 4.65, (4.65, 4.7)),  # its own start comes close to the end but has not reached it
+    (1, 4.8, (4.8, 4.92)),   # its own start passes the end: pushed
+])
+def test_later_saves_keep_an_end_set_by_hand(client, moved, start, expected):
+    job_id, doc = set_end(client)
+    doc["lines"][0]["words"][moved]["start"] = start
+    saved = save(client, job_id, doc)
+    assert times(saved, 0)[1] == expected
+    assert saved["lines"][0]["words"][1]["end_set"] is True
+
+
+def test_the_record_of_a_hand_set_end_survives_a_client_that_drops_it(client):
+    job_id, doc = set_end(client)
+    del doc["lines"][0]["words"][1]["end_set"]
+    doc["lines"][0]["words"][1]["start"] = 4.6
+    assert times(save(client, job_id, doc), 0)[1] == (4.6, 4.7)
+
+
+def test_an_end_set_in_the_same_save_that_moves_the_start_past_it_is_pushed(client):
+    job_id, doc = finished_job(client)
+    doc["lines"][0]["words"][1].update(start=4.8, end=4.7)
+    assert times(save(client, job_id, doc), 0)[1] == (4.8, 4.92)
+
+
 @pytest.mark.parametrize("change", ["text", "word removed", "line removed"])
 def test_no_ends_recalculated_when_the_words_differ(client, change):
     job_id, doc = finished_job(client)

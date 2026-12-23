@@ -32,7 +32,7 @@
   #help{display:none}
   #tools button{min-height:44px;min-width:44px}
   #correction{font-size:16px;width:4em}
-  #actions{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;position:fixed;left:0;right:0;bottom:0;
+  #actions{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;position:fixed;left:0;right:0;bottom:0;
    padding:8px 8px 70px;background:#1a1030}
   #actions button{min-height:52px;padding:4px;line-height:1.2}
   .edit audio{bottom:8px;left:8px;width:calc(100% - 16px)}
@@ -41,5 +41,5 @@
  /* held sideways: one row of buttons, to leave room for the lyrics */
  @media (max-height:500px) and (pointer:coarse){
   .edit #editor{padding-bottom:140px}
-  #actions{grid-template-columns:repeat(8,1fr)}
+  #actions{grid-template-columns:repeat(10,1fr)}
  }

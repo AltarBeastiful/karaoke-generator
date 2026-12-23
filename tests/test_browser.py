@@ -895,11 +895,11 @@ def test_the_tap_button_counts_from_the_moment_it_is_pressed(serve, page):
 
 def test_the_buttons_wait_for_something_to_work_on(serve, phone):
     edit(phone, serve())
-    for name in ("Tap", "Earlier", "Later", "Replay line", "Mark as right", "Next flagged", "Undo", "Save"):
+    for name in ACTIONS:
         expect(button(phone, name)).to_be_disabled()
 
 
-ACTIONS = ("Tap", "Earlier", "Later", "Replay line", "Mark as right", "Next flagged", "Undo", "Save")
+ACTIONS = ("Tap", "Earlier", "Later", "Shorter", "Longer", "Replay line", "Mark as right", "Next flagged", "Undo", "Save")
 
 
 def box(locator):
@@ -1281,3 +1281,81 @@ def test_details_of_a_failed_karaoke_name_the_video_options_and_a_partial_cost(s
     disclosure(entries(page)).click()
     for text in ("720p · guide vocal off · break bar not recorded", "$0.021 (API price, not every step reported)"):
         expect(entries(page)).to_contain_text(text)
+
+
+def ends(app):
+    """The stored end of every word of the first line."""
+    return [e for _, e in app.words()[0]]
+
+
+def test_up_and_down_move_the_end_of_the_selected_word_and_replay_the_line(serve, page):
+    app = serve()
+    edit(page, app)
+    word(page, "there").click()  # 4.5 to 4.9 s
+    stop_at(page, 16.0)
+    press(page, "ArrowUp")
+    expect_playing_from(page, 3.0)
+    expect(selected(page)).to_have_text("there: 4.50 s")  # the start stays
+    save(page)
+    assert app.words()[0][1] == (4.5, 4.95)
+    press(page, "ArrowDown", 3)
+    save(page)
+    assert app.words()[0][1] == (4.5, 4.8)
+    press(page, "ArrowRight")  # a later save that moves the word keeps the end
+    save(page)
+    assert app.words()[0][:2] == [(4.0, 4.55), (4.55, 4.8)]
+
+
+def test_an_end_stops_at_the_shortest_highlight_and_at_the_next_word(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "hello", "ArrowDown", 12)
+    nudge(page, "there", "ArrowUp", 12)
+    nudge(page, "ends", "ArrowUp", 100)  # the last word of the song
+    nudge(page, "friend", "ArrowUp", 30)  # up to "sing" at 6.5 s
+    press(page, "ArrowDown")
+    save(page)
+    assert ends(app) == [4.12, 5.0, 5.4, 6.45]
+    assert app.words()[3][-1][1] == 20.0
+
+
+def test_a_change_of_end_checks_the_word_and_can_be_undone(serve, page):
+    app = serve(flagged_doc())
+    edit(page, app)
+    press(page, "Enter")  # the first flagged word, "there"
+    press(page, "ArrowUp")
+    expect(word(page, "there")).to_have_css("outline-style", "none")
+    expect(flags_left(page)).to_have_text("1 flagged word left")
+    assert warns_before_leaving(page)
+    press(page, "Control+z")
+    expect(word(page, "there")).to_have_css("outline-style", "dashed")
+    expect(save_button(page)).to_be_disabled()
+    assert not warns_before_leaving(page)
+
+
+def test_undoing_an_end_does_not_bring_back_one_the_server_has_since_replaced(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 2)  # "hello" now runs to 4.6 s
+    app.gate.clear()
+    save_button(page).click()
+    expect(status(page)).to_contain_text("Rendering")
+    nudge(page, "hello", "ArrowDown", 1)
+    press(page, "Control+z")
+    app.gate.set()
+    expect(status(page)).to_contain_text("New video ready")
+    expect(save_button(page)).to_be_disabled()
+
+
+def test_longer_and_shorter_move_the_end_on_a_phone(serve, phone):
+    app = serve()
+    edit(phone, app)
+    expect(button(phone, "Longer")).to_be_disabled()
+    expect(button(phone, "Shorter")).to_be_disabled()
+    word(phone, "there").tap()
+    button(phone, "Longer").tap()
+    button(phone, "Longer").tap()
+    button(phone, "Shorter").tap()
+    button(phone, "Save").tap()
+    expect(status(phone)).to_contain_text("New video ready")
+    assert app.words()[0][1] == (4.5, 4.95)
