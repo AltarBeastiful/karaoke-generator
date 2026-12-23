@@ -1,6 +1,7 @@
-// The preview page: two lines of lyrics, and an edit mode that lists every
-// line and moves word starts.
-// the page carries its settings as JSON: URLs, break bar times and fade, the gap between words
+// The preview page: the video's picture with its lyrics, run-up bars and break bar, and an edit mode that
+// lists every line and moves word starts and ends.
+// the page carries its settings as JSON: URLs, what is on screen when (lines, their run-up bars, break bars),
+// the run-up bar's figures, fades, the gap between words
 const config = page => JSON.parse(page.getElementById('config').textContent);
 const C = config(document);
 const STEP = 0.05;  // one nudge
@@ -14,7 +15,9 @@ const au = $('au');
 
 let doc;              // the timing document: edited in place and sent back whole
 let lines = [];       // per line, its words as below
-let words = [];       // {data: the doc's word, line, saved: snapshot() last saved, span: preview, button: editor}
+let words = [];       // {data: the doc's word, line, saved: snapshot() last saved, span: preview, button: editor, fill: its text there}
+const slots = document.querySelectorAll('.l');  // the four line positions, top to bottom
+const runUps = document.querySelectorAll('.r');  // the run-up bar of each
 let flagged = new Set();  // keys of the words on the server's review list
 let selected = null;
 let sungLine = -1;   // the line the list last followed the song to
@@ -25,10 +28,32 @@ let saving = false, rendering = false, renderFailed = false;
 let stale = false;    // the last save could not bring the page's ends and bars up to date
 
 const ms = x => Math.round(x * 1000) / 1000;
-// every field an edit may change, for undo
+
+// What an edit changes, and what of it is saved. Every edit may change a word's start, flags and checked. Its end
+// is apart: the server recalculates ends, and takes one that differs from its own for set by hand. So each word has
+// `serverEnd`, the end as the server has it: any other end here was set on this page and is not saved yet.
 const editable = w => ({start: w.data.start, flags: w.data.flags, checked: w.data.checked});
+const editableWithEnd = w => ({...editable(w), end: w.data.end, end_set: w.data.end_set});  // for a change of end
 const snapshot = w => JSON.stringify(editable(w));
-const dirty = () => words.some(w => snapshot(w) !== w.saved);
+const endUnsaved = w => w.data.end !== w.serverEnd;
+const dirty = () => words.some(w => snapshot(w) !== w.saved || endUnsaved(w));
+// undo: put back a word's fields as they were before an edit
+function restore(w, fields) {
+  Object.assign(w.data, fields);
+  // only an end set by hand is ours to keep: the server may have recalculated any other since
+  if (!w.data.end_set) w.data.end = w.serverEnd;
+}
+// the server's end for a word: taken unless one was set here since the last save
+function adoptServerEnd(w, end) {
+  if (!endUnsaved(w)) w.data.end = end;
+  w.serverEnd = end;
+}
+// what a save is about to send of each word, and the note that it arrived
+const sending = () => words.map(w => ({snapshot: snapshot(w), end: w.data.end}));
+function markSaved(sent) {
+  words.forEach((w, i) => { w.saved = sent[i].snapshot; w.serverEnd = sent[i].end; });
+}
+
 const flagKeys = d => new Set((d.review || []).map(r => r.line + ':' + r.word));
 
 async function getJSON(url, options) {
@@ -51,8 +76,11 @@ function build() {
       const w = {data, line: li, key: li + ':' + wi, i: words.length,
                  span: document.createElement('span'), button: document.createElement('button')};
       w.saved = snapshot(w);
-      w.span.textContent = data.text + ' ';
-      w.button.textContent = data.text;
+      w.serverEnd = data.end;
+      w.span.textContent = data.text;
+      w.fill = w.button.appendChild(document.createElement('span'));
+      w.fill.className = 'fill';
+      w.fill.textContent = data.text;
       w.button.onclick = () => { selected = w; show(); };
       row.appendChild(w.button);
       words.push(w);
@@ -67,13 +95,13 @@ const isFlagged = w => !w.data.checked && (flagged.has(w.key) || !!w.data.flags?
 function show() {
   for (const w of words) {
     const flag = isFlagged(w) ? ' f' : '';
-    w.span.className = 'w' + flag;
+    w.span.className = 'w fill' + flag;
     w.button.className = 'w' + flag;
     w.span.title = w.button.title = w.data.start.toFixed(2) + 's';
     w.button.setAttribute('aria-pressed', w === selected);
   }
   if (selected) $('selected').textContent = selected.data.text + ': ' + selected.data.start.toFixed(2) + ' s';
-  for (const id of ['tap', 'earlier', 'later', 'replay']) $(id).disabled = !selected;
+  for (const id of ['tap', 'earlier', 'later', 'shorter', 'longer', 'replay']) $(id).disabled = !selected;
   const left = words.filter(isFlagged).length;
   $('flags').textContent = left ? left + ' flagged word' + (left > 1 ? 's' : '') + ' left' : 'No flagged words left';
   $('mark').disabled = !(selected && isFlagged(selected));
@@ -83,12 +111,25 @@ function show() {
   highlightSung();
 }
 
-// words light up once sung, in the preview and in the list
+// How much of a word has been sung at time t, from 0 to 1: it fills from its start to its end as
+// they are here, saved or not, and is full by the time the next word starts.
+function sungPart(w, t) {
+  const start = w.data.start, next = words[w.i + 1];
+  const end = Math.min(w.data.end, next ? next.data.start : Infinity);
+  return t < start ? 0 : t >= end ? 1 : (t - start) / (end - start);
+}
+
+// paint that much of an element of class "fill", from the left, in the highlight colour
+const setFill = (element, part) => element.style.setProperty('--fill', ms(100 * part) + '%');
+
+// words fill as they are sung, in the preview and in the list
 function highlightSung() {
   const t = au.currentTime;
   for (const w of words) {
-    w.span.classList.toggle('s', t >= w.data.start);
+    const part = sungPart(w, t);
     w.button.classList.toggle('s', t >= w.data.start);
+    setFill(w.span, part);
+    setFill(w.fill, part);
   }
 }
 
@@ -118,6 +159,21 @@ function nudge(group, direction) {
     w.data.start = ms(w.data.start + delta);
     markChecked(w);
   }
+  show();
+  replay();
+}
+
+// Move the selected word's end by one step, between the shortest highlight and the next word's start.
+function nudgeEnd(direction) {
+  const w = selected, after = words[w.i + 1];
+  const least = ms(w.data.start + GAP), most = after ? after.data.start : doc.duration;
+  if (most < least) return;
+  const within = t => ms(Math.max(least, Math.min(t, most)));
+  const shown = within(w.data.end), end = within(shown + direction * STEP);
+  if (end === shown) return;
+  history.push([[w, editableWithEnd(w)]]);
+  Object.assign(w.data, {end, end_set: true});
+  markChecked(w);
   show();
   replay();
 }
@@ -158,7 +214,7 @@ function replay() {
 }
 
 function undo() {
-  for (const [w, fields] of history.pop() || []) Object.assign(w.data, fields);
+  for (const [w, fields] of history.pop() || []) restore(w, fields);
   show();
 }
 
@@ -172,20 +228,21 @@ function nextFlagged() {
   next.button.scrollIntoView({block: 'center'});
 }
 
-// Take the server's end times and review list, keeping the starts as they are here. The server
-// takes an end that differs from its own for one set by hand, so ends must never go stale.
+// Take the server's end times and review list, keeping the starts, and the ends set here since
+// the last save, as they are. Ends must never go stale: see serverEnd above.
 async function pullServerEnds() {
   const server = await getJSON(C.timing);
   const theirs = server.lines.flatMap(l => l.words);
-  if (theirs.length === words.length) words.forEach((w, i) => { w.data.end = theirs[i].end; });
+  if (theirs.length === words.length) words.forEach((w, i) => adoptServerEnd(w, theirs[i].end));
   flagged = flagKeys(server);
 }
 
-// the break bars move with the lyrics: read them again from this page
-async function refreshBars() {
+// lines and break bars move with the timing: read their times again from this page
+async function refreshScreen() {
   const r = await fetch(location.href, {cache: 'no-store'});
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  C.bars = config(new DOMParser().parseFromString(await r.text(), 'text/html')).bars;
+  const fresh = config(new DOMParser().parseFromString(await r.text(), 'text/html'));
+  Object.assign(C, {lines: fresh.lines, bars: fresh.bars});
 }
 
 function say(...content) { $('status').replaceChildren(...content); }
@@ -196,10 +253,10 @@ async function save() {
   show();
   try {
     await pullServerEnds();
-    const sent = new Set(history), sentWords = words.map(snapshot);
+    const sent = new Set(history), sentWords = sending();
     await getJSON(C.timing, {method: 'PUT', headers: {'Content-Type': 'application/json'},
                              body: JSON.stringify(doc)});
-    words.forEach((w, i) => { w.saved = sentWords[i]; });
+    markSaved(sentWords);
     history = history.filter(edit => !sent.has(edit));
   } catch (e) {
     say('Not saved: ' + e.message + '. Your changes are kept.');
@@ -213,9 +270,9 @@ async function save() {
   renderFailed = false;
   say('Saved. Rendering the new video…');
   show();
-  // if either fails, the next save pulls the ends again and a reload brings the bars up to date
+  // if either fails, the next save pulls the ends again and a reload brings the preview up to date
   stale = false;
-  await Promise.all([pullServerEnds(), refreshBars()]).catch(e => {
+  await Promise.all([pullServerEnds(), refreshScreen()]).catch(e => {
     stale = true;
     console.error(e);
   });
@@ -258,26 +315,77 @@ async function followRender(refused) {
   show();
 }
 
-function preview(t) {
-  // a start nudged past its old end keeps its line up until the save brings a new end
-  const end = l => Math.max(l[l.length - 1].data.start, l[l.length - 1].data.end);
-  let i = lines.findIndex(l => end(l) + 0.3 > t);
-  if (i < 0) i = lines.length;
-  // lines after the next break (from upTo on) stay off the page until its lead-in; the line before it
-  // stays up until it clears, then there are no lyrics at all
-  const next = C.bars.find(b => t < b.lyrics_from),
-    after = next ? lines.findIndex(l => l[0].data.start >= next.lyrics_from) : -1,
-    upTo = after < 0 ? lines.length : after, hidden = !!next && t >= next.hide_from;
-  if (next && !hidden && i >= upTo) i = upTo - 1;
-  const slots = [$('a'), $('b')];
-  [i, i + 1].forEach((k, n) => {
-    const s = slots[(k % 2 + 2) % 2];
-    s.replaceChildren(...(k < upTo && lines[k] ? lines[k].map(w => w.span) : []));
+// how far something that fades in from `from` and out until `to` is visible at time t
+const faded = (t, from, fadeIn, to, fadeOut) => Math.max(0, Math.min(1, (t - from) / fadeIn, (to - t) / fadeOut));
+
+// The opacity along a run-up bar faded to `f`, from its front back to its tail, `length` long and with `edge` before
+// the front. The video stacks boxes that all end at the front and fades each of them, which is not a fade of the
+// whole: this stacks the same opacities, so the bar comes and goes as it does there.
+function stacked(f, length, edge, steps, px) {
+  let clear = 1;  // how much shows through the boxes so far
+  const under = [];
+  for (let k = 0; k < steps; k++) {
+    clear *= 1 - f / (steps - k);
+    under.push(1 - clear);  // where k + 1 boxes overlap
+  }
+  const stops = [];
+  for (let k = steps - 1; k >= 0; k--) {  // the front has them all
+    const from = k === steps - 1 ? 0 : edge + length * (1 - (k + 1) / steps);
+    stops.push(`rgb(0 0 0 / ${ms(under[k])}) ${from * px}px ${(edge + length * (1 - k / steps)) * px}px`);
+  }
+  return `linear-gradient(to left, ${stops.join(', ')})`;
+}
+
+// Draw the run-up bar of one position at time t, in the video's px. Its front slides to the line's first
+// letter, the tail behind it but never behind where the travel started; then the tail catches up.
+function runUp(bar, n, t) {
+  const {time, travel, tail, shrink, fadeIn, edge, steps} = C.runUpShape;
+  const i = C.lines.findIndex(l => l.slot === n && l.runUp && t >= l.runUp.at - time && t < l.runUp.at + shrink);
+  const word = i >= 0 && lines[i]?.[0].span;
+  bar.style.opacity = 0;
+  if (!word || !word.isConnected) return;
+  const {at, y, h} = C.lines[i].runUp, stage = $('stage').getBoundingClientRect();
+  const px = stage.width / C.width;
+  // the browser's text is not quite as wide as the video's: take the letter from the page
+  const letter = (word.getBoundingClientRect().left - stage.left) / px;
+  let front = letter, length = tail, from = letter - tail, opacity;
+  if (t < at) {
+    front -= travel * (at - t) / time;
+    from = Math.max(letter - travel, front - tail);
+    opacity = Math.min(1, (t - at + time) / fadeIn);
+  } else {
+    opacity = 1 - (t - at) / shrink;
+    length *= opacity;
+    from = front - length;
+  }
+  Object.assign(bar.style, {
+    opacity: 1, left: from * px + 'px', width: (front - from + edge) * px + 'px',
+    top: (y - edge) * px + 'px', height: (h + 2 * edge) * px + 'px',
+    borderWidth: [edge, edge, edge, 0].map(e => e * px + 'px').join(' '),
+    maskImage: stacked(opacity, length, edge, steps, px),  // of the whole bar, also what is not yet out
   });
-  const bar = C.bars.find(b => t >= b.start && t < b.end), box = $('bar');
-  slots.forEach(s => s.style.visibility = hidden ? 'hidden' : 'visible');
-  box.style.opacity = bar ? Math.min(1, (t - bar.start) / C.fade) : 0;  // no fade out, as in the video
-  if (bar) $('fill').style.width = 100 * (t - bar.start) / (bar.end - bar.start) + '%';
+}
+
+// draw the video's picture as it is at time t, from the times the server worked out
+function preview(t) {
+  slots.forEach((slot, n) => {
+    // no two lines are ever in one position at once
+    const i = C.lines.findIndex(l => l.slot === n && t >= l.show && t < l.hide), l = C.lines[i];
+    const spans = l && lines[i] ? lines[i].map(w => w.span) : [];
+    // replaced only on a change, as this runs every frame
+    if (slot.firstChild !== (spans[0] || null)) slot.replaceChildren(...spans.flatMap((s, k) => k ? [' ', s] : [s]));
+    if (l) {
+      slot.style.fontSize = 100 * l.size / C.width + 'cqw';
+      slot.style.opacity = faded(t, l.show, C.fade, l.hide, C.fade);
+    }
+    runUp(runUps[n], n, t);  // once the line is laid out, to measure where it starts
+  });
+  // full at its end, then out as the lyrics come, as in the video
+  const bar = C.bars.find(b => t >= b.start && t < b.full + C.fade), box = $('bar');
+  box.style.opacity = bar ? faded(t, bar.start, C.barFade, bar.full + C.fade, C.fade) : 0;
+  if (!bar) return;
+  box.style.top = 100 * bar.y / C.height + '%';
+  $('fill').style.width = 100 * Math.min(1, (t - bar.start) / (bar.full - bar.start)) + '%';
 }
 
 // put the track in the player, keeping the place in the song and whether it is playing
@@ -344,6 +452,8 @@ $('tap').onpointerdown = e => { if (e.button === 0) tap(); };
 $('tap').onclick = e => { if (!e.detail) tap(); };  // pressed without a pointer, as screen readers do
 $('earlier').onclick = () => nudge([selected], -1);
 $('later').onclick = () => nudge([selected], 1);
+$('shorter').onclick = () => nudgeEnd(-1);
+$('longer').onclick = () => nudgeEnd(1);
 $('next').onclick = nextFlagged;
 $('replay').onclick = replay;
 $('mark').onclick = mark;
@@ -362,6 +472,9 @@ addEventListener('keydown', e => {
     return;
   } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     if (selected) nudge(e.shiftKey ? lines[selected.line] : [selected], e.key === 'ArrowLeft' ? -1 : 1);
+  } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    if (!selected) return;  // the arrows still scroll the list
+    nudgeEnd(e.key === 'ArrowUp' ? 1 : -1);
   } else if (e.key === ' ') {
     if (!e.repeat) tap();  // a held key is one tap
   } else if (e.key === 'Enter') {
@@ -421,6 +534,7 @@ rebuilt().then(async ready => {
   const d = await getJSON(C.timing);
   doc = d;
   flagged = flagKeys(d);
+  $('stage').style.fontFamily = `"${C.font}", system-ui, sans-serif`;
   au.src = C.audio;
   build();
   show();

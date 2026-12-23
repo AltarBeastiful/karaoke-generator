@@ -2,19 +2,23 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Karaoke preview</title>
 <style>
- :root{--hi:__HI__}
-__BAR_CSS__
+ :root{--hi:__HI__;--tx:__TX__}
+__SCREEN_CSS__
 __CSS__</style></head><body>
 <div id="info">Instrumental + live lyrics from timing.json. Dashed words were flagged for a check.</div>
 <button id="toggle" aria-pressed="false" disabled>Edit timing</button>
-<div class="l" id="a"></div><div id="bar"><div id="fill"></div></div><div class="l" id="b"></div>
+<div id="stage"><div class="l"></div><div class="l"></div><div class="l"></div><div class="l"></div>
+ <div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div>
+ <div id="bar"><div id="fill"></div></div></div>
 <main id="editor">
  <div id="tools">
-  <span id="selected">Select a word to fix its start.</span>
+  <span id="selected">Select a word to fix its timing.</span>
   <div id="actions">
    <button id="tap" disabled>Tap</button>
    <button id="earlier" disabled>Earlier</button>
    <button id="later" disabled>Later</button>
+   <button id="shorter" disabled>Shorter</button>
+   <button id="longer" disabled>Longer</button>
    <button id="replay" disabled>Replay line</button>
    <button id="mark" disabled>Mark as right</button>
    <button id="next" disabled>Next flagged</button>
@@ -27,7 +31,7 @@ __CSS__</style></head><body>
   <label>Tap correction <input id="correction" type="number" min="0" step="0.05"> s</label>
   <span id="flags"></span>
   <span id="status" role="status"></span>
-  <div id="help">Space as the selected word is sung sets its start · ← → move the selected word by 50 ms · Shift+← → move its whole line · Enter next flagged word · Ctrl+Z undo</div>
+  <div id="help">Space as the selected word is sung sets its start · ← → move the selected word by 50 ms · Shift+← → move its whole line · ↑ ↓ end it 50 ms later or earlier · Enter next flagged word · Ctrl+Z undo</div>
  </div>
  <div id="lines"></div>
 </main>

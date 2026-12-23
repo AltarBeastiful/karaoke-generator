@@ -16,6 +16,7 @@ import pytest
 import soundfile as sf
 import uvicorn
 
+from karaoke import subtitles
 from karaoke.api import create_app
 
 from .conftest import make_doc
@@ -379,6 +380,42 @@ def sung(locator):
     return locator.evaluate("e => e.classList.contains('s')")
 
 
+def expect_filled(locator, percent):
+    """How much of the word, from the left, is painted in the highlight colour."""
+    locator.page.wait_for_function("""([word, percent]) => {
+        const fill = word.matches('.fill') ? word : word.querySelector('.fill');
+        const image = getComputedStyle(fill).backgroundImage;
+        return Math.abs(parseFloat(image.match(/([\\d.]+)%/)?.[1]) - percent) < 1;
+    }""", arg=[locator.element_handle(), percent])
+
+
+def test_words_in_the_edit_list_fill_as_long_as_they_are_sung(serve, page):
+    edit(page, serve(flagged_doc()))  # "there" is flagged; it is sung from 4.5 s to 4.9 s
+    word(page, "there").click()
+    page.get_by_role("button", name="½×").click()
+    seek(page, 4.6)
+    expect_filled(word(page, "there"), 25)
+    expect_filled(word(page, "hello"), 100)
+    expect_filled(word(page, "my"), 0)
+    expect(word(page, "there")).to_have_css("outline-style", "dashed")
+    expect(word(page, "there")).to_have_attribute("aria-pressed", "true")
+    seek(page, 4.8)
+    expect_filled(word(page, "there"), 75)
+
+
+def test_the_fill_follows_unsaved_edits_and_stops_at_the_next_word(serve, page):
+    doc = make_doc()
+    doc["lines"][0]["words"][1]["end"] = 5.4  # "there" runs past the start of "my", at 5.0 s
+    edit(page, serve(doc))
+    seek(page, 4.75)
+    expect_filled(word(page, "there"), 50)  # of 4.5 s to 5.0 s, not to 5.4 s
+    word(page, "there").click()
+    press(page, "ArrowRight", 2)  # now from 4.6 s, not saved
+    page.evaluate("document.getElementById('au').pause()")
+    seek(page, 4.7)
+    expect_filled(word(page, "there"), 25)
+
+
 def test_edit_mode_lists_every_line_and_the_preview_comes_back(serve, page):
     doc = make_doc()
     doc["lines"][1]["words"][0]["flags"] = ["split_across_pause"]
@@ -428,29 +465,70 @@ def test_break_bar_in_the_preview_follows_a_saved_edit(serve, page):
     expect(nudge(page, "second", "Shift+ArrowRight", 100)).to_have_text("second: 35.00 s")  # was 30 s
     save(page)
     page.get_by_role("button", name="Edit timing").click()
-    seek(page, 26.0)  # the bar used to end at 25 s, when these lyrics appeared
+    seek(page, 26.0)  # the bar used to be full at 23 s, when these lyrics appeared
     expect(page.locator("#bar")).to_have_css("opacity", "1")
+    shown(page, "", "", "", "")
+    seek(page, 34.0)
+    shown(page, "second part begins", "and then it ends", "", "")
 
 
-def test_preview_shows_the_lyrics_with_the_bar_during_the_lead_in(serve, page):
+def preview(page, app):
+    page.goto(app.player)
+    expect(page.get_by_role("button", name="Edit timing")).to_be_enabled()
+
+
+def shown(page, *lines):
+    """The text in each of the four line positions, top to bottom."""
+    expect(page.locator(".l")).to_have_text(list(lines))
+
+
+def test_preview_is_a_16_9_picture_with_lines_where_and_when_the_video_has_them(serve, page):
+    preview(page, serve())
+    stage = box(page.locator("#stage"))
+    assert stage["width"] / stage["height"] == pytest.approx(16 / 9, rel=0.01)
+    seek(page, 3.0)
+    shown(page, "hello there my friend", "sing along with me", "", "")
+    seek(page, 9.0)  # the next section is up in the lower half before the first one has left
+    shown(page, "hello there my friend", "sing along with me", "second part begins", "and then it ends")
+    centres = [box(line) for line in page.locator(".l").all()]
+    centres = [(b["y"] + b["height"] / 2 - stage["y"]) / stage["height"] for b in centres]
+    assert centres == pytest.approx([324 / 1080, 468 / 1080, 612 / 1080, 756 / 1080], abs=0.005)
+    seek(page, 11.0)
+    shown(page, "", "", "second part begins", "and then it ends")
+    seek(page, 7.875 + 1.2 + 0.4)  # half way through fading out
+    expect(page.locator(".l").first).to_have_css("opacity", "0.5")
+
+
+def test_words_in_the_preview_fill_as_long_as_they_are_sung(serve, page):
+    preview(page, serve(flagged_doc()))
+    seek(page, 4.6)  # "there" is flagged; it is sung from 4.5 s to 4.9 s
+    words = {t: page.locator(".l .w", has_text=t) for t in ("hello", "there", "my")}
+    expect_filled(words["there"], 25)
+    expect_filled(words["hello"], 100)
+    expect_filled(words["my"], 0)
+    expect(words["there"]).to_have_css("outline-style", "dashed")
+    expect(words["my"]).to_have_css("outline-style", "none")
+    seek(page, 4.8)
+    expect_filled(words["there"], 75)
+
+
+def test_preview_shows_the_break_bar_alone_then_the_lyrics(serve, page):
     doc = make_doc(duration=60.0)
-    for ln in doc["lines"][2:]:  # a long break: lyrics at 25 s, singing at 30 s
+    for ln in doc["lines"][2:]:  # a long break: lyrics back at 28 s, singing at 30 s
         for w in ln["words"]:
             w.update(start=w["start"] + 17, end=w["end"] + 17)
-    page.goto(serve(doc).player)
-    expect(page.get_by_role("button", name="Edit timing")).to_be_enabled()
+    preview(page, serve(doc))
     first, bar = page.locator(".l").first, page.locator("#bar")
-    seek(page, 20.0)
-    expect(bar).to_have_css("opacity", "1")
-    expect(first).to_be_hidden()
     seek(page, 27.0)
     expect(bar).to_have_css("opacity", "1")
-    expect(first).to_be_visible()
-    expect(first).to_have_text("second part begins")
-    boxes = sorted((page.locator(s).bounding_box() for s in (".l >> nth=0", "#bar", ".l >> nth=1")),
-                   key=lambda b: b["y"])
-    assert boxes[1]["height"] < boxes[0]["height"]  # the bar is the middle one
-    assert all(a["y"] + a["height"] <= b["y"] for a, b in zip(boxes, boxes[1:]))
+    shown(page, "", "", "", "")
+    seek(page, 28.125)  # half way through the hand-over
+    expect(bar).to_have_css("opacity", "0.5")
+    expect(first).to_have_css("opacity", "0.5")
+    shown(page, "second part begins", "and then it ends", "", "")
+    seek(page, 28.5)
+    expect(bar).to_have_css("opacity", "0")
+    expect(first).to_have_css("opacity", "1")
 
 
 def flagged_doc():
@@ -902,11 +980,11 @@ def test_the_tap_button_counts_from_the_moment_it_is_pressed(serve, page):
 
 def test_the_buttons_wait_for_something_to_work_on(serve, phone):
     edit(phone, serve())
-    for name in ("Tap", "Earlier", "Later", "Replay line", "Mark as right", "Next flagged", "Undo", "Save"):
+    for name in ACTIONS:
         expect(button(phone, name)).to_be_disabled()
 
 
-ACTIONS = ("Tap", "Earlier", "Later", "Replay line", "Mark as right", "Next flagged", "Undo", "Save")
+ACTIONS = ("Tap", "Earlier", "Later", "Shorter", "Longer", "Replay line", "Mark as right", "Next flagged", "Undo", "Save")
 
 
 def box(locator):
@@ -960,7 +1038,7 @@ def test_the_line_being_sung_stays_clear_of_the_buttons_on_a_phone(serve, phone)
 def test_a_save_that_cannot_bring_the_preview_up_to_date_says_so(serve, page):
     edit(page, serve())
     nudge(page, "there", "ArrowRight", 1)
-    # the page read again for its break bars no longer carries them
+    # the page read again for its times no longer carries them
     page.route(re.compile(r"/player$"), lambda route: route.fulfill(content_type="text/html", body="<p>moved</p>"))
     save(page)
     expect(status(page)).to_contain_text("Reload the page to update the preview.")
@@ -1301,6 +1379,162 @@ def test_details_of_a_failed_karaoke_name_the_video_options_and_a_partial_cost(s
     more(entries(page)).click()
     for text in ("720p · guide vocal off · break bar not recorded", "$0.021 (API price, not every step reported)"):
         expect(entries(page)).to_contain_text(text)
+
+
+def ends(app):
+    """The stored end of every word of the first line."""
+    return [e for _, e in app.words()[0]]
+
+
+def test_up_and_down_move_the_end_of_the_selected_word_and_replay_the_line(serve, page):
+    app = serve()
+    edit(page, app)
+    word(page, "there").click()  # 4.5 to 4.9 s
+    stop_at(page, 16.0)
+    press(page, "ArrowUp")
+    expect_playing_from(page, 3.0)
+    expect(selected(page)).to_have_text("there: 4.50 s")  # the start stays
+    save(page)
+    assert app.words()[0][1] == (4.5, 4.95)
+    press(page, "ArrowDown", 3)
+    save(page)
+    assert app.words()[0][1] == (4.5, 4.8)
+    press(page, "ArrowRight")  # a later save that moves the word keeps the end
+    save(page)
+    assert app.words()[0][:2] == [(4.0, 4.55), (4.55, 4.8)]
+
+
+def test_an_end_stops_at_the_shortest_highlight_and_at_the_next_word(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "hello", "ArrowDown", 12)
+    nudge(page, "there", "ArrowUp", 12)
+    nudge(page, "ends", "ArrowUp", 100)  # the last word of the song
+    nudge(page, "friend", "ArrowUp", 30)  # up to "sing" at 6.5 s
+    press(page, "ArrowDown")
+    save(page)
+    assert ends(app) == [4.12, 5.0, 5.4, 6.45]
+    assert app.words()[3][-1][1] == 20.0
+
+
+def test_a_change_of_end_checks_the_word_and_can_be_undone(serve, page):
+    app = serve(flagged_doc())
+    edit(page, app)
+    press(page, "Enter")  # the first flagged word, "there"
+    press(page, "ArrowUp")
+    expect(word(page, "there")).to_have_css("outline-style", "none")
+    expect(flags_left(page)).to_have_text("1 flagged word left")
+    assert warns_before_leaving(page)
+    press(page, "Control+z")
+    expect(word(page, "there")).to_have_css("outline-style", "dashed")
+    expect(save_button(page)).to_be_disabled()
+    assert not warns_before_leaving(page)
+
+
+def test_undoing_an_end_does_not_bring_back_one_the_server_has_since_replaced(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 2)  # "hello" now runs to 4.6 s
+    app.gate.clear()
+    save_button(page).click()
+    expect(status(page)).to_contain_text("Rendering")
+    nudge(page, "hello", "ArrowDown", 1)
+    press(page, "Control+z")
+    app.gate.set()
+    expect(status(page)).to_contain_text("New video ready")
+    expect(save_button(page)).to_be_disabled()
+
+
+def test_longer_and_shorter_move_the_end_on_a_phone(serve, phone):
+    app = serve()
+    edit(phone, app)
+    expect(button(phone, "Longer")).to_be_disabled()
+    expect(button(phone, "Shorter")).to_be_disabled()
+    word(phone, "there").tap()
+    button(phone, "Longer").tap()
+    button(phone, "Longer").tap()
+    button(phone, "Shorter").tap()
+    button(phone, "Save").tap()
+    expect(status(phone)).to_contain_text("New video ready")
+    assert app.words()[0][1] == (4.5, 4.95)
+
+
+def test_a_change_of_end_shows_in_the_fill_at_once(serve, page):
+    edit(page, serve())
+    word(page, "there").click()  # 4.5 to 4.9 s
+    press(page, "ArrowUp", 2)  # now to 5.0 s
+    page.evaluate("document.getElementById('au').pause()")
+    seek(page, 4.75)
+    expect_filled(word(page, "there"), 50)
+
+
+def run_up(page, slot=0):
+    """The run-up bar of a line position: where it is, in the video's px, and how opaque its front is."""
+    return page.locator(".r").nth(slot).evaluate("""(bar, [n, edge]) => {
+        const stage = document.getElementById('stage').getBoundingClientRect(), r = bar.getBoundingClientRect();
+        const word = document.querySelectorAll('.l')[n].firstChild;
+        const px = v => v * 1920 / stage.width, letter = word ? word.getBoundingClientRect().left : NaN;
+        // the mask's first stop is at the front
+        const front = getComputedStyle(bar).maskImage.match(/rgba?\\(([^)]*)\\)/)?.[1].split(',');
+        return {opacity: +getComputedStyle(bar).opacity * (front?.length === 4 ? +front[3] : 1),
+                front: px(r.right - letter) - edge, tail: px(r.left - letter),  // from the first letter
+                top: px(r.top - stage.top) + edge, height: px(r.height) - 2 * edge};
+    }""", [slot, subtitles.RUNUP_EDGE])
+
+
+def expect_run_up(page, t, tail, front, opacity, slot=0):
+    seek(page, t)
+    deadline = time.time() + 5
+    while True:  # drawn on the next frame
+        bar = run_up(page, slot)
+        if (bar["tail"], bar["front"], bar["opacity"]) == (
+                pytest.approx(tail, abs=1.5), pytest.approx(front, abs=1.5), pytest.approx(opacity, abs=0.02)):
+            return bar
+        assert time.time() < deadline, bar
+        time.sleep(0.02)
+
+
+def expect_no_run_up(page, t):
+    seek(page, t)
+    for bar in page.locator(".r").all():
+        expect(bar).to_have_css("opacity", "0")
+
+
+def test_the_run_up_bar_slides_to_the_first_letter_and_shrinks_into_it(serve, page):
+    app = serve()  # "hello" at 4 s follows a silence, "sing" at 6.5 s does not, "second" at 13 s does
+    preview(page, app)
+    expect_no_run_up(page, 2.4)
+    # the video fades a stack of boxes, not the bar as one, so half way through a fade its front is 0.88 opaque
+    expect_run_up(page, 2.75, tail=-144, front=-120, opacity=0.88)  # coming out of its starting point
+    expect_run_up(page, 3.25, tail=-138, front=-72, opacity=1)
+    bar = expect_run_up(page, 4.0, tail=-66, front=0, opacity=1)  # touching as the word starts
+    # as tall, and as high on the screen, as in the video
+    drawn = re.search(r",RunUp,.*?\\move\(-?\d+,(\d+),.*?\\p1\}m 0 0 m 0 0 l \d+ 0 \d+ (\d+) ",
+                      subtitles.build_ass(app.doc))
+    assert (bar["top"], bar["height"]) == pytest.approx((int(drawn[1]), int(drawn[2])), abs=1.5)
+    expect_run_up(page, 4.4, tail=-33, front=0, opacity=0.88)
+    expect_no_run_up(page, 4.9)
+    expect_no_run_up(page, 6.0)
+    expect_run_up(page, 13.0, tail=-66, front=0, opacity=1, slot=2)
+
+
+def test_words_in_the_preview_have_the_job_text_colour(serve, page):
+    app = serve()
+    job = app.add(text_color="#80C0FF")
+    page.goto(app.player.replace(app.job, job))
+    expect(page.get_by_role("button", name="Edit timing")).to_be_enabled()
+    seek(page, 3.0)
+    image = page.locator(".l .w", has_text="my").evaluate("e => getComputedStyle(e).backgroundImage")
+    assert "rgb(128, 192, 255)" in image
+
+
+def test_the_run_up_bar_in_the_preview_follows_a_saved_edit(serve, page):
+    edit(page, serve())
+    nudge(page, "hello", "ArrowLeft", 10)  # from 4.0 s to 3.5 s
+    save(page)
+    page.get_by_role("button", name="Edit timing").click()
+    page.evaluate("document.getElementById('au').pause()")  # the nudge's replay is still playing
+    expect_run_up(page, 3.5, tail=-66, front=0, opacity=1)
 
 
 # --------------------------------------------------------------- the queue on the list

@@ -201,7 +201,7 @@ def page_config(client, job_id):
 
 def page_bars(client, job_id):
     """The break bar times the preview page carries, as (start, end)."""
-    return [(b["start"], b["end"]) for b in page_config(client, job_id)["bars"]]
+    return [(b["start"], b["full"]) for b in page_config(client, job_id)["bars"]]
 
 
 def put_timing(client, job_id, doc):
@@ -214,18 +214,19 @@ def test_preview_page_carries_the_video_break_bar_times(client):
     job_id = submit(client).json()["id"]
     wait(client, job_id)
     put_timing(client, job_id, long_breaks_doc())
-    # intro bar until the first word; then from 0.3 s after the last line clears (16.4 + 1.2)
-    assert page_bars(client, job_id) == [pytest.approx((0.3, 12.0)), pytest.approx((17.9, 30.0))]
-    # the lyrics come up one 5 s lead-in before, while the bar runs
-    assert [b["lyrics_from"] for b in page_config(client, job_id)["bars"]] == pytest.approx([7.0, 25.0])
+    # full 2 s before the first word; after the break, from 0.3 s after the last line clears (16.4 + 1.2)
+    assert page_bars(client, job_id) == [pytest.approx((0.3, 10.0)), pytest.approx((17.9, 28.0))]
 
 
-def test_preview_page_hides_lyrics_from_when_the_previous_line_clears(client):
+def test_preview_page_carries_when_and_where_each_line_is_shown(client):
     job_id = submit(client).json()["id"]
     wait(client, job_id)
     put_timing(client, job_id, long_breaks_doc())
-    # from the very start for the intro; else when the last line before the break clears (16.4 + 1.2)
-    assert [b["hide_from"] for b in page_config(client, job_id)["bars"]] == pytest.approx([0.0, 17.6])
+    lines = page_config(client, job_id)["lines"]
+    # each pair comes as the break bar before it is full, and leaves 1.2 s after its last word
+    assert [(l["show"], l["hide"]) for l in lines] == [
+        pytest.approx(w) for w in [(10.0, 17.6), (10.0, 17.6), (28.0, 32.1)]]
+    assert [l["slot"] for l in lines] == [0, 1, 0]  # top pair, then after the bar a line alone, at the top again
 
 
 def test_preview_page_follows_timing_edits(client):
@@ -234,7 +235,7 @@ def test_preview_page_follows_timing_edits(client):
     put_timing(client, job_id, long_breaks_doc())
     page_bars(client, job_id)
     put_timing(client, job_id, long_breaks_doc(second_section=40.0))
-    assert page_bars(client, job_id)[-1] == pytest.approx([17.9, 40.0])
+    assert page_bars(client, job_id)[-1] == pytest.approx([17.9, 38.0])
 
 
 @pytest.mark.parametrize("extra,count", [({"break_bar": "false"}, 0), ({}, 2)])
@@ -260,8 +261,15 @@ def test_preview_page_uses_the_job_highlight_colour(client, given):
     wait(client, job_id)
     html = client.get(f"/jobs/{job_id}/player").text
     assert "--hi:#00FF80" in html  # one colour for the sung words and the bar fill
-    assert ".s{color:var(--hi)}" in html and "background:var(--hi)" in html
+    assert "linear-gradient(90deg,var(--hi)" in html and "background:var(--hi)" in html
     assert "#ffc840" not in html.lower()
+
+
+@pytest.mark.parametrize("given", ["#80C0FF", "80C0FF"])
+def test_preview_page_uses_the_job_text_colour(client, given):
+    job_id = submit(client, text_color=given).json()["id"]
+    wait(client, job_id)
+    assert "--tx:#80C0FF" in client.get(f"/jobs/{job_id}/player").text
 
 
 def finished_job(client):
@@ -323,6 +331,64 @@ def test_edited_ends_are_kept(client):
     assert times(save(client, job_id, doc), 0)[:2] == [(4.0, 4.2), (4.6, 4.7)]
 
 
+def set_end(client, line=0, word=1, end=4.7):
+    """A finished job in which "there" (4.5 s, next word at 5.0 s) had its end set by hand."""
+    job_id, doc = finished_job(client)
+    doc["lines"][line]["words"][word]["end"] = end
+    return job_id, save(client, job_id, doc)
+
+
+def test_end_set_by_hand_is_recorded(client):
+    _, saved = set_end(client)
+    assert [w.get("end_set", False) for w in saved["lines"][0]["words"]] == [False, True, False, False]
+
+
+@pytest.mark.parametrize("moved,start,expected", [
+    (1, 4.6, (4.6, 4.7)),    # its own start moves
+    (2, 5.2, (4.5, 4.7)),    # the next word moves later
+    (2, 4.6, (4.5, 4.6)),    # the next word now starts before the end: shortened
+    (1, 4.65, (4.65, 4.7)),  # its own start comes close to the end but has not reached it
+    (1, 4.8, (4.8, 4.92)),   # its own start passes the end: pushed
+])
+def test_later_saves_keep_an_end_set_by_hand(client, moved, start, expected):
+    job_id, doc = set_end(client)
+    doc["lines"][0]["words"][moved]["start"] = start
+    saved = save(client, job_id, doc)
+    assert times(saved, 0)[1] == expected
+    assert saved["lines"][0]["words"][1]["end_set"] is True
+
+
+def test_the_record_of_a_hand_set_end_survives_a_client_that_drops_it(client):
+    job_id, doc = set_end(client)
+    del doc["lines"][0]["words"][1]["end_set"]
+    doc["lines"][0]["words"][1]["start"] = 4.6
+    assert times(save(client, job_id, doc), 0)[1] == (4.6, 4.7)
+
+
+@pytest.mark.parametrize("line,word,end,stored", [
+    (0, 1, 5.6, 5.0),    # "there", past the start of the next word
+    (1, 3, 13.5, 13.0),  # "me", past the first word of the next section
+    (3, 3, 20.4, 20.0),  # "ends", past the end of the song
+])
+def test_an_end_set_past_the_next_word_or_the_song_stops_there(client, line, word, end, stored):
+    _, saved = set_end(client, line=line, word=word, end=end)
+    assert saved["lines"][line]["words"][word]["end"] == stored
+    assert saved["lines"][line]["words"][word]["end_set"] is True
+
+
+def test_an_end_set_by_hand_stops_at_a_next_word_that_moved_later_but_not_that_far(client):
+    job_id, doc = finished_job(client)
+    doc["lines"][0]["words"][1]["end"] = 6.0
+    doc["lines"][0]["words"][2]["start"] = 5.2
+    assert times(save(client, job_id, doc), 0)[1] == (4.5, 5.2)
+
+
+def test_an_end_set_in_the_same_save_that_moves_the_start_past_it_is_pushed(client):
+    job_id, doc = finished_job(client)
+    doc["lines"][0]["words"][1].update(start=4.8, end=4.7)
+    assert times(save(client, job_id, doc), 0)[1] == (4.8, 4.92)
+
+
 @pytest.mark.parametrize("change", ["text", "word removed", "line removed"])
 def test_no_ends_recalculated_when_the_words_differ(client, change):
     job_id, doc = finished_job(client)
@@ -346,16 +412,16 @@ def test_malformed_timing_is_still_rejected(client, body):
     assert client.put(f"/jobs/{job_id}/timing", json=body).status_code == 400
 
 
-@pytest.mark.parametrize("end,reasons", [(6.9, ["split_across_pause"]), (10.0, [])])  # flagged; long
+@pytest.mark.parametrize("end,reasons", [(8.4, ["split_across_pause"]), (12.0, [])])  # flagged; long
 def test_checked_word_stays_off_the_review_list(client, end, reasons):
     job_id, doc = finished_job(client)
-    sing = doc["lines"][1]["words"][0]  # "sing", from 6.5
-    sing.update(end=end, flags=reasons)
-    assert [r["text"] for r in save(client, job_id, doc)["review"]] == ["sing"]
-    sing["checked"] = True
+    me = doc["lines"][1]["words"][3]  # "me", from 8.0, the next word at 13.0
+    me.update(end=end, flags=reasons)
+    assert [r["text"] for r in save(client, job_id, doc)["review"]] == ["me"]
+    me["checked"] = True
     saved = save(client, job_id, doc)
     assert saved["review"] == [] and client.get(f"/jobs/{job_id}").json()["review"] == []
-    assert saved["lines"][1]["words"][0]["checked"] is True
+    assert saved["lines"][1]["words"][3]["checked"] is True
 
 
 def test_a_tap_that_pushed_words_is_accepted_and_they_appear_on_the_review_list(client):
