@@ -18,6 +18,7 @@ import uvicorn
 
 from karaoke import subtitles
 from karaoke.api import create_app
+from karaoke.timing import review_list
 
 from .conftest import make_doc
 from .test_cleanup import run_out_of_room
@@ -628,7 +629,9 @@ def test_undo_restores_a_cleared_flag(serve, page):
     expect(save_button(page)).to_be_disabled()
     assert not warns_before_leaving(page)
 
-    press(page, "Shift+ArrowRight")  # retiming the line checks its flagged word too
+    press(page, "Shift+ArrowRight")  # moving the line confirms its first word only
+    expect(flags_left(page)).to_have_text("2 flagged words left")
+    press(page, "ArrowRight")
     expect(flags_left(page)).to_have_text("1 flagged word left")
     press(page, "Control+z")
     expect(word(page, "there")).to_have_css("outline-style", "dashed")
@@ -2105,7 +2108,10 @@ def test_the_unsaved_changes_are_counted_by_word_and_listed_with_old_and_new_tim
 
 
 def test_a_word_put_back_as_it_was_saved_leaves_the_list(serve, page):
-    app = serve()
+    doc = make_doc()
+    for w in doc["lines"][0]["words"]:
+        w["checked"] = True  # pinned already: nudging it changes nothing but its times
+    app = serve(doc)
     edit(page, app)
     nudge(page, "there", "ArrowRight", 2)
     press(page, "ArrowLeft", 2)  # by hand, not by undo
@@ -2116,6 +2122,9 @@ def test_a_word_put_back_as_it_was_saved_leaves_the_list(serve, page):
     nudge(page, "friend", "ArrowUp", 1)
     press(page, "ArrowDown")
     expect(total(page)).to_have_text("No unsaved changes")
+    nudge(page, "sing", "ArrowRight", 1)
+    press(page, "ArrowLeft")  # back in place, but pinned by hand now
+    expect(unsaved(page)).to_have_text(["sing 6.50 s, confirmed as right"])
 
 
 def test_pushed_words_and_words_confirmed_as_right_are_counted(serve, page):
@@ -2146,11 +2155,11 @@ def test_changed_words_are_marked_in_the_lyrics_apart_from_flagged_ones(serve, p
     nudge(page, "friend", "ArrowRight", 1)
     expect(word(page, "friend")).not_to_have_css("box-shadow", "none")
     expect(word(page, "friend")).not_to_have_css("outline-style", "dashed")
-    expect(word(page, "friend")).to_have_attribute("aria-description", "unsaved change")
+    expect(word(page, "friend")).to_have_attribute("aria-description", "pinned, unsaved change")
     expect(word(page, "there")).to_have_css("box-shadow", "none")  # flagged, not changed
     press(page, "Control+z")
     expect(word(page, "friend")).to_have_css("box-shadow", "none")
-    expect(word(page, "friend")).not_to_have_attribute("aria-description", "unsaved change")
+    expect(word(page, "friend")).not_to_have_attribute("aria-description", re.compile("unsaved change"))
 
 
 def test_a_save_empties_the_list_but_for_changes_made_while_it_was_on_its_way(serve, page):
@@ -2640,7 +2649,7 @@ def test_words_put_back_are_no_longer_one_entry_with_those_changed_along_with_th
     press(page, "Shift+ArrowLeft")
     nudge(page, "there", "ArrowRight", 1)
     nudge(page, "friend", "ArrowRight", 1)
-    expect(entries_listed(page)).to_have_count(2)
+    expect(entries_listed(page)).to_have_count(3)  # "hello" too: the line moves pinned it
     expect(revert(page, "there")).to_be_visible()
 
 
@@ -2805,3 +2814,95 @@ def test_the_sound_wave_is_read_again_after_separating_again(separator, serve, p
     with page.expect_response("**/wave*", timeout=10000):
         separator.gate.set()
     assert names.count("wave") == 2
+
+
+# pinned words: those a person has set or confirmed as right
+
+
+def pins(app):
+    return [w["text"] for w in stored(app) if w.get("checked")]
+
+
+def test_a_line_move_pins_only_the_lines_first_word(serve, page):
+    doc = make_doc()
+    for w in doc["lines"][1]["words"][1:3]:  # "along", "with"
+        w["flags"] = ["low_confidence"]
+    doc["review"] = review_list(doc["lines"])
+    app = serve(doc)
+    edit(page, app)
+    word(page, "with").click()
+    button(page, "Line later").click()
+    save(page)
+    assert pins(app) == ["sing"]
+    assert [w["flags"] for w in stored(app)[4:8]] == [[], ["low_confidence"], ["low_confidence"], []]
+
+    word(page, "there").click()
+    press(page, "Shift+ArrowLeft")
+    save(page)
+    assert pins(app) == ["hello", "sing"]
+
+
+def marked_pinned(element):
+    """Whether the pin's dot is drawn on a word, in the lyrics or on the timeline."""
+    return element.evaluate("e => getComputedStyle(e, '::before').backgroundColor") == "rgb(125, 255, 176)"
+
+
+def test_pinned_words_are_marked_in_the_lyrics_and_on_the_timeline(serve, page):
+    doc = flagged_doc()
+    doc["lines"][0]["words"][0]["checked"] = True  # "hello", checked before pins were shown
+    edit(page, serve(doc))
+    expect(word(page, "hello")).to_have_attribute("aria-description", "pinned")
+    assert marked_pinned(word(page, "hello"))
+    assert not marked_pinned(word(page, "there"))  # flagged
+    assert not marked_pinned(word(page, "my"))
+
+    nudge(page, "my", "ArrowRight")
+    expect(word(page, "my")).to_have_attribute("aria-description", "pinned, unsaved change")
+    assert marked_pinned(word(page, "my")) and marked_pinned(page.locator("#block"))
+    others = page.locator("#others .block")
+    assert marked_pinned(others.filter(has_text="hello"))
+    assert not marked_pinned(others.filter(has_text="there"))
+    word(page, "there").click()
+    assert not marked_pinned(page.locator("#block"))
+
+
+def checked_doc():
+    """make_doc with "there" checked and saved, as any retimed word is."""
+    doc = make_doc()
+    doc["lines"][0]["words"][1]["checked"] = True
+    return doc
+
+
+def test_unpinning_a_word_is_an_unsaved_change_that_can_be_reverted_and_saved(serve, page):
+    app = serve(checked_doc())
+    edit(page, app)
+    word(page, "there").click()
+    button(page, "Unpin").click()
+    assert not marked_pinned(word(page, "there"))
+    expect(word(page, "there")).not_to_have_class(re.compile(r"\bf\b"))  # it was never flagged
+    expect(total(page)).to_have_text("1 unsaved change")
+    expect(unsaved(page)).to_have_text(["there 4.50 s, unpinned"])
+    assert warns_before_leaving(page)
+    expect(button(page, "Mark as right")).to_be_disabled()
+
+    revert(page, "there").click()
+    assert marked_pinned(word(page, "there"))
+    expect(total(page)).to_have_text("No unsaved changes")
+
+    button(page, "Unpin").click()
+    save(page)
+    assert pins(app) == []
+    expect(total(page)).to_have_text("No unsaved changes")
+    page.reload()
+    page.get_by_role("button", name="Edit timing").click()
+    assert not marked_pinned(word(page, "there"))
+
+
+def test_a_pinned_word_that_is_pushed_loses_its_pin(serve, page):
+    app = serve(checked_doc())
+    edit(page, app)
+    word(page, "hello").click()
+    tap_at(page, 5.2)  # 5.1 s: past "there"
+    assert not marked_pinned(word(page, "there"))
+    save(page)
+    assert pins(app) == ["hello"]
