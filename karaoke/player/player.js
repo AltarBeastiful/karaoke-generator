@@ -437,7 +437,7 @@ function tick() {
 
 $('toggle').onclick = () => {
   const editing = document.body.classList.toggle('edit');
-  $('toggle').setAttribute('aria-pressed', editing);
+  $('toggle').textContent = editing ? '← Back to preview' : 'Edit timing';  // where it goes
   sungLine = -1;
   sound();
 };
@@ -565,6 +565,7 @@ rebuilt().then(async ready => {
   build();
   show();
   $('toggle').disabled = false;
+  if (location.hash === '#edit') $('toggle').click();  // the list's links to the editor
   requestAnimationFrame(tick);
   // a render may be under way, or the last one may have failed
   getJSON(C.job).then(job => { if (job.status !== 'done') followRender(); }).catch(() => {});

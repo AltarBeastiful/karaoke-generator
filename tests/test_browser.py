@@ -441,7 +441,7 @@ def test_edit_mode_lists_every_line_and_the_preview_comes_back(serve, page):
     expect(slots.first).to_have_text("hello there my friend")
     expect(word(page, "there")).to_be_hidden()
 
-    toggle = page.get_by_role("button", name="Edit timing")
+    toggle = page.locator("#toggle")
     toggle.click()
     expect(page.locator("#lines section")).to_have_count(2)
     expect(page.locator("#lines .line")).to_have_text(
@@ -479,7 +479,7 @@ def test_break_bar_in_the_preview_follows_a_saved_edit(serve, page):
     nudge(page, "and", "Shift+ArrowRight", 100)     # make room, then
     expect(nudge(page, "second", "Shift+ArrowRight", 100)).to_have_text("second: 35.00 s")  # was 30 s
     save(page)
-    page.get_by_role("button", name="Edit timing").click()
+    page.get_by_role("button", name="Back to preview").click()
     seek(page, 26.0)  # the bar used to be full at 23 s, when these lyrics appeared
     expect(page.locator("#bar")).to_have_css("opacity", "1")
     shown(page, "", "", "", "")
@@ -666,7 +666,7 @@ def test_edit_mode_plays_one_track_with_the_vocals_and_can_drop_them(serve, page
     expect_track(page, "instrumental.wav", at=6.0)
     vocals.click()
     expect_track(page, "mix.wav", at=6.0)
-    page.get_by_role("button", name="Edit timing").click()  # the preview is instrumental only
+    page.get_by_role("button", name="Back to preview").click()  # the preview is instrumental only
     expect_track(page, "instrumental.wav", at=6.0)
 
 
@@ -691,7 +691,7 @@ def test_half_and_three_quarter_speed_keep_the_pitch(serve, page):
         assert audio(page)["rate"] == rate
         assert audio(page)["keeps_pitch"]
     page.get_by_role("button", name="½×").click()
-    toggle = page.get_by_role("button", name="Edit timing")
+    toggle = page.locator("#toggle")
     toggle.click()  # the preview always plays at full speed
     expect_track(page, "instrumental.wav")
     assert audio(page)["rate"] == 1
@@ -877,7 +877,7 @@ def test_space_is_a_tap_even_with_a_button_focused(serve, page):
     word(page, "there").click()  # the word's button keeps the focus
     tap_at(page, 4.8)
     expect(selected(page)).to_have_text("my: 5.00 s")  # not clicked back to "there"
-    page.get_by_role("button", name="Edit timing").focus()
+    page.get_by_role("button", name="Back to preview").focus()
     tap_at(page, 5.3)
     expect(selected(page)).to_have_text("friend: 5.50 s")  # still in edit mode
 
@@ -1086,7 +1086,7 @@ def test_edit_mode_fits_a_narrow_screen(serve, phone, size):
     phone.set_viewport_size({"width": size[0], "height": size[1]})
     edit(phone, serve(doc))
     assert phone.evaluate("document.documentElement.scrollWidth") <= size[0]  # nothing off to the side
-    toggle = box(button(phone, "Edit timing"))
+    toggle = box(button(phone, "← Back to preview"))
     for control in phone.locator("#selected, #tools button, #tools label, #flags").locator("visible=true").all():
         b = box(control)  # the way out of edit mode covers nothing
         assert (b["left"] >= toggle["right"] or b["right"] <= toggle["left"] or b["top"] >= toggle["bottom"]
@@ -1284,6 +1284,71 @@ def test_list_links_work_with_an_access_key(serve, page, monkeypatch):
     with page.expect_popup() as popup:
         preview.click()
     expect(popup.value.get_by_role("button", name="Edit timing")).to_be_visible()
+    pencil = page.get_by_role("link", name="Edit timing")
+    expect(pencil).to_have_attribute("href", re.compile(re.escape(f"/jobs/{app.job}/player{key}#edit") + "$"))
+    with page.expect_popup() as popup:
+        pencil.click()
+    editing(popup.value)
+
+
+def editing(page):
+    """The page is in edit mode, ready for a word to be picked."""
+    expect(page.get_by_role("button", name="Back to preview")).to_be_visible()
+    expect(word(page, "there")).to_be_visible()
+
+
+def test_the_pencil_icon_opens_the_editor_and_preview_the_preview(serve, page):
+    app = serve()
+    page.goto(app.url + "/list")
+    pencil = page.get_by_role("link", name="Edit timing")
+    expect(pencil).to_have_attribute("title", "Edit timing")
+    expect(pencil).to_have_text("")  # an icon alone
+    with page.expect_popup() as popup:
+        pencil.click()
+    editing(popup.value)
+    with page.expect_popup() as popup:
+        page.get_by_role("link", name="Preview").click()
+    expect(popup.value.get_by_role("button", name="Edit timing")).to_be_enabled()
+    expect(word(popup.value, "there")).to_be_hidden()
+
+
+def test_to_check_opens_the_editor(serve, page):
+    doc = make_doc()
+    doc["review"] = [{"line": 0, "word": 0}, {"line": 1, "word": 1}]
+    serve_ = serve(doc)
+    page.goto(serve_.url + "/list")
+    with page.expect_popup() as popup:
+        page.get_by_role("link", name="2 to check").click()
+    editing(popup.value)
+
+
+def test_to_check_is_plain_text_without_a_player_page(serve, page):
+    app = serve()
+    job, _ = app.store.new()  # failed after the review, before there was any timing
+    app.store.save({"id": job, "status": "failed", "error": "boom", "created": 0, "options": {},
+                    "review": [{"line": 0, "word": 0}]})
+    page.goto(app.url + "/list")
+    expect(entries(page).filter(has_text="boom")).to_contain_text("1 to check")
+    expect(page.get_by_role("link", name="to check")).to_have_count(0)
+
+
+def test_the_top_right_button_says_where_it_goes(serve, page):
+    app = serve()
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    preview(page, app)
+    page.get_by_role("button", name="Edit timing", exact=True).click()
+    back = page.get_by_role("button", name="← Back to preview", exact=True)
+    expect(back).to_be_visible()
+    word(page, "there").click()
+    press(page, "ArrowRight")
+    expect(selected(page)).to_have_text("there: 4.55 s")
+    back.click()
+    expect(word(page, "there")).to_be_hidden()
+    page.get_by_role("button", name="Edit timing", exact=True).click()
+    expect(selected(page)).to_have_text("there: 4.55 s")  # the change is still there,
+    expect(page.get_by_role("button", name="Save")).to_be_enabled()  # and still to be saved
+    assert not asked
 
 
 def test_list_asks_for_the_access_key(serve, page, monkeypatch):
@@ -1631,7 +1696,7 @@ def test_the_run_up_bar_in_the_preview_follows_a_saved_edit(serve, page):
     edit(page, serve())
     nudge(page, "hello", "ArrowLeft", 10)  # from 4.0 s to 3.5 s
     save(page)
-    page.get_by_role("button", name="Edit timing").click()
+    page.get_by_role("button", name="Back to preview").click()
     page.evaluate("document.getElementById('au').pause()")  # the nudge's replay is still playing
     expect_run_up(page, 3.5, tail=-66, front=0, opacity=1)
 
