@@ -2399,19 +2399,23 @@ def test_alt_with_left_or_right_is_kept_from_the_browser_only_while_editing(serv
     assert page.evaluate("stopped")
 
 
-def test_the_timeline_shows_the_neighbours_and_zooms_from_8_seconds_to_1(serve, page):
+def test_the_timeline_shows_the_neighbours_and_zooms_from_30_seconds_to_1(serve, page):
     edit(page, serve())
     word(page, "there").click()
     blocks = page.locator("#track .block")
-    expect(page.locator("#zoom")).to_have_text("4 s")
+    zoom = page.locator("#zoom")
+    expect(zoom).to_have_text("4 s")
     expect(blocks.filter(has_text="hello")).to_be_visible()
     button(page, "Zoom out").click()
-    expect(page.locator("#zoom")).to_have_text("8 s")
-    expect(button(page, "Zoom out")).to_be_disabled()
+    expect(zoom).to_have_text("8 s")
     expect(blocks.filter(has_text="sing")).to_be_visible()
     wide = box(page.locator("#block"))["width"]
-    button(page, "Zoom in").click(click_count=3)
-    expect(page.locator("#zoom")).to_have_text("1 s")
+    button(page, "Zoom out").click(click_count=2)
+    expect(zoom).to_have_text("30 s")
+    expect(button(page, "Zoom out")).to_be_disabled()
+    expect(blocks.filter(has_text="ends")).to_have_count(1)
+    button(page, "Zoom in").click(click_count=5)
+    expect(zoom).to_have_text("1 s")
     expect(button(page, "Zoom in")).to_be_disabled()
     assert box(page.locator("#block"))["width"] == pytest.approx(8 * wide, rel=0.02)
     expect(blocks.filter(has_text="sing")).to_have_count(0)
@@ -2909,3 +2913,231 @@ def test_a_pinned_word_that_is_pushed_loses_its_pin(serve, page):
     assert not marked_pinned(word(page, "there"))
     save(page)
     assert pins(app) == ["hello"]
+
+
+def short_long_doc():
+    """long_doc, ending just after its last word."""
+    return long_doc() | {"duration": 84.0}
+
+
+def x_of(page, t):
+    """Where across the page the moment `t` of make_doc's song is on the timeline, told from the block of "hello"."""
+    hello = box(page.locator("#track .block, #block").filter(has_text="hello"))  # 4.0 to 4.4 s
+    return hello["left"] + (t - 4) * hello["width"] / 0.4
+
+
+def track_y(page):
+    track = box(page.locator("#track"))
+    return track["top"] + track["height"] / 2
+
+
+def in_track(page, text):
+    """Whether the block of the word `text` is within what the timeline shows."""
+    return page.evaluate("""text => {
+        const track = document.getElementById('track').getBoundingClientRect();
+        return [...document.querySelectorAll('#track .block, #block:not([hidden])')].some(b => {
+            const r = b.getBoundingClientRect();
+            return b.textContent === text && r.right > track.left && r.left < track.right;
+        });
+    }""", text)
+
+
+def expect_in_track(page, text, shown=True):
+    for _ in range(100):
+        if in_track(page, text) == shown:
+            return
+        page.wait_for_timeout(50)
+    assert in_track(page, text) == shown
+
+
+def playback(page):
+    return page.evaluate("[document.getElementById('au').currentTime, document.getElementById('au').paused]")
+
+
+def wheel(page, dx, dy, ctrl=False):
+    """Turn the mouse wheel over the middle of the timeline."""
+    track = box(page.locator("#track"))
+    page.mouse.move(track["left"] + track["width"] / 2, track_y(page))
+    if ctrl:
+        page.keyboard.down("Control")
+    page.mouse.wheel(dx, dy)
+    if ctrl:
+        page.keyboard.up("Control")
+
+
+def test_the_wave_and_the_word_blocks_show_before_any_word_is_selected(serve, page):
+    edit(page, wave_app(serve))
+    button(page, "Zoom out").click()
+    expect(page.locator("#track .block").filter(has_text="hello")).to_be_visible()
+    expect(page.locator("#playhead")).to_be_visible()
+    page.wait_for_function("""() => { const c = document.getElementById('wave');
+        return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v); }""")
+    expect(button(page, "Start later")).to_be_disabled()  # the start and end controls still need a word
+
+
+@pytest.mark.parametrize("axis", ["down", "across"])
+def test_the_wheel_scrolls_through_the_whole_song_without_moving_playback(serve, page, axis):
+    edit(page, serve(short_long_doc()))
+    turn = (lambda by: wheel(page, 0, by)) if axis == "down" else (lambda by: wheel(page, by, 0))
+    expect_in_track(page, "word39", shown=False)
+    turn(100000)
+    expect_in_track(page, "word39")
+    turn(-100000)
+    expect_in_track(page, "word39", shown=False)
+    turn(box(page.locator("#track"))["width"])  # as far as the track is wide: one screenful
+    expect_in_track(page, "word0")
+    assert playback(page) == [0, True]
+    assert page.evaluate("scrollY") == 0
+
+
+def test_dragging_the_background_scrolls_and_does_not_play(serve, page):
+    edit(page, serve())
+    button(page, "Zoom out").click()  # 8 s: "hello" is in view
+    before = x_of(page, 4.0)
+    page.mouse.move(before - 30, track_y(page))
+    page.mouse.down()
+    page.mouse.move(before - 130, track_y(page), steps=5)
+    page.mouse.up()
+    assert x_of(page, 4.0) == pytest.approx(before - 100, abs=2)
+    assert playback(page) == [0, True]
+    expect(selected(page)).to_have_text("Select a word to fix its timing.")
+
+
+def test_a_press_that_does_not_move_plays_from_that_moment_and_selects_a_block(serve, page):
+    edit(page, serve())
+    button(page, "Zoom out").click(click_count=2)  # 16 s: the first two lines are in view
+    expect(page.locator("#track .block").filter(has_text="hello")).to_be_visible()
+    before = x_of(page, 4.0)
+    page.mouse.click(x_of(page, 6.0), track_y(page))  # between "friend" and "sing"
+    expect_playing_from(page, 6.0)
+    expect(selected(page)).to_have_text("Select a word to fix its timing.")
+    page.mouse.click(x_of(page, 7.2), track_y(page))  # on "along", 7.0 to 7.4 s
+    expect(selected(page)).to_have_text("along: 7.00 s")
+    expect_playing_from(page, 7.2)
+    assert x_of(page, 4.0) == pytest.approx(before, abs=2)  # the view does not jump to the word
+    page.mouse.click(x_of(page, 7.3), track_y(page))  # on the selected block too
+    expect_playing_from(page, 7.3)
+    expect(button(page, "Undo")).to_be_disabled()
+
+
+def test_ctrl_and_the_wheel_zoom_keeping_the_moment_under_the_pointer(serve, page):
+    edit(page, serve())
+    button(page, "Zoom out").click()
+    x, y = x_of(page, 4.0), track_y(page)
+    page.mouse.move(x, y)
+    page.keyboard.down("Control")
+    for zoom in ("4 s", "2 s"):
+        page.mouse.wheel(0, -100)
+        expect(page.locator("#zoom")).to_have_text(zoom)
+        assert x_of(page, 4.0) == pytest.approx(x, abs=2)
+    page.mouse.wheel(0, 100)
+    expect(page.locator("#zoom")).to_have_text("4 s")
+    for _ in range(10):  # a touchpad's pinch comes as many small turns
+        page.mouse.wheel(0, -5)
+    expect(page.locator("#zoom")).to_have_text("2 s")
+    assert x_of(page, 4.0) == pytest.approx(x, abs=2)
+    page.keyboard.up("Control")
+
+
+def test_the_view_follows_the_playhead_until_scrolled_by_hand_and_again_after_the_next_play(serve, page):
+    edit(page, serve(short_long_doc()))  # word N starts at 5 + 2N s
+    play(page)
+    seek(page, 31.2)
+    expect_in_track(page, "word13")
+    wheel(page, 0, 100000)
+    expect_in_track(page, "word39")
+    seek(page, 41.2)
+    page.wait_for_timeout(300)
+    assert in_track(page, "word39") and not in_track(page, "word18")
+    page.evaluate("document.getElementById('au').pause()")
+    play(page)
+    expect_in_track(page, "word18")
+    wheel(page, 0, 100000)
+    expect_in_track(page, "word39")
+    track = box(page.locator("#track"))
+    page.mouse.click(track["left"] + 5, track_y(page))  # a click follows again
+    seek(page, 51.2)
+    expect_in_track(page, "word23")
+
+
+def test_the_view_stays_on_a_word_being_retimed_as_its_line_is_replayed(serve, page):
+    doc = make_doc()
+    doc["lines"][0]["words"][0]["start"] = 1.0  # the line starts well before "friend"
+    edit(page, serve(doc))
+    word(page, "friend").click()
+    button(page, "Zoom in").click(click_count=2)  # 1 s
+    nudge_button = button(page, "Start later")
+    nudge_button.click()
+    expect_playing_from(page, 0.0)
+    page.wait_for_timeout(300)
+    assert in_track(page, "friend")
+
+
+def test_selecting_a_word_in_the_lyrics_brings_it_into_view(serve, page):
+    edit(page, serve(long_doc()))
+    word(page, "word30").click()
+    expect_in_track(page, "word30")
+    wheel(page, 0, -100000)
+    expect_in_track(page, "word30", shown=False)
+    word(page, "word30").click()  # again
+    expect_in_track(page, "word30")
+
+
+def test_with_the_wave_hidden_the_timeline_still_scrolls_and_plays(serve, page):
+    edit(page, serve())
+    button(page, "Sound wave").click()
+    button(page, "Zoom out").click(click_count=2)
+    page.mouse.click(x_of(page, 6.0), track_y(page))
+    expect_playing_from(page, 6.0)
+    before = x_of(page, 4.0)
+    wheel(page, 0, 100)
+    assert x_of(page, 4.0) == pytest.approx(before - 100, abs=2)
+    expect(page.locator("#wave")).to_be_hidden()
+
+
+def fingers(page):
+    """A way to put real fingers on the screen: a call takes the kind of event and where each finger is."""
+    touch = page.context.new_cdp_session(page)
+
+    def send(kind, *points):
+        touch.send("Input.dispatchTouchEvent",
+                   {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(points)]})
+
+    return send
+
+
+@pytest.mark.parametrize("size", [(390, 844), (320, 568), (844, 390)], ids=["upright", "small", "sideways"])
+def test_on_a_phone_a_swipe_scrolls_a_pinch_zooms_and_a_tap_plays(serve, phone, size):
+    phone.set_viewport_size({"width": size[0], "height": size[1]})
+    edit(phone, serve())
+    finger = fingers(phone)
+    button(phone, "Zoom out").tap()  # to 4 s from a phone's 2
+    button(phone, "Zoom out").tap()  # 8 s
+    hello = phone.locator("#track .block").filter(has_text="hello")
+    expect(hello).to_be_visible()
+    before, y = x_of(phone, 4.0), track_y(phone)
+    scrolled = phone.evaluate("scrollY")
+    finger("touchStart", (before - 10, y))
+    for i in range(1, 6):  # not quite level, as a finger goes
+        finger("touchMove", (before - 10 - 8 * i, y - 6 * i))
+    finger("touchEnd")
+    after = x_of(phone, 4.0)
+    assert after == pytest.approx(before - 40, abs=3)
+    assert phone.evaluate("scrollY") == scrolled and playback(phone) == [0, True]
+
+    # two fingers spreading about "hello" zoom in, and it stays between them
+    finger("touchStart", (after - 20, y), (after + 20, y))
+    for apart in (25, 30, 35):
+        finger("touchMove", (after - apart, y), (after + apart, y))
+    finger("touchEnd")
+    expect(phone.locator("#zoom")).to_have_text("4 s")
+    assert x_of(phone, 4.0) == pytest.approx(after, abs=3)
+    assert phone.evaluate("visualViewport.scale") == 1 and playback(phone) == [0, True]
+    finger("touchStart", (after - 40, y), (after + 40, y))
+    finger("touchMove", (after - 20, y), (after + 20, y))
+    finger("touchEnd")
+    expect(phone.locator("#zoom")).to_have_text("8 s")
+
+    phone.touchscreen.tap(x_of(phone, 5.2), y)  # on "my"
+    expect(selected(phone)).to_have_text("my: 5.00 s")
+    expect_playing_from(phone, 5.15)
