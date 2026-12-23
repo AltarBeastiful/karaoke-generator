@@ -4,9 +4,8 @@
  #stage{position:relative;flex:none;width:min(100vw,(100vh - 130px)*16/9);aspect-ratio:16/9;container-type:size}
  .l{position:absolute;left:0;right:0;transform:translateY(-50%);line-height:1.2;text-align:center;white-space:pre;
  letter-spacing:.052cqw;filter:drop-shadow(0 0 .2cqw #100a18) drop-shadow(0 .2cqw .4cqw #000)}
- /* the run-up bar of a line position, transparent at its tail; its dark edge is all round but there */
- .r{position:absolute;box-sizing:border-box;background:var(--hi);border:solid #100a18;border-left:0;opacity:0;
- mask:linear-gradient(90deg,transparent,#000) right/100% 100% no-repeat}
+ /* the run-up bar of a line position; its dark edge is all round but at the tail, which its mask makes faint */
+ .r{position:absolute;box-sizing:border-box;background:var(--hi);border:solid #100a18;border-left:0;opacity:0}
  .f{outline:2px dashed #ff6a5a;outline-offset:2px} audio{position:fixed;bottom:16px;left:10%;width:80%}
  #info{position:fixed;top:12px;font:14px system-ui;opacity:.7}
  #bar{position:absolute;left:50%;transform:translate(-50%,-50%);border-radius:1cqw;overflow:hidden;
@@ -26,6 +25,7 @@
  .line button{font:inherit;background:none;border-color:transparent;padding:2px 4px}
  .fill{background:linear-gradient(90deg,var(--hi) var(--fill,0%),#fff var(--fill,0%));
  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+ .l .fill{background-image:linear-gradient(90deg,var(--hi) var(--fill,0%),var(--tx) var(--fill,0%))}
  .line button[aria-pressed=true]{background:#4a3a6e;border-color:#fff}
  audio{z-index:2}
  #tools [aria-pressed=true]{border-color:var(--hi)}

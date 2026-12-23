@@ -201,7 +201,7 @@ def page_config(client, job_id):
 
 def page_bars(client, job_id):
     """The break bar times the preview page carries, as (start, end)."""
-    return [(b["start"], b["end"]) for b in page_config(client, job_id)["bars"]]
+    return [(b["start"], b["full"]) for b in page_config(client, job_id)["bars"]]
 
 
 def put_timing(client, job_id, doc):
@@ -226,7 +226,7 @@ def test_preview_page_carries_when_and_where_each_line_is_shown(client):
     # each pair comes as the break bar before it is full, and leaves 1.2 s after its last word
     assert [(l["show"], l["hide"]) for l in lines] == [
         pytest.approx(w) for w in [(10.0, 17.6), (10.0, 17.6), (28.0, 32.1)]]
-    assert [l["slot"] for l in lines] == [0, 1, 2]  # top pair, then a line alone in the lower half
+    assert [l["slot"] for l in lines] == [0, 1, 0]  # top pair, then after the bar a line alone, at the top again
 
 
 def test_preview_page_follows_timing_edits(client):
@@ -263,6 +263,13 @@ def test_preview_page_uses_the_job_highlight_colour(client, given):
     assert "--hi:#00FF80" in html  # one colour for the sung words and the bar fill
     assert "linear-gradient(90deg,var(--hi)" in html and "background:var(--hi)" in html
     assert "#ffc840" not in html.lower()
+
+
+@pytest.mark.parametrize("given", ["#80C0FF", "80C0FF"])
+def test_preview_page_uses_the_job_text_colour(client, given):
+    job_id = submit(client, text_color=given).json()["id"]
+    wait(client, job_id)
+    assert "--tx:#80C0FF" in client.get(f"/jobs/{job_id}/player").text
 
 
 def finished_job(client):
@@ -358,6 +365,24 @@ def test_the_record_of_a_hand_set_end_survives_a_client_that_drops_it(client):
     assert times(save(client, job_id, doc), 0)[1] == (4.6, 4.7)
 
 
+@pytest.mark.parametrize("line,word,end,stored", [
+    (0, 1, 5.6, 5.0),    # "there", past the start of the next word
+    (1, 3, 13.5, 13.0),  # "me", past the first word of the next section
+    (3, 3, 20.4, 20.0),  # "ends", past the end of the song
+])
+def test_an_end_set_past_the_next_word_or_the_song_stops_there(client, line, word, end, stored):
+    _, saved = set_end(client, line=line, word=word, end=end)
+    assert saved["lines"][line]["words"][word]["end"] == stored
+    assert saved["lines"][line]["words"][word]["end_set"] is True
+
+
+def test_an_end_set_by_hand_stops_at_a_next_word_that_moved_later_but_not_that_far(client):
+    job_id, doc = finished_job(client)
+    doc["lines"][0]["words"][1]["end"] = 6.0
+    doc["lines"][0]["words"][2]["start"] = 5.2
+    assert times(save(client, job_id, doc), 0)[1] == (4.5, 5.2)
+
+
 def test_an_end_set_in_the_same_save_that_moves_the_start_past_it_is_pushed(client):
     job_id, doc = finished_job(client)
     doc["lines"][0]["words"][1].update(start=4.8, end=4.7)
@@ -387,16 +412,16 @@ def test_malformed_timing_is_still_rejected(client, body):
     assert client.put(f"/jobs/{job_id}/timing", json=body).status_code == 400
 
 
-@pytest.mark.parametrize("end,reasons", [(6.9, ["split_across_pause"]), (10.0, [])])  # flagged; long
+@pytest.mark.parametrize("end,reasons", [(8.4, ["split_across_pause"]), (12.0, [])])  # flagged; long
 def test_checked_word_stays_off_the_review_list(client, end, reasons):
     job_id, doc = finished_job(client)
-    sing = doc["lines"][1]["words"][0]  # "sing", from 6.5
-    sing.update(end=end, flags=reasons)
-    assert [r["text"] for r in save(client, job_id, doc)["review"]] == ["sing"]
-    sing["checked"] = True
+    me = doc["lines"][1]["words"][3]  # "me", from 8.0, the next word at 13.0
+    me.update(end=end, flags=reasons)
+    assert [r["text"] for r in save(client, job_id, doc)["review"]] == ["me"]
+    me["checked"] = True
     saved = save(client, job_id, doc)
     assert saved["review"] == [] and client.get(f"/jobs/{job_id}").json()["review"] == []
-    assert saved["lines"][1]["words"][0]["checked"] is True
+    assert saved["lines"][1]["words"][3]["checked"] is True
 
 
 def test_a_tap_that_pushed_words_is_accepted_and_they_appear_on_the_review_list(client):

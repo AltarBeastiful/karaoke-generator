@@ -462,7 +462,7 @@ def test_break_bar_in_the_preview_follows_a_saved_edit(serve, page):
     expect(page.locator("#bar")).to_have_css("opacity", "1")
     shown(page, "", "", "", "")
     seek(page, 34.0)
-    shown(page, "", "", "second part begins", "and then it ends")
+    shown(page, "second part begins", "and then it ends", "", "")
 
 
 def preview(page, app):
@@ -511,17 +511,17 @@ def test_preview_shows_the_break_bar_alone_then_the_lyrics(serve, page):
         for w in ln["words"]:
             w.update(start=w["start"] + 17, end=w["end"] + 17)
     preview(page, serve(doc))
-    third, bar = page.locator(".l").nth(2), page.locator("#bar")
+    first, bar = page.locator(".l").first, page.locator("#bar")
     seek(page, 27.0)
     expect(bar).to_have_css("opacity", "1")
     shown(page, "", "", "", "")
     seek(page, 28.125)  # half way through the hand-over
     expect(bar).to_have_css("opacity", "0.5")
-    expect(third).to_have_css("opacity", "0.5")
-    shown(page, "", "", "second part begins", "and then it ends")
+    expect(first).to_have_css("opacity", "0.5")
+    shown(page, "second part begins", "and then it ends", "", "")
     seek(page, 28.5)
     expect(bar).to_have_css("opacity", "0")
-    expect(third).to_have_css("opacity", "1")
+    expect(first).to_have_css("opacity", "1")
 
 
 def flagged_doc():
@@ -1466,12 +1466,14 @@ def test_a_change_of_end_shows_in_the_fill_at_once(serve, page):
 
 
 def run_up(page, slot=0):
-    """The run-up bar of a line position: where it is, in the video's px, and how visible."""
+    """The run-up bar of a line position: where it is, in the video's px, and how opaque its front is."""
     return page.locator(".r").nth(slot).evaluate("""(bar, [n, edge]) => {
         const stage = document.getElementById('stage').getBoundingClientRect(), r = bar.getBoundingClientRect();
         const word = document.querySelectorAll('.l')[n].firstChild;
         const px = v => v * 1920 / stage.width, letter = word ? word.getBoundingClientRect().left : NaN;
-        return {opacity: +getComputedStyle(bar).opacity,
+        // the mask's first stop is at the front
+        const front = getComputedStyle(bar).maskImage.match(/rgba?\\(([^)]*)\\)/)?.[1].split(',');
+        return {opacity: +getComputedStyle(bar).opacity * (front?.length === 4 ? +front[3] : 1),
                 front: px(r.right - letter) - edge, tail: px(r.left - letter),  // from the first letter
                 top: px(r.top - stage.top) + edge, height: px(r.height) - 2 * edge};
     }""", [slot, subtitles.RUNUP_EDGE])
@@ -1499,17 +1501,28 @@ def test_the_run_up_bar_slides_to_the_first_letter_and_shrinks_into_it(serve, pa
     app = serve()  # "hello" at 4 s follows a silence, "sing" at 6.5 s does not, "second" at 13 s does
     preview(page, app)
     expect_no_run_up(page, 2.4)
-    expect_run_up(page, 2.75, tail=-144, front=-120, opacity=0.5)  # coming out of its starting point
+    # the video fades a stack of boxes, not the bar as one, so half way through a fade its front is 0.88 opaque
+    expect_run_up(page, 2.75, tail=-144, front=-120, opacity=0.88)  # coming out of its starting point
     expect_run_up(page, 3.25, tail=-138, front=-72, opacity=1)
     bar = expect_run_up(page, 4.0, tail=-66, front=0, opacity=1)  # touching as the word starts
     # as tall, and as high on the screen, as in the video
     drawn = re.search(r",RunUp,.*?\\move\(-?\d+,(\d+),.*?\\p1\}m 0 0 m 0 0 l \d+ 0 \d+ (\d+) ",
                       subtitles.build_ass(app.doc))
     assert (bar["top"], bar["height"]) == pytest.approx((int(drawn[1]), int(drawn[2])), abs=1.5)
-    expect_run_up(page, 4.4, tail=-33, front=0, opacity=0.5)
+    expect_run_up(page, 4.4, tail=-33, front=0, opacity=0.88)
     expect_no_run_up(page, 4.9)
     expect_no_run_up(page, 6.0)
     expect_run_up(page, 13.0, tail=-66, front=0, opacity=1, slot=2)
+
+
+def test_words_in_the_preview_have_the_job_text_colour(serve, page):
+    app = serve()
+    job = app.add(text_color="#80C0FF")
+    page.goto(app.player.replace(app.job, job))
+    expect(page.get_by_role("button", name="Edit timing")).to_be_enabled()
+    seek(page, 3.0)
+    image = page.locator(".l .w", has_text="my").evaluate("e => getComputedStyle(e).backgroundImage")
+    assert "rgb(128, 192, 255)" in image
 
 
 def test_the_run_up_bar_in_the_preview_follows_a_saved_edit(serve, page):

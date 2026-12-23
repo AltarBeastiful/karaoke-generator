@@ -265,21 +265,16 @@ def _screen_css() -> str:
     return f"{lines} #bar{{width:{width:.3f}%;height:{height:.3f}%}}"
 
 
-def player_html(job_id: str, key: str = "", screen: dict | None = None, highlight: str = "#FFC840") -> str:
-    hi = "#" + highlight.strip().lstrip("#")  # ASS colours may omit the "#", CSS may not
+def player_html(job_id: str, screen: dict, key: str = "") -> str:
+    """The preview page of a job; `screen` is what the video shows and when (subtitles.screen)."""
     q = ("?key=" + quote(key, safe="")) if key else ""
     cfg = json.dumps({"timing": f"../{job_id}/timing{q}", "audio": f"../{job_id}/files/instrumental.wav{q}",
-                      "mix": f"../{job_id}/files/mix.wav{q}", "job": f"../{job_id}{q}", "video": f"../{job_id}/files/karaoke.mp4{q}",
-                      "font": "Inter", "lines": [], "bars": [], **(screen or {}),
-                      "width": subtitles.W, "height": subtitles.H,
-                      "runUp": {"time": subtitles.RUNUP_TIME, "travel": subtitles.RUNUP_TRAVEL,
-                                "tail": subtitles.RUNUP_TAIL, "shrink": subtitles.RUNUP_SHRINK,
-                                "fadeIn": subtitles.RUNUP_FADE_IN, "edge": subtitles.RUNUP_EDGE},
-                      "barFade": subtitles.BAR_FADE / 1000, "fade": subtitles.FADE, "gap": timing.MIN_GAP})
+                      "mix": f"../{job_id}/files/mix.wav{q}", "job": f"../{job_id}{q}",
+                      "video": f"../{job_id}/files/karaoke.mp4{q}", "gap": timing.MIN_GAP, **screen})
     # "</" would end the script element the settings are in
     cfg = cfg.replace("</", "<\\/")
     html, css, js = (PLAYER.joinpath(f"player.{ext}").read_text(encoding="utf-8") for ext in ("html", "css", "js"))
-    for mark, value in (("__HI__", hi), ("__SCREEN_CSS__", _screen_css()), ("__CSS__", css), ("__JS__", js),
+    for mark, value in (("__HI__", screen["highlight"]), ("__TX__", screen["text"]), ("__SCREEN_CSS__", _screen_css()), ("__CSS__", css), ("__JS__", js),
                         ("__CONFIG__", cfg)):
         html = html.replace(mark, value)
     return html
