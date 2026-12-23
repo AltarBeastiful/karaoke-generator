@@ -8,7 +8,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from . import record, review
+from . import record, review, separate
 
 
 def _song(doc: dict) -> dict:
@@ -61,6 +61,15 @@ def _options(job_dir: Path) -> dict:
     return {k: saved[k] for k in ("resolution", "guide_vocal", "break_bar") if k in saved}
 
 
+def _separation(job_dir: Path) -> str | None:
+    """The model of the tracks, as saved: all there is to say for a karaoke with no making record."""
+    try:
+        saved = json.loads((job_dir / "options.json").read_text())
+    except (FileNotFoundError, ValueError):
+        return None
+    return separate.model_name(saved["model"]) if "model" in saved else None
+
+
 def details(job_dir: Path) -> dict:
     making = record.load(job_dir)
     try:
@@ -74,4 +83,4 @@ def details(job_dir: Path) -> dict:
     reviewed = [s for s in (making or {}).get("steps", []) if "changes" in s]
     if not doc and reviewed:
         out["review"] = _review({"changes": [c for s in reviewed for c in s["changes"]]})
-    return {"making": making, "options": _options(job_dir), **out}
+    return {"making": making, "options": _options(job_dir), "separation": _separation(job_dir), **out}

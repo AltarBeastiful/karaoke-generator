@@ -26,9 +26,11 @@ DECODED = "song.wav"  # the decoded copy of the upload, only needed while proces
 STEMS = ("instrumental.wav", "vocals.wav")  # cached: cleared when unused, rebuilt when needed
 MIX = "mix.wav"  # the two stems as one track, for the editor: made on demand, cleared with them
 STEM_KEY = "stems.key"  # names the shared cache entry the karaoke's stems came from
+NEW = "new"  # where separating again makes what will replace the tracks and the video
 RUN = "run"  # the actions: the whole pipeline,
 RENDER = "render"  # the video again after a timing edit,
-REBUILD = "rebuild"  # and bringing the stems back
+REBUILD = "rebuild"  # bringing the stems back,
+SEPARATE = "separate"  # and new stems by another model, with the video again
 
 # fn(job_id, job_dir, progress), where progress(stage, fraction=None) raises if the job is cancelled
 Work = Callable[[str, Path, Callable], None]
@@ -133,6 +135,7 @@ class JobStore:
                     self.delete(job["id"])
                 else:
                     (d / DECODED).unlink(missing_ok=True)
+                    shutil.rmtree(d / NEW, ignore_errors=True)  # left by a server that stopped
             self._clear_cache(now)
 
     # ------------------------------------------------------------- cache
@@ -161,7 +164,12 @@ class JobStore:
     def _needs(self, job: dict, entry: Path) -> bool:
         """Whether the karaoke holds the entry's stems, or is being processed and may be about to."""
         holds = job["status"] in ACTIVE or (self.dir(job["id"]) / STEMS[0]).exists()
-        return holds and self._stem_entry(job["id"]) == entry
+        return holds and entry in (self._stem_entry(job["id"]), self._new_entry(job["id"]))
+
+    def _new_entry(self, job_id: str) -> Path | None:
+        """The cache entry of the stems that separating again is about to give the karaoke."""
+        key = self.dir(job_id) / NEW / STEM_KEY
+        return self.cache_dir / key.read_text() if key.exists() else None
 
     def _clear_cache(self, now: float) -> None:
         limit = self.cache_days * DAY
@@ -171,7 +179,7 @@ class JobStore:
         for job in self.list():
             # karaoke saved before "used" existed count from their last change
             if job["status"] in ACTIVE or now - job.get("used", job.get("updated", now)) <= limit:
-                kept.add(entries[job["id"]])
+                kept |= {entries[job["id"]], self._new_entry(job["id"])}
             else:
                 unused.append(job["id"])
         for job_id in unused:

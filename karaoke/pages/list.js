@@ -32,8 +32,13 @@ function block(to, title, value) {
   if (value) { h.append(' '); add(h, 'span', value, 'value'); }
   return b;
 }
-function madeBlock(box, o, m) {
-  if (!m) { add(block(box, 'Made in', 'not recorded'), 'p', video(o)); return; }
+function madeBlock(box, o, m, separation) {
+  if (!m) {
+    const b = block(box, 'Made in', 'not recorded');
+    add(b, 'p', video(o));
+    if (separation) add(b, 'p', 'Separated with ' + separation);
+    return;
+  }
   if (!m.steps.length) {
     const b = block(box, 'Steps finished');
     add(b, 'p', 'No step has finished yet');
@@ -98,7 +103,7 @@ function draw(box, j, d) {
   const s = d.song;
   if (s) add(box, 'p', [clock(s.seconds, 0) + ' song', count(s.words, 'word'), count(s.lines, 'line'),
     count(s.sections, 'section')].join(' · '));
-  madeBlock(box, d.options, d.making);
+  madeBlock(box, d.options, d.making, d.separation);
   reviewBlock(box, j, d);
   checkBlock(box, d);
   add(block(box), 'p', 'Version ' + (d.making ? d.making.version : 'not recorded'));
@@ -165,7 +170,25 @@ function cancelButton(to, j) {
   };
 }
 
-// The "more" button: the details, fetched when opened, and for one that is not being processed, delete.
+const MODELS = {htdemucs: 'Fast', kim: 'Kim', duality: 'Duality'};  // as the form for a new one names them
+function separateControl(to, j) {
+  const group = add(to, 'div', '', 'again');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', 'Separate again');
+  add(group, 'span', 'Separate again', 'sm muted');
+  for (const [model, name] of Object.entries(MODELS)) {
+    const b = button(group, j, 'separate-' + model, name + (model === j.options.model ? ' (current)' : ''));
+    b.onclick = async () => {
+      b.disabled = true;
+      const body = new FormData();
+      body.set('model', model);
+      await refused(await fetch('jobs/' + j.id + '/separate', {method: 'POST', headers: headers(), body}),
+        'separate again');
+    };
+  }
+}
+
+// The "more" button: the details, fetched when opened, and for one that is not being processed, what can be done.
 function more(li, acts, j) {
   const b = button(acts, j, 'more', '⋯', 'quiet');
   b.setAttribute('aria-label', busy(j) ? 'More: details' : 'More: details and delete');
@@ -173,6 +196,7 @@ function more(li, acts, j) {
   all.open = true;
   add(all, 'summary', 'Details').dataset.f = j.id + ':details';
   const box = add(all, 'div');
+  if (!busy(j) && j.player) separateControl(panel, j);
   if (!busy(j) && j.status !== 'cancelled') deleteButton(panel, j);  // a cancelled one has it beside Cancelled
   const set = open => {
     panel.hidden = !open;
@@ -196,9 +220,10 @@ const PHASES = {
 function phases(j) {
   if (j.action === 'render') return ['rendering'];
   if (j.action === 'rebuild') return ['decoding', 'separating'];
+  if (j.action === 'separate') return ['decoding', 'separating', 'rendering'];
   return Object.keys(PHASES).filter(p => j.options.llm_review || !p.startsWith('reviewing'));
 }
-const KIND = {render: 'new timing', rebuild: 'rebuilding audio'};
+const KIND = {render: 'new timing', rebuild: 'rebuilding audio', separate: 'separating again'};
 const byline = j => [j.options.artist, KIND[j.action]].filter(Boolean).join(' · ');
 
 function running(box, j) {

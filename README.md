@@ -58,6 +58,8 @@ Each new karaoke is separated with the model chosen on the form (**Separation**)
 
 The RoFormer models sound better and take many times longer on a processor: on the 2-core server, Kim took 29 minutes for a song of just under 4 minutes. They report no progress, so the list shows the step without a percentage.
 
+A finished karaoke can be separated again with another model, or back with the current one: **⋯** on the list, or `POST /jobs/{id}/separate`. The lyrics, word timings and your edits are kept and the video is rendered again. The earlier video and tracks stay until the new ones are ready, also if it fails or you cancel.
+
 ### Docker
 
 ```bash
@@ -74,13 +76,14 @@ The image includes the Claude Code CLI for the optional AI review. To let it use
 | `POST` | `/lyrics/search` | multipart form, all optional: `audio` (file), `title`, `artist`. Returns the `artist` and `title` searched for (yours, else from the file's tags, else from its `Artist - Title` name) and up to 8 `matches` with their `lyrics`: those under that artist and title first, then by closeness to the audio's duration. A match is `exact` when the names agree and the duration is within 5 s; the upload form fills in only an exact one and otherwise lists them to pick from, and a picked match also gives its artist if you typed none. Only the artist and title are sent to LRCLIB |
 | `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `model` (`htdemucs`, the default, `kim` or `duality`), `background` (image file). Returns `202` with the job. |
 | `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`/`cancelled`), `stage`, `fraction` (of the current step, where it can be measured), `started` and `elapsed` while running, `position` in the queue, `cancelling`, `cancelled_at` (when it was last cancelled), `error`, `review` (flagged words), `changes`, `review_skipped` (why the AI review could not run, else `null`), `files`, `player` |
-| `POST` | `/jobs/{id}/cancel` | stops a queued or running job (`409` for any other). A new karaoke ends as `cancelled`; a re-render or rebuild puts back the outcome it had, and saved timing edits stay. A step that reports rarely takes a moment to stop, with `cancelling` true meanwhile |
+| `POST` | `/jobs/{id}/cancel` | stops a queued or running job (`409` for any other). A new karaoke ends as `cancelled`; a re-render, rebuild or separating again puts back the outcome it had, and saved timing edits stay. A step that reports rarely takes a moment to stop, with `cancelling` true meanwhile |
 | `GET` | `/jobs/{id}/timing` | the timing document |
 | `PUT` | `/jobs/{id}/timing` | corrected timing document → validated, then **re-render only** (no AI, ~1 min) |
+| `POST` | `/jobs/{id}/separate` | form field `model`: new tracks by that model, then a re-render; the timing document is unchanged. `202` with the job (`action` `separate`); `409` while it is queued or running, or if it never got as far as timing |
 | `GET` | `/jobs/{id}/details` | how it was made (`making`: each step's time, model, and the AI review's cost and tokens), what the review changed, the video options as saved, the song's numbers, flagged words by reason, the lowest-confidence word and how many words you retimed. `null` where nothing was saved |
 | `GET` | `/jobs/{id}/files/{name}` | `karaoke.mp4`, `karaoke.ass`, `timing.json`, `instrumental.wav`, `vocals.wav`, `mix.wav` (the two together), `lyrics_used.txt` |
 | `GET` | `/jobs/{id}/player` | instant browser preview of the video, as a 16:9 picture: the instrumental with the lines of `timing.json` in the same four positions, shown and hidden at the same times, each word filling from its start to its end, flagged words outlined, the sliding run-up bar and the break bar. A save brings it up to date. The title card and "instrumental" label are only in the video. **Edit timing** lists every line so you can move word starts and ends and re-render |
-| `GET` | `/` (also `/list`) | the list: the karaoke being processed (its steps, how far the current one is, the time elapsed), the waiting ones in order, then the finished ones, newest first. Cancel what is queued or running; download, preview, and under **⋯** the **Details** (what `/jobs/{id}/details` returns) and delete. Takes `?key=`, which the browser remembers |
+| `GET` | `/` (also `/list`) | the list: the karaoke being processed (its steps, how far the current one is, the time elapsed), the waiting ones in order, then the finished ones, newest first. Cancel what is queued or running; download, preview, and under **⋯** the **Details** (what `/jobs/{id}/details` returns), **Separate again** and delete. Takes `?key=`, which the browser remembers |
 | `GET` | `/new` | the form for a new karaoke |
 | `GET` | `/jobs` · `DELETE /jobs/{id}` · `GET /health` | |
 

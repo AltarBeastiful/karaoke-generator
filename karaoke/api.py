@@ -8,6 +8,7 @@ GET    /jobs/{id}               status, stage, error, review list, file links
 GET    /jobs/{id}/timing        the timing document (JSON)
 GET    /jobs/{id}/details       how it was made, what the AI review did, what is left to check
 PUT    /jobs/{id}/timing        corrected timing -> re-render only (no AI)
+POST   /jobs/{id}/separate      new tracks by another model, then a re-render; the timing is kept
 GET    /jobs/{id}/files/{name}  karaoke.mp4, karaoke.ass, timing.json, instrumental.wav, vocals.wav, mix.wav, lyrics_used.txt
 GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from timing.json;
                                 rebuilds vocals and instrumental first if they were cleared
@@ -23,6 +24,7 @@ A browser that gave it either way keeps it in a cookie for a year, and is not as
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -41,7 +43,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from . import details, finder, media, pipeline, review, separate, subtitles, timing, web
-from .jobs import ACTIVE, MIX, REBUILD, RENDER, RUN, STEMS, JobStore
+from .jobs import ACTIVE, MIX, REBUILD, RENDER, RUN, SEPARATE, STEMS, JobStore
 from .lyrics import LyricsError, parse
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif"}
@@ -85,8 +87,13 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     def default_rebuild(job_id, d, progress):
         pipeline.separate_song(d, store.cache_dir, progress, lock=store.lock, separator=separator)
 
+    def separate_again(job_id, d, progress):
+        pipeline.separate_again(d, store.cache_dir, store.get(job_id)["separate_model"], progress,
+                                lock=store.lock, separator=separator,
+                                switched=lambda opts: store.update(job_id, options=opts.to_dict()))
+
     actions = {RUN: run or default_run, RENDER: rerender or default_rerender,
-               REBUILD: rebuild or default_rebuild}
+               REBUILD: rebuild or default_rebuild, SEPARATE: separate_again}
 
     def clean_up_until(stop: threading.Event) -> None:
         while True:
@@ -332,6 +339,22 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         await run_in_threadpool(save_timing, job_id, doc)
         return public(store.get(job_id), request)
 
+    @app.post("/jobs/{job_id}/separate", status_code=202, dependencies=[Depends(auth)])
+    def post_separate(job_id: str, request: Request, model: str = Form(...)):
+        with store.lock:  # as for a timing save: nothing else may be queued in between
+            if job_or_404(job_id)["status"] in ACTIVE:
+                raise HTTPException(409, "this karaoke is still running")
+            d = store.dir(job_id)
+            if not (d / "timing.json").exists():
+                raise HTTPException(409, "this karaoke was not finished: there are no lyrics timings to keep")
+            try:
+                dataclasses.replace(pipeline.Options.load(d), model=model).check()
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from None
+            store.update(job_id, separate_model=model)
+            store.submit(job_id, SEPARATE, actions[SEPARATE])
+        return public(store.get(job_id), request)
+
     @app.get("/jobs/{job_id}/files/{name}", dependencies=[Depends(auth)])
     def get_file(job_id: str, name: str):
         job_or_404(job_id)
@@ -358,7 +381,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         opts = pipeline.Options.load(d)
         key = request.query_params.get("key", "")
         style = subtitles.Style(font=opts.font, highlight=opts.highlight, text=opts.text_color)
-        return web.player_html(job_id, subtitles.screen(doc, style, opts.break_bar), key)
+        return web.player_html(job_id, subtitles.screen(doc, style, opts.break_bar), key, opts.model)
 
     @app.post("/jobs/{job_id}/cancel", dependencies=[Depends(auth)])
     def cancel_job(job_id: str, request: Request):
