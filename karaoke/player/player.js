@@ -1,5 +1,5 @@
 // The preview page: two lines of lyrics, and an edit mode that lists every
-// line and moves word starts.
+// line and moves word starts and ends.
 // the page carries its settings as JSON: URLs, break bar times and fade, the gap between words
 const config = page => JSON.parse(page.getElementById('config').textContent);
 const C = config(document);
@@ -25,10 +25,10 @@ let saving = false, rendering = false, renderFailed = false;
 let stale = false;    // the last save could not bring the page's ends and bars up to date
 
 const ms = x => Math.round(x * 1000) / 1000;
-// every field an edit may change, for undo
+// the fields every edit may change, for undo; a change of end records the end as well
 const editable = w => ({start: w.data.start, flags: w.data.flags, checked: w.data.checked});
 const snapshot = w => JSON.stringify(editable(w));
-const dirty = () => words.some(w => snapshot(w) !== w.saved);
+const dirty = () => words.some(w => snapshot(w) !== w.saved || w.data.end !== w.serverEnd);
 const flagKeys = d => new Set((d.review || []).map(r => r.line + ':' + r.word));
 
 async function getJSON(url, options) {
@@ -51,6 +51,7 @@ function build() {
       const w = {data, line: li, key: li + ':' + wi, i: words.length,
                  span: document.createElement('span'), button: document.createElement('button')};
       w.saved = snapshot(w);
+      w.serverEnd = data.end;  // any other end here was set by hand and is not saved yet
       w.span.textContent = data.text + ' ';
       w.fill = w.button.appendChild(document.createElement('span'));
       w.fill.className = 'fill';
@@ -75,7 +76,7 @@ function show() {
     w.button.setAttribute('aria-pressed', w === selected);
   }
   if (selected) $('selected').textContent = selected.data.text + ': ' + selected.data.start.toFixed(2) + ' s';
-  for (const id of ['tap', 'earlier', 'later', 'replay']) $(id).disabled = !selected;
+  for (const id of ['tap', 'earlier', 'later', 'shorter', 'longer', 'replay']) $(id).disabled = !selected;
   const left = words.filter(isFlagged).length;
   $('flags').textContent = left ? left + ' flagged word' + (left > 1 ? 's' : '') + ' left' : 'No flagged words left';
   $('mark').disabled = !(selected && isFlagged(selected));
@@ -136,6 +137,21 @@ function nudge(group, direction) {
   replay();
 }
 
+// Move the selected word's end by one step, between the shortest highlight and the next word's start.
+function nudgeEnd(direction) {
+  const w = selected, after = words[w.i + 1];
+  const least = ms(w.data.start + GAP), most = after ? after.data.start : doc.duration;
+  if (most < least) return;
+  const within = t => ms(Math.max(least, Math.min(t, most)));
+  const shown = within(w.data.end), end = within(shown + direction * STEP);
+  if (end === shown) return;
+  history.push([[w, {...editable(w), end: w.data.end, end_set: w.data.end_set}]]);
+  Object.assign(w.data, {end, end_set: true});
+  markChecked(w);
+  show();
+  replay();
+}
+
 // Move the words on one side of `w` just far enough to stay in order and GAP apart.
 // They are flagged: their new times are only made up, so they still need to be tapped.
 function push(w, side) {
@@ -172,7 +188,11 @@ function replay() {
 }
 
 function undo() {
-  for (const [w, fields] of history.pop() || []) Object.assign(w.data, fields);
+  for (const [w, fields] of history.pop() || []) {
+    Object.assign(w.data, fields);
+    // only an end set by hand is ours to keep: the server may have recalculated any other since
+    if (!w.data.end_set) w.data.end = w.serverEnd;
+  }
   show();
 }
 
@@ -186,12 +206,16 @@ function nextFlagged() {
   next.button.scrollIntoView({block: 'center'});
 }
 
-// Take the server's end times and review list, keeping the starts as they are here. The server
-// takes an end that differs from its own for one set by hand, so ends must never go stale.
+// Take the server's end times and review list, keeping the starts, and the ends set here since
+// the last save, as they are. The server takes an end that differs from its own for one set by
+// hand, so ends must never go stale.
 async function pullServerEnds() {
   const server = await getJSON(C.timing);
   const theirs = server.lines.flatMap(l => l.words);
-  if (theirs.length === words.length) words.forEach((w, i) => { w.data.end = theirs[i].end; });
+  if (theirs.length === words.length) words.forEach((w, i) => {
+    if (w.data.end === w.serverEnd) w.data.end = theirs[i].end;
+    w.serverEnd = theirs[i].end;
+  });
   flagged = flagKeys(server);
 }
 
@@ -210,10 +234,10 @@ async function save() {
   show();
   try {
     await pullServerEnds();
-    const sent = new Set(history), sentWords = words.map(snapshot);
+    const sent = new Set(history), sentWords = words.map(snapshot), sentEnds = words.map(w => w.data.end);
     await getJSON(C.timing, {method: 'PUT', headers: {'Content-Type': 'application/json'},
                              body: JSON.stringify(doc)});
-    words.forEach((w, i) => { w.saved = sentWords[i]; });
+    words.forEach((w, i) => { w.saved = sentWords[i]; w.serverEnd = sentEnds[i]; });
     history = history.filter(edit => !sent.has(edit));
   } catch (e) {
     say('Not saved: ' + e.message + '. Your changes are kept.');
@@ -353,6 +377,8 @@ $('tap').onpointerdown = e => { if (e.button === 0) tap(); };
 $('tap').onclick = e => { if (!e.detail) tap(); };  // pressed without a pointer, as screen readers do
 $('earlier').onclick = () => nudge([selected], -1);
 $('later').onclick = () => nudge([selected], 1);
+$('shorter').onclick = () => nudgeEnd(-1);
+$('longer').onclick = () => nudgeEnd(1);
 $('next').onclick = nextFlagged;
 $('replay').onclick = replay;
 $('mark').onclick = mark;
@@ -371,6 +397,9 @@ addEventListener('keydown', e => {
     return;
   } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     if (selected) nudge(e.shiftKey ? lines[selected.line] : [selected], e.key === 'ArrowLeft' ? -1 : 1);
+  } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    if (!selected) return;  // the arrows still scroll the list
+    nudgeEnd(e.key === 'ArrowUp' ? 1 : -1);
   } else if (e.key === ' ') {
     if (!e.repeat) tap();  // a held key is one tap
   } else if (e.key === 'Enter') {
