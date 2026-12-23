@@ -257,23 +257,26 @@ load();
 </script></body></html>"""
 
 
-def _bar_css() -> str:
-    """The video's bar size, as fractions of the page width. The page lays it out between the two lines."""
-    W = subtitles.W
-    width = 100 * subtitles.BAR_W / W
-    height = 100 * subtitles.BAR_H / W  # in vw, so the bar keeps its shape
-    return f" #bar{{width:{width:.3f}%;height:{height:.3f}vw;border-radius:{height / 2:.3f}vw}}"
+def _screen_css() -> str:
+    """The video's line positions and bar size, as fractions of the page's 16:9 picture."""
+    W, H = subtitles.W, subtitles.H
+    lines = "".join(f" .l:nth-child({n}){{top:{100 * y / H:.3f}%}}" for n, y in enumerate(subtitles.SLOT_Y, 1))
+    width, height = 100 * subtitles.BAR_W / W, 100 * subtitles.BAR_H / H
+    return f"{lines} #bar{{width:{width:.3f}%;height:{height:.3f}%}}"
 
 
-def player_html(job_id: str, key: str = "", bars: list | None = None, highlight: str = "#FFC840") -> str:
+def player_html(job_id: str, key: str = "", screen: dict | None = None, highlight: str = "#FFC840") -> str:
     hi = "#" + highlight.strip().lstrip("#")  # ASS colours may omit the "#", CSS may not
     q = ("?key=" + quote(key, safe="")) if key else ""
     cfg = json.dumps({"timing": f"../{job_id}/timing{q}", "audio": f"../{job_id}/files/instrumental.wav{q}",
                       "mix": f"../{job_id}/files/mix.wav{q}", "job": f"../{job_id}{q}", "video": f"../{job_id}/files/karaoke.mp4{q}",
-                      "bars": [b._asdict() for b in bars or []],
-                      "fadeIn": subtitles.BAR_FADE / 1000, "fadeOut": subtitles.FADE, "gap": timing.MIN_GAP})
+                      "font": "Inter", "lines": [], "bars": [], **(screen or {}),
+                      "width": subtitles.W, "height": subtitles.H,
+                      "barFade": subtitles.BAR_FADE / 1000, "fade": subtitles.FADE, "gap": timing.MIN_GAP})
+    # "</" would end the script element the settings are in
+    cfg = cfg.replace("</", "<\\/")
     html, css, js = (PLAYER.joinpath(f"player.{ext}").read_text(encoding="utf-8") for ext in ("html", "css", "js"))
-    for mark, value in (("__HI__", hi), ("__BAR_CSS__", _bar_css()), ("__CSS__", css), ("__JS__", js),
+    for mark, value in (("__HI__", hi), ("__SCREEN_CSS__", _screen_css()), ("__CSS__", css), ("__JS__", js),
                         ("__CONFIG__", cfg)):
         html = html.replace(mark, value)
     return html

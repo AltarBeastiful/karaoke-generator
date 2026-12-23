@@ -1,6 +1,6 @@
-// The preview page: two lines of lyrics, and an edit mode that lists every
-// line and moves word starts and ends.
-// the page carries its settings as JSON: URLs, break bar times and fades, the gap between words
+// The preview page: the video's picture with its lyrics and break bar, and an edit mode that
+// lists every line and moves word starts and ends.
+// the page carries its settings as JSON: URLs, what is on screen when (lines, break bars), fades, the gap between words
 const config = page => JSON.parse(page.getElementById('config').textContent);
 const C = config(document);
 const STEP = 0.05;  // one nudge
@@ -15,6 +15,7 @@ const au = $('au');
 let doc;              // the timing document: edited in place and sent back whole
 let lines = [];       // per line, its words as below
 let words = [];       // {data: the doc's word, line, saved: snapshot() last saved, span: preview, button: editor, fill: its text there}
+const slots = document.querySelectorAll('.l');  // the four line positions, top to bottom
 let flagged = new Set();  // keys of the words on the server's review list
 let selected = null;
 let sungLine = -1;   // the line the list last followed the song to
@@ -52,7 +53,7 @@ function build() {
                  span: document.createElement('span'), button: document.createElement('button')};
       w.saved = snapshot(w);
       w.serverEnd = data.end;  // any other end here was set by hand and is not saved yet
-      w.span.textContent = data.text + ' ';
+      w.span.textContent = data.text;
       w.fill = w.button.appendChild(document.createElement('span'));
       w.fill.className = 'fill';
       w.fill.textContent = data.text;
@@ -70,7 +71,7 @@ const isFlagged = w => !w.data.checked && (flagged.has(w.key) || !!w.data.flags?
 function show() {
   for (const w of words) {
     const flag = isFlagged(w) ? ' f' : '';
-    w.span.className = 'w' + flag;
+    w.span.className = 'w fill' + flag;
     w.button.className = 'w' + flag;
     w.span.title = w.button.title = w.data.start.toFixed(2) + 's';
     w.button.setAttribute('aria-pressed', w === selected);
@@ -97,13 +98,14 @@ function sungPart(w, t) {
 // paint that much of an element of class "fill", from the left, in the highlight colour
 const setFill = (element, part) => element.style.setProperty('--fill', ms(100 * part) + '%');
 
-// words light up once sung in the preview, and fill as they are sung in the list
+// words fill as they are sung, in the preview and in the list
 function highlightSung() {
   const t = au.currentTime;
   for (const w of words) {
-    w.span.classList.toggle('s', t >= w.data.start);
+    const part = sungPart(w, t);
     w.button.classList.toggle('s', t >= w.data.start);
-    setFill(w.fill, sungPart(w, t));
+    setFill(w.span, part);
+    setFill(w.fill, part);
   }
 }
 
@@ -219,11 +221,12 @@ async function pullServerEnds() {
   flagged = flagKeys(server);
 }
 
-// the break bars move with the lyrics: read them again from this page
-async function refreshBars() {
+// lines and break bars move with the timing: read their times again from this page
+async function refreshScreen() {
   const r = await fetch(location.href, {cache: 'no-store'});
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  C.bars = config(new DOMParser().parseFromString(await r.text(), 'text/html')).bars;
+  const fresh = config(new DOMParser().parseFromString(await r.text(), 'text/html'));
+  Object.assign(C, {lines: fresh.lines, bars: fresh.bars});
 }
 
 function say(...content) { $('status').replaceChildren(...content); }
@@ -251,9 +254,9 @@ async function save() {
   renderFailed = false;
   say('Saved. Rendering the new video…');
   show();
-  // if either fails, the next save pulls the ends again and a reload brings the bars up to date
+  // if either fails, the next save pulls the ends again and a reload brings the preview up to date
   stale = false;
-  await Promise.all([pullServerEnds(), refreshBars()]).catch(e => {
+  await Promise.all([pullServerEnds(), refreshScreen()]).catch(e => {
     stale = true;
     console.error(e);
   });
@@ -291,27 +294,27 @@ async function followRender(refused) {
   show();
 }
 
+// how far something that fades in from `from` and out until `to` is visible at time t
+const faded = (t, from, fadeIn, to, fadeOut) => Math.max(0, Math.min(1, (t - from) / fadeIn, (to - t) / fadeOut));
+
+// draw the video's picture as it is at time t, from the times the server worked out
 function preview(t) {
-  // a start nudged past its old end keeps its line up until the save brings a new end
-  const end = l => Math.max(l[l.length - 1].data.start, l[l.length - 1].data.end);
-  let i = lines.findIndex(l => end(l) + 0.3 > t);
-  if (i < 0) i = lines.length;
-  // lines after the next break (from upTo on) stay off the page until its bar is full; the line before it
-  // stays up until it clears, then there are no lyrics at all
-  const next = C.bars.find(b => t < b.end),
-    after = next ? lines.findIndex(l => l[0].data.start >= next.end) : -1,
-    upTo = after < 0 ? lines.length : after, hidden = !!next && t >= next.hide_from;
-  if (next && !hidden && i >= upTo) i = upTo - 1;
-  const slots = [$('a'), $('b')];
-  [i, i + 1].forEach((k, n) => {
-    const s = slots[(k % 2 + 2) % 2];
-    s.replaceChildren(...(k < upTo && lines[k] ? lines[k].map(w => w.span) : []));
+  slots.forEach((slot, n) => {
+    // no two lines are ever in one position at once
+    const i = C.lines.findIndex(l => l.slot === n && t >= l.show && t < l.hide), l = C.lines[i];
+    const spans = l && lines[i] ? lines[i].map(w => w.span) : [];
+    // replaced only on a change, as this runs every frame
+    if (slot.firstChild !== (spans[0] || null)) slot.replaceChildren(...spans.flatMap((s, k) => k ? [' ', s] : [s]));
+    if (!l) return;
+    slot.style.fontSize = 100 * l.size / C.width + 'cqw';
+    slot.style.opacity = faded(t, l.show, C.fade, l.hide, C.fade);
   });
-  const bar = C.bars.find(b => t >= b.start && t < b.end + C.fadeOut), box = $('bar');
-  slots.forEach(s => s.style.visibility = hidden ? 'hidden' : 'visible');
-  // in, then out as the lyrics come, as in the video
-  box.style.opacity = bar ? Math.min(1, (t - bar.start) / C.fadeIn, (bar.end + C.fadeOut - t) / C.fadeOut) : 0;
-  if (bar) $('fill').style.width = 100 * Math.min(1, (t - bar.start) / (bar.end - bar.start)) + '%';
+  // full at its end, then out as the lyrics come, as in the video
+  const bar = C.bars.find(b => t >= b.start && t < b.end + C.fade), box = $('bar');
+  box.style.opacity = bar ? faded(t, bar.start, C.barFade, bar.end + C.fade, C.fade) : 0;
+  if (!bar) return;
+  box.style.top = 100 * bar.y / C.height + '%';
+  $('fill').style.width = 100 * Math.min(1, (t - bar.start) / (bar.end - bar.start)) + '%';
 }
 
 // put the track in the player, keeping the place in the song and whether it is playing
@@ -455,6 +458,7 @@ rebuilt().then(async ready => {
   const d = await getJSON(C.timing);
   doc = d;
   flagged = flagKeys(d);
+  $('stage').style.fontFamily = `"${C.font}", system-ui, sans-serif`;
   au.src = C.audio;
   build();
   show();

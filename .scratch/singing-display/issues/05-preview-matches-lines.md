@@ -6,10 +6,10 @@ Spec: [singing-display](../spec.md)
 
 **Blocked by:** 02, 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A 16:9 picture with the same four positions, show and hide times and break bar as the video
-- [ ] Python computes the times once and hands them to the page; a save brings them up to date
-- [ ] Words fill left to right from start to end, at every playback speed; flagged words stay outlined
-- [ ] Browser tests cover positions, a partly filled word and no lyrics during a break bar
-- [ ] README describes the preview
+- [x] A 16:9 picture with the same four positions, show and hide times and break bar as the video
+- [x] Python computes the times once and hands them to the page; a save brings them up to date
+- [x] Words fill left to right from start to end, at every playback speed; flagged words stay outlined
+- [x] Browser tests cover positions, a partly filled word and no lyrics during a break bar
+- [x] README describes the preview
