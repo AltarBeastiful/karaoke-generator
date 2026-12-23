@@ -188,7 +188,7 @@ def selected(page):
 
 
 def save(page):
-    page.get_by_role("button", name="Save").click()
+    save_button(page).click()
     expect(page.locator("#status")).to_contain_text("New video ready")
 
 
@@ -219,7 +219,7 @@ def status(page):
 
 
 def save_button(page):
-    return page.get_by_role("button", name="Save")
+    return page.get_by_role("button", name="Save", exact=True)  # the count of unsaved changes has "save" in it too
 
 
 def nudge(page, text, key, times=40):
@@ -326,6 +326,7 @@ def test_failed_save_says_why_and_keeps_the_changes(serve, page):
     save_button(page).click()
     expect(status(page)).to_contain_text("Not saved: disk is full")
     expect(selected(page)).to_have_text("there: 4.55 s")
+    expect(unsaved(page)).to_have_text(["there start 4.50 → 4.55 s"])
     page.unroute(re.compile(r"/timing$"))
     save(page)
     assert app.words()[0][1][0] == 4.55
@@ -2030,3 +2031,205 @@ def test_the_preview_says_cancelled_after_an_earlier_render_that_failed(serve, p
     expect(status(page)).to_contain_text("Rendering")
     assert app.http.post(f"/jobs/{app.job}/cancel").status_code == 200
     expect(status(page)).to_contain_text("cancelled")
+
+
+def unsaved(page):
+    """The entries of the Unsaved changes list."""
+    return page.get_by_role("list", name="Changed words").get_by_role("listitem")
+
+
+def total(page):
+    return page.locator("#total")
+
+
+def test_the_unsaved_changes_are_counted_by_word_and_listed_with_old_and_new_times(serve, page):
+    edit(page, serve())
+    expect(total(page)).to_have_text("No unsaved changes")
+    expect(unsaved(page)).to_have_count(0)
+    nudge(page, "there", "ArrowRight", 3)
+    expect(total(page)).to_have_text("1 unsaved change")  # one word, however many nudges
+    nudge(page, "friend", "ArrowUp", 1)
+    expect(total(page)).to_have_text("2 unsaved changes")
+    expect(unsaved(page)).to_have_text(["there start 4.50 → 4.65 s", "friend end 5.90 → 5.95 s"])
+
+
+def test_a_word_put_back_as_it_was_saved_leaves_the_list(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 2)
+    press(page, "ArrowLeft", 2)  # by hand, not by undo
+    expect(total(page)).to_have_text("No unsaved changes")
+    expect(unsaved(page)).to_have_count(0)
+    expect(save_button(page)).to_be_disabled()
+    assert not warns_before_leaving(page)
+    nudge(page, "friend", "ArrowUp", 1)
+    press(page, "ArrowDown")
+    expect(total(page)).to_have_text("No unsaved changes")
+
+
+def test_pushed_words_and_words_confirmed_as_right_are_counted(serve, page):
+    edit(page, serve(flagged_doc()))
+    word(page, "sing").click()
+    mark_button(page).click()
+    expect(unsaved(page)).to_have_text(["sing 6.50 s, confirmed as right"])
+    word(page, "there").click()
+    tap_at(page, 5.2)  # 5.1 s: pushes "my" to 5.22 s
+    expect(total(page)).to_have_text("3 unsaved changes")
+    expect(unsaved(page)).to_have_text(["there start 4.50 → 5.10 s", "my start 5.00 → 5.22 s",
+                                        "sing 6.50 s, confirmed as right"])
+
+
+def test_clicking_an_entry_selects_the_word_and_brings_it_into_view(serve, page):
+    edit(page, serve(long_doc()))
+    nudge(page, "word2", "ArrowRight", 1)
+    word(page, "word30").click()
+    page.evaluate("document.getElementById('au').pause(); scrollTo(0, document.body.scrollHeight)")
+    expect(word(page, "word2")).not_to_be_in_viewport()
+    unsaved(page).get_by_role("button").click()
+    expect(selected(page)).to_have_text("word2: 9.05 s")
+    expect_in_view(page, "word2")
+
+
+def test_changed_words_are_marked_in_the_lyrics_apart_from_flagged_ones(serve, page):
+    edit(page, serve(flagged_doc()))
+    nudge(page, "friend", "ArrowRight", 1)
+    expect(word(page, "friend")).not_to_have_css("box-shadow", "none")
+    expect(word(page, "friend")).not_to_have_css("outline-style", "dashed")
+    expect(word(page, "friend")).to_have_attribute("aria-description", "unsaved change")
+    expect(word(page, "there")).to_have_css("box-shadow", "none")  # flagged, not changed
+    press(page, "Control+z")
+    expect(word(page, "friend")).to_have_css("box-shadow", "none")
+    expect(word(page, "friend")).not_to_have_attribute("aria-description", "unsaved change")
+
+
+def test_a_save_empties_the_list_but_for_changes_made_while_it_was_on_its_way(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 1)
+    app.gate.clear()
+    save_button(page).click()
+    expect(status(page)).to_contain_text("Rendering")
+    expect(unsaved(page)).to_have_count(0)
+    nudge(page, "friend", "ArrowRight", 1)
+    expect(unsaved(page)).to_have_text(["friend start 5.50 → 5.55 s"])
+    app.gate.set()
+    expect(status(page)).to_contain_text("New video ready")
+    expect(unsaved(page)).to_have_text(["friend start 5.50 → 5.55 s"])
+
+
+def test_a_failed_render_keeps_the_changes_listed_to_save_again(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "friend", "ArrowUp", 1)
+    app.render_error = "ffmpeg fell over"
+    save_button(page).click()
+    expect(status(page)).to_contain_text("ffmpeg fell over")
+    listed = ["there start 4.50 → 4.55 s", "friend end 5.90 → 5.95 s"]
+    expect(unsaved(page)).to_have_text(listed)
+    assert warns_before_leaving(page)
+    save_button(page).click()  # and again
+    expect(status(page)).to_contain_text("ffmpeg fell over")
+    expect(unsaved(page)).to_have_text(listed)
+    app.render_error = None
+    save(page)
+    expect(unsaved(page)).to_have_count(0)
+    assert app.words()[0][1][0] == 4.55 and app.words()[0][3][1] == 5.95
+    press(page, "Control+z")  # what was saved is off the undo history
+    expect(unsaved(page)).to_have_count(0)
+
+
+def discard_button(page):
+    return page.get_by_role("button", name="Discard", exact=True)
+
+
+def answer(page, accept):
+    """Answer the page's next question."""
+    page.once("dialog", lambda d: d.accept() if accept else d.dismiss())
+
+
+def test_discard_asks_first_then_reverts_everything_and_empties_the_history(serve, page):
+    edit(page, serve(flagged_doc()))
+    expect(discard_button(page)).to_be_disabled()
+    nudge(page, "friend", "ArrowUp", 1)
+    word(page, "there").click()
+    tap_at(page, 5.2)
+    answer(page, False)
+    discard_button(page).click()
+    expect(total(page)).to_have_text("3 unsaved changes")
+    answer(page, True)
+    discard_button(page).click()
+    expect(total(page)).to_have_text("No unsaved changes")
+    expect(word(page, "there")).to_have_attribute("title", "4.50s")
+    expect(word(page, "my")).to_have_attribute("title", "5.00s")
+    expect(word(page, "there")).to_have_css("outline-style", "dashed")
+    expect(flags_left(page)).to_have_text("2 flagged words left")
+    expect(page.get_by_role("button", name="Undo")).to_be_disabled()
+    expect(save_button(page)).to_be_disabled()
+    expect(discard_button(page)).to_be_disabled()
+    assert not warns_before_leaving(page)
+
+
+def test_the_preview_shows_the_count_with_save_and_discard(serve, page):
+    app = serve()
+    edit(page, app)
+    toggle = page.locator("#toggle")
+    note = page.get_by_text("Lines appear and disappear as last saved.")
+    toggle.click()
+    expect(note).to_be_hidden()
+    expect(save_button(page)).to_be_hidden()
+    toggle.click()
+    nudge(page, "there", "ArrowRight", 1)
+    toggle.click()  # no question asked, nothing lost
+    expect(page.locator("#pending")).to_contain_text("1 unsaved change")
+    expect(note).to_be_visible()
+    answer(page, True)
+    discard_button(page).click()
+    expect(note).to_be_hidden()
+    toggle.click()
+    expect(selected(page)).to_have_text("there: 4.50 s")
+    press(page, "ArrowRight")
+    toggle.click()
+    app.gate.clear()
+    save_button(page).click()
+    expect(page.locator("#preview-status")).to_contain_text("Rendering")
+    expect(note).to_be_hidden()
+    app.gate.set()
+    expect(page.locator("#preview-status")).to_contain_text("New video ready")
+    assert app.words()[0][1][0] == 4.55
+
+
+def test_on_a_phone_the_count_opens_the_list(serve, phone):
+    edit(phone, serve(long_doc()))
+    count = phone.get_by_role("button", name=re.compile("unsaved change"))
+    word(phone, "word2").tap()
+    button(phone, "Later").tap()
+    expect(count).to_have_text("1 unsaved change")
+    expect(unsaved(phone)).to_have_count(0)  # closed
+    expect(discard_button(phone)).to_be_hidden()
+    count.tap()
+    expect(count).to_have_attribute("aria-expanded", "true")
+    expect(unsaved(phone)).to_have_text(["word2 start 9.00 → 9.05 s"])
+    expect(discard_button(phone)).to_be_visible()
+    phone.evaluate("document.getElementById('au').pause(); scrollTo(0, document.body.scrollHeight)")
+    unsaved(phone).get_by_role("button").tap()
+    expect(count).to_have_attribute("aria-expanded", "false")
+    expect(word(phone, "word2")).to_be_in_viewport()
+    expect(word(phone, "word2")).to_have_attribute("aria-pressed", "true")
+
+
+def test_discard_after_a_failed_render_goes_back_to_the_times_from_before_the_save(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 1)
+    app.render_error = "ffmpeg fell over"
+    save_button(page).click()
+    expect(status(page)).to_contain_text("ffmpeg fell over")
+    answer(page, True)
+    discard_button(page).click()
+    expect(unsaved(page)).to_have_count(0)
+    expect(selected(page)).to_have_text("there: 4.50 s")
+    expect(status(page)).to_contain_text("Save to make the video from these times.")
+    app.render_error = None
+    save(page)  # the failed save had stored the discarded time: this puts the earlier one back
+    assert app.words()[0][1][0] == 4.5

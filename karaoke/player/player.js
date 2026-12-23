@@ -20,13 +20,14 @@ const au = $('au');
 
 let doc;              // the timing document: edited in place and sent back whole
 let lines = [];       // per line, its words as below
-let words = [];       // {data: the doc's word, line, saved: snapshot() last saved, span: preview, button: editor, fill: its text there}
+let words = [];       // {data: the doc's word, line, saved: fields() as last saved, span: preview, button: editor, fill: its text there}
 const slots = document.querySelectorAll('.l');  // the four line positions, top to bottom
 const runUps = document.querySelectorAll('.r');  // the run-up bar of each
 let flagged = new Set();  // keys of the words on the server's review list
 let selected = null;
 let sungLine = -1;   // the line the list last followed the song to
 let history = [];     // unsaved edits, each a list of [word, its editable fields before the edit]
+let inRender = [];    // those the render under way was saved with, to take back if it fails
 let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental at full speed
 let correction = 0.1;  // reaction time: a tap counts as this much earlier, in the listener's seconds
 let saving = false, rendering = false, renderFailed = false;
@@ -39,9 +40,21 @@ const ms = x => Math.round(x * 1000) / 1000;
 // `serverEnd`, the end as the server has it: any other end here was set on this page and is not saved yet.
 const editable = w => ({start: w.data.start, flags: w.data.flags, checked: w.data.checked});
 const editableWithEnd = w => ({...editable(w), end: w.data.end, end_set: w.data.end_set});  // for a change of end
-const snapshot = w => JSON.stringify(editable(w));
+const fields = w => ({...editable(w), end_set: w.data.end_set});  // what `saved` keeps
 const endUnsaved = w => w.data.end !== w.serverEnd;
-const dirty = () => words.some(w => snapshot(w) !== w.saved || endUnsaved(w));
+// The end as last saved: the server's, except after a failed render, when `savedEnd` has the one from before the save.
+const savedEnd = w => w.savedEnd ?? w.serverEnd;
+// whether a word with these fields is on the server's review list, or flagged here by an edit not yet saved
+const flaggedAs = (w, {checked, flags}) => !checked && (flagged.has(w.key) || !!flags?.length);
+const isFlagged = w => flaggedAs(w, w.data);
+// an unsaved change: the word's timing, or whether it was confirmed as right, is not what was last saved
+const differs = w => w.data.start !== w.saved.start || w.data.end !== savedEnd(w)
+  || isFlagged(w) !== flaggedAs(w, w.saved);
+const dirty = () => words.some(differs);
+// a word put back is as it was saved in all that is sent, too
+function settle() {
+  for (const w of words) if (!differs(w)) Object.assign(w.data, w.saved);
+}
 // undo: put back a word's fields as they were before an edit
 function restore(w, fields) {
   Object.assign(w.data, fields);
@@ -54,9 +67,11 @@ function adoptServerEnd(w, end) {
   w.serverEnd = end;
 }
 // what a save is about to send of each word, and the note that it arrived
-const sending = () => words.map(w => ({snapshot: snapshot(w), end: w.data.end}));
+const sending = () => words.map(w => ({fields: fields(w), end: w.data.end}));
 function markSaved(sent) {
-  words.forEach((w, i) => { w.saved = sent[i].snapshot; w.serverEnd = sent[i].end; });
+  words.forEach((w, i) => {
+    Object.assign(w, {saved: sent[i].fields, serverEnd: sent[i].end, savedEnd: undefined});
+  });
 }
 
 const flagKeys = d => new Set((d.review || []).map(r => r.line + ':' + r.word));
@@ -80,7 +95,7 @@ function build() {
     lines.push(l.words.map((data, wi) => {
       const w = {data, line: li, key: li + ':' + wi, i: words.length,
                  span: document.createElement('span'), button: document.createElement('button')};
-      w.saved = snapshot(w);
+      w.saved = fields(w);
       w.serverEnd = data.end;
       w.span.textContent = data.text;
       w.fill = w.button.appendChild(document.createElement('span'));
@@ -94,14 +109,65 @@ function build() {
   });
 }
 
-// on the server's review list, or flagged here by an edit not yet saved
-const isFlagged = w => !w.data.checked && (flagged.has(w.key) || !!w.data.flags?.length);
+// The unsaved changes, in entries of the words that change together: for now each word on its own.
+const entries = () => words.filter(differs).map(w => [w]);
+
+// a changed word's old and new times, or, its times being as saved, what else changed
+function describe(w) {
+  const moved = [['start', w.saved.start, w.data.start], ['end', savedEnd(w), w.data.end]]
+    .filter(([, from, to]) => from !== to)
+    .map(([name, from, to]) => `${name} ${from.toFixed(2)} → ${to.toFixed(2)} s`);
+  if (moved.length) return moved.join(', ');
+  return `${w.data.start.toFixed(2)} s, ${isFlagged(w) ? 'to check' : 'confirmed as right'}`;
+}
+
+// select a word from the list of changes and bring it into view
+function jump(w) {
+  selected = w;
+  $('tools').classList.remove('listing');  // on a phone the list is in the way
+  show();
+  w.button.scrollIntoView({block: 'center'});
+}
+
+// the count and the list of unsaved changes, in the panel and in the preview
+function showChanges() {
+  const list = entries(), n = list.flat().length;
+  const text = n ? `${n} unsaved change${n > 1 ? 's' : ''}` : 'No unsaved changes';
+  for (const id of ['total', 'pending-count']) $(id).textContent = text;
+  $('count').replaceChildren(`${n} unsaved`, long(n === 1 ? ' change' : ' changes'));
+  if (!n) $('tools').classList.remove('listing');
+  $('count').disabled = !n;
+  $('count').setAttribute('aria-expanded', $('tools').classList.contains('listing'));
+  $('changes').replaceChildren(...list.map(entry => {
+    const item = document.createElement('li');
+    for (const w of entry) {
+      const button = item.appendChild(document.createElement('button'));
+      const name = button.appendChild(document.createElement('b'));
+      name.textContent = w.data.text;
+      button.append(' ', describe(w));
+      button.onclick = () => jump(w);
+    }
+    return item;
+  }));
+  $('pending').hidden = !n && !$('preview-status').textContent;
+  $('pending-count').hidden = $('as-saved').hidden = !n;
+  $('preview-save').hidden = $('preview-discard').hidden = !(n || renderFailed);
+  $('discard').disabled = $('preview-discard').disabled = saving || !n;
+  $('save').disabled = $('preview-save').disabled = saving || rendering || !(n || renderFailed);
+}
+
+// words a very narrow phone leaves out
+const long = words => Object.assign(document.createElement('span'), {className: 'long', textContent: words});
 
 function show() {
+  settle();
   for (const w of words) {
     const flag = isFlagged(w) ? ' f' : '';
+    const changed = differs(w);
     w.span.className = 'w fill' + flag;
-    w.button.className = 'w' + flag;
+    w.button.className = 'w' + flag + (changed ? ' c' : '');
+    if (changed) w.button.setAttribute('aria-description', 'unsaved change');
+    else w.button.removeAttribute('aria-description');
     w.span.title = w.button.title = w.data.start.toFixed(2) + 's';
     w.button.setAttribute('aria-pressed', w === selected);
   }
@@ -110,11 +176,11 @@ function show() {
     $(id).disabled = !selected;
   }
   const left = words.filter(isFlagged).length;
-  $('flags').textContent = left ? left + ' flagged word' + (left > 1 ? 's' : '') + ' left' : 'No flagged words left';
+  $('flags').replaceChildren(left ? left + ' flagged' : 'No flagged', long(` word${left === 1 ? '' : 's'} left`));
   $('mark').disabled = !(selected && isFlagged(selected));
   $('next').disabled = !left;
   $('undo').disabled = !history.length;
-  $('save').disabled = saving || rendering || !(dirty() || renderFailed);
+  showChanges();
   highlightSung();
 }
 
@@ -235,6 +301,16 @@ function nextFlagged() {
   next.button.scrollIntoView({block: 'center'});
 }
 
+function discard() {
+  if (!confirm('Discard all unsaved changes?')) return;
+  for (const w of words) Object.assign(w.data, w.saved, {end: savedEnd(w)});
+  history = [];
+  inRender = [];
+  // after a failed render the server may hold what was just discarded
+  if (!rendering) say(...(renderFailed ? ['Discarded. Save to make the video from these times.'] : []));
+  show();
+}
+
 // Take the server's end times and review list, keeping the starts, and the ends set here since
 // the last save, as they are. Ends must never go stale: see serverEnd above.
 async function pullServerEnds() {
@@ -252,19 +328,27 @@ async function refreshScreen() {
   Object.assign(C, {lines: fresh.lines, bars: fresh.bars});
 }
 
-function say(...content) { $('status').replaceChildren(...content); }
+// next to Save, in the panel and in the preview
+function say(...content) {
+  $('status').replaceChildren(...content);
+  $('preview-status').replaceChildren(...content.map(c => c.cloneNode?.(true) ?? c));
+}
 
 async function save() {
   saving = true;
   say('Saving…');
   show();
+  let sentWords, before;  // what goes out, and what was saved until then
   try {
     await pullServerEnds();
-    const sent = new Set(history), sentWords = sending();
+    const sent = new Set(history);
+    sentWords = sending();
+    before = words.map(w => ({saved: w.saved, end: savedEnd(w), changed: differs(w)}));
     await getJSON(C.timing, {method: 'PUT', headers: {'Content-Type': 'application/json'},
                              body: JSON.stringify(doc)});
     markSaved(sentWords);
     history = history.filter(edit => !sent.has(edit));
+    inRender = [...sent];
   } catch (e) {
     say('Not saved: ' + e.message + '. Your changes are kept.');
     saving = false;
@@ -285,6 +369,18 @@ async function save() {
   });
   show();
   await followRender();
+  if (renderFailed) unsave(sentWords, before);
+}
+
+// The render of a save failed: its changes are listed again, to be saved once more.
+function unsave(sent, before) {
+  words.forEach((w, i) => {
+    const {saved, end, changed} = before[i];
+    if (changed) Object.assign(w, {saved, savedEnd: sent[i].end === end ? undefined : end});
+  });
+  history = [...inRender, ...history];
+  inRender = [];
+  show();
 }
 
 // Follow the job until its render is over. `refused` says a save was turned down because of it.
@@ -296,6 +392,7 @@ async function followRender(refused) {
     try {
       job = await getJSON(C.job);
       if (job.status !== 'queued' && job.status !== 'running') break;
+      if (!before && !$('status').textContent) say('Rendering the new video…');
       before ??= job;
     } catch (e) {
       if (e.status && e.status < 500) {
@@ -467,7 +564,12 @@ $('next').onclick = nextFlagged;
 $('replay').onclick = replay;
 $('mark').onclick = mark;
 $('undo').onclick = undo;
-$('save').onclick = save;
+$('save').onclick = $('preview-save').onclick = save;
+$('discard').onclick = $('preview-discard').onclick = discard;
+$('count').onclick = () => {
+  $('tools').classList.toggle('listing');
+  showChanges();
+};
 $('help').onclick = () => $('keys').showModal();
 
 // each docked button has a mark left in its section of the side panel, to come back to

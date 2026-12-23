@@ -27,7 +27,20 @@
  #tools h2{font:700 13px system-ui;margin:0 0 4px;opacity:.75}
  #tools .buttons{display:grid;grid-template-columns:1fr 1fr;gap:6px}
  #tools .buttons button{padding:6px 8px}
- #selected,#flags{display:block;margin-bottom:6px;font-size:16px}
+ #selected,#flags,#total{display:block;margin-bottom:6px;font-size:16px}
+ /* the unsaved changes stay at the foot of the panel: how many there are is always on screen */
+ #tools section:last-child{position:sticky;bottom:-6px;padding-bottom:14px;background:#1a1030}
+ #count{display:none}
+ #changes{list-style:none;margin:0 0 4px;padding:0;max-height:15vh;overflow-y:auto}
+ #changes button{display:block;width:100%;text-align:left;font-weight:400;padding:4px 8px;margin-bottom:4px}
+ #tools section:last-child .buttons{grid-template-columns:1.4fr 1fr 1fr}
+ .line button.c{box-shadow:inset 0 -3px 0 #5ad1ff}
+ /* in the preview: what is unsaved, above the picture */
+ #pending{position:fixed;top:8px;left:8px;right:130px;z-index:1;display:flex;flex-wrap:wrap;align-items:center;
+ justify-content:center;gap:4px 10px;font:14px system-ui}
+ #pending[hidden],#pending [hidden],.edit #pending,#preview-status:empty{display:none}
+ #preview-status a{color:var(--hi)}
+ body:has(#pending:not([hidden])) #info{visibility:hidden}
  #tap,#speeds{grid-column:1/-1} #speeds{display:flex;gap:6px} #speeds button{flex:1}
  #tools label{display:block;margin-top:8px}
  #status{display:block} #status:not(:empty){margin-top:8px} #status a{color:var(--hi)}
@@ -62,6 +75,17 @@
   #tools section,#tools .buttons{display:contents}
   #tools h2,#help,kbd{display:none}
   #selected,#flags{display:inline;margin:0;font-size:14px}
+  /* the count opens the list, and Discard with it */
+  #total,#changes,#discard{display:none}
+  #tools #count{display:block}
+  #tools section:last-child{padding:0}
+  /* after Discard, and short enough to end above the buttons */
+  #tools.listing #changes{display:block;order:2;width:100%;margin:0;max-height:max(96px,100vh - 460px)}
+  #changes button{padding:6px 10px}
+  #tools.listing #discard{display:block}
+  #pending{top:56px;right:8px}
+  #pending button{min-height:44px}
+  #as-saved{width:100%;text-align:center}
   /* the first row is shared with the Back to preview button only */
   #selected{order:-1;width:calc(100% - 165px);margin-right:165px;min-height:40px;display:flex;align-items:center}
   #tools label,#status:not(:empty){margin:0}
@@ -74,6 +98,16 @@
   .edit audio{bottom:8px;left:8px;width:calc(100% - 16px)}
   .line{gap:6px 4px;margin:8px 0} .line button{padding:5px 6px}
  }
+ /* a very narrow phone: the count shares the row of the flagged words, and both leave their last words out */
+ @media (max-width:359px){
+  #tools{padding:8px;margin:0 -12px 12px;column-gap:4px}
+  #speeds{gap:4px}
+  #flags,#tools #count{font-size:13px}
+  #tools #count{padding:6px 7px}
+  .long{display:none}
+ }
+ /* held sideways, the preview's bar fits beside its button */
+ @media (min-width:600px){ #pending{top:8px;right:130px} #as-saved{width:auto} }
  @media (max-height:600px) and (pointer:coarse){ #actions button{min-height:48px} }
  /* held sideways: fewer rows of buttons, to leave room for the lyrics */
  @media (max-height:500px) and (pointer:coarse){
