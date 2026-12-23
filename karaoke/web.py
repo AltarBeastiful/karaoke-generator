@@ -271,7 +271,7 @@ def player_html(job_id: str, key: str = "", bars: list | None = None, highlight:
     cfg = json.dumps({"timing": f"../{job_id}/timing{q}", "audio": f"../{job_id}/files/instrumental.wav{q}",
                       "mix": f"../{job_id}/files/mix.wav{q}", "job": f"../{job_id}{q}", "video": f"../{job_id}/files/karaoke.mp4{q}",
                       "bars": [b._asdict() for b in bars or []],
-                      "fade": subtitles.BAR_FADE / 1000, "gap": timing.MIN_GAP})
+                      "fadeIn": subtitles.BAR_FADE / 1000, "fadeOut": subtitles.FADE, "gap": timing.MIN_GAP})
     html, css, js = (PLAYER.joinpath(f"player.{ext}").read_text(encoding="utf-8") for ext in ("html", "css", "js"))
     for mark, value in (("__HI__", hi), ("__BAR_CSS__", _bar_css()), ("__CSS__", css), ("__JS__", js),
                         ("__CONFIG__", cfg)):
