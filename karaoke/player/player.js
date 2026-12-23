@@ -28,7 +28,7 @@ const runUps = document.querySelectorAll('.r');  // the run-up bar of each
 let flagged = new Set();  // keys of the words on the server's review list
 let selected = null;
 let sungLine = -1;   // the line the list last followed the song to
-let history = [];     // unsaved edits, each a list of [word, its editable fields before the edit]
+let history = [];     // unsaved edits, each a list of [word, its editable fields before the edit, was it as saved]
 let inRender = [];    // those the render under way was saved with, to take back if it fails
 let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental at full speed
 let correction = 0.1;  // reaction time: a tap counts as this much earlier, in the listener's seconds
@@ -58,12 +58,16 @@ const savedEnd = w => w.savedEnd ?? w.serverEnd;
 const flaggedAs = (w, {checked, flags}) => !checked && (flagged.has(w.key) || !!flags?.length);
 const isFlagged = w => flaggedAs(w, w.data);
 // an unsaved change: the word's timing, or whether it was confirmed as right, is not what was last saved
-const differs = w => w.data.start !== w.saved.start || w.data.end !== savedEnd(w)
-  || isFlagged(w) !== flaggedAs(w, w.saved);
-const dirty = () => words.some(differs);
+const differs = (w, data = w.data) => data.start !== w.saved.start || data.end !== savedEnd(w)
+  || flaggedAs(w, data) !== flaggedAs(w, w.saved);
+const dirty = () => words.some(w => differs(w));
 // a word put back is as it was saved in all that is sent, too
 function settle() {
   for (const w of words) if (!differs(w)) Object.assign(w.data, w.saved);
+}
+// put an edit, just made, on the undo history: its words with their fields as they were before it
+function remember(changes) {
+  history.push(changes.map(([w, before]) => [w, before, !differs(w, {...w.data, ...before})]));
 }
 // undo: put back a word's fields as they were before an edit
 function restore(w, fields) {
@@ -119,8 +123,63 @@ function build() {
   });
 }
 
-// The unsaved changes, in entries of the words that change together: for now each word on its own.
-const entries = () => words.filter(differs).map(w => [w]);
+// The unsaved changes, in entries of the words that change together: those one action changed, and so those
+// changed by actions that share a word. What an action did to a word that has been as saved since is over.
+// Entries are in song order, each led by the word its action was made on.
+function entries() {
+  const since = new Map();  // per word, the last action that found it as saved
+  history.forEach((action, k) => { for (const [w, , asSaved] of action) if (asSaved) since.set(w, k); });
+  const entryOf = new Map(words.filter(w => differs(w)).map(w => [w, [w]]));
+  history.forEach((action, k) => {
+    const [first, ...rest] = action.map(([w]) => w).filter(w => entryOf.has(w) && k >= (since.get(w) ?? 0));
+    for (const w of rest) {
+      const entry = entryOf.get(first), other = entryOf.get(w);
+      if (entry === other) continue;
+      entry.push(...other);
+      for (const o of other) entryOf.set(o, entry);
+    }
+  });
+  const at = entry => Math.min(...entry.map(w => w.i));
+  return [...new Set(entryOf.values())].sort((a, b) => at(a) - at(b))
+    .map(([head, ...others]) => [head, ...others.sort((a, b) => a.i - b.i)]);
+}
+
+// "love", or "love, +3 pushed": what an entry is called
+function entryName([head, ...others]) {
+  if (!others.length) return head.data.text;
+  const how = others.every(w => w.data.flags?.includes('pushed')) ? 'pushed' : 'more';
+  return `${head.data.text}, +${others.length} ${how}`;
+}
+
+// The words that go back to saved when `entry` is reverted: its own, and, for as long as one of them would
+// then be out of order or too close to a neighbour, that neighbour's whole entry. Words saved closer than
+// GAP may go back to being so.
+function revertedWith(entry, all) {
+  const back = new Set(entry);
+  const start = w => back.has(w) ? w.saved.start : w.data.start;
+  for (let more = true; more;) {
+    more = false;
+    for (let i = 1; i < words.length; i++) {
+      const a = words[i - 1], b = words[i];
+      if (back.has(a) === back.has(b)) continue;
+      if (ms(start(b) - start(a)) >= Math.min(GAP, ms(b.saved.start - a.saved.start))) continue;
+      for (const w of all.find(e => e.includes(back.has(a) ? b : a)) || []) {
+        back.add(w);
+        more = true;
+      }
+    }
+  }
+  return [...back].sort((a, b) => a.i - b.i);
+}
+
+// put words back as they were saved, as one edit
+function revert(back) {
+  if (drag) return;  // one edit at a time
+  const changes = back.map(w => [w, editableWithEnd(w)]);
+  for (const w of back) Object.assign(w.data, w.saved, {end: savedEnd(w)});
+  remember(changes);
+  show();
+}
 
 // a changed word's old and new times, or, its times being as saved, what else changed
 function describe(w) {
@@ -149,22 +208,47 @@ function showChanges() {
   $('count').ariaLabel = text;  // whole, however narrow the screen
   $('count').disabled = !n;
   $('count').setAttribute('aria-expanded', $('tools').classList.contains('listing'));
-  $('changes').replaceChildren(...list.map(entry => {
-    const item = document.createElement('li');
-    for (const w of entry) {
-      const button = item.appendChild(document.createElement('button'));
-      const name = button.appendChild(document.createElement('b'));
-      name.textContent = w.data.text;
-      button.append(' ', describe(w));
-      button.onclick = () => jump(w);
-    }
-    return item;
-  }));
+  $('changes').replaceChildren(...list.map((entry, k) => changeItem(entry, k, list)));
   $('pending').hidden = !n && !$('preview-status').textContent;
   $('pending-count').hidden = $('as-saved').hidden = !n;
   $('preview-save').hidden = $('preview-discard').hidden = !(n || renderFailed);
   $('discard').disabled = $('preview-discard').disabled = saving || !n;
   $('save').disabled = $('preview-save').disabled = saving || rendering || !(n || renderFailed);
+}
+
+// An entry of the list: its words, each leading to its place, and its revert.
+function changeItem(entry, k, all) {
+  const item = document.createElement('li');
+  const add = (tag, className, ...content) => {
+    const element = item.appendChild(Object.assign(document.createElement(tag), {className}));
+    element.append(...content);
+    return element;
+  };
+  const name = entryName(entry), back = revertedWith(entry, all);
+  if (entry.length > 1) add('b', 'name', name);
+  else item.className = 'single';
+  const buttons = entry.map(w => {
+    const button = document.createElement('button');
+    const text = button.appendChild(document.createElement('b'));
+    text.textContent = w.data.text;
+    button.append(' ', describe(w));
+    button.className = 'word';
+    button.onclick = () => jump(w);
+    return button;
+  });
+  if (entry.length === 1) item.append(...buttons);
+  const button = add('button', 'revert', 'Revert');
+  button.ariaLabel = 'Revert ' + name;
+  button.disabled = !!drag;
+  button.onclick = () => revert(back);
+  if (entry.length > 1) item.append(...buttons);
+  const also = back.filter(w => !entry.includes(w));
+  if (also.length) {
+    const note = add('small', 'also', 'Also reverts ' + also.map(w => w.data.text).join(', '));
+    note.id = 'also-' + k;
+    button.setAttribute('aria-describedby', note.id);
+  }
+  return item;
 }
 
 // words a very narrow phone leaves out
@@ -336,7 +420,7 @@ function drop(cancelled) {
   drag = null;
   if (cancelled) restore(w, before);
   else if (value !== from) {
-    history.push([[w, before]]);
+    remember([[w, before]]);
     replay();
   }
   show();
@@ -371,8 +455,9 @@ function markChecked(w) {
 }
 
 function mark() {
-  history.push([[selected, editable(selected)]]);
+  const before = editable(selected);
   markChecked(selected);
+  remember([[selected, before]]);
   show();
 }
 
@@ -389,11 +474,12 @@ function room(group) {
 function nudge(group, direction, step) {
   const delta = direction * ms(Math.min(step, room(group)[direction < 0 ? 0 : 1]));
   if (!delta) return;
-  history.push(group.map(w => [w, editable(w)]));
+  const changes = group.map(w => [w, editable(w)]);
   for (const w of group) {
     w.data.start = ms(w.data.start + delta);
     markChecked(w);
   }
+  remember(changes);
   anchor = 'start';
   show();
   replay();
@@ -405,9 +491,10 @@ function nudgeEnd(direction, step) {
   if (most < least) return;
   const shown = shownEnd(w), end = shownEnd(w, shown + direction * step);
   if (end === shown) return;
-  history.push([[w, editableWithEnd(w)]]);
+  const before = editableWithEnd(w);
   Object.assign(w.data, {end, end_set: true});
   markChecked(w);
+  remember([[w, before]]);
   anchor = 'end';
   show();
   replay();
@@ -436,7 +523,7 @@ function tap() {
   const t = au.currentTime - correction * au.playbackRate;
   w.data.start = ms(Math.max(w.i * GAP, Math.min(t, doc.duration - (words.length - 1 - w.i) * GAP)));
   markChecked(w);
-  history.push([[w, before], ...push(w, -1), ...push(w, 1)]);
+  remember([[w, before], ...push(w, -1), ...push(w, 1)]);
   selected = words[w.i + 1] || w;
   show();
 }
@@ -540,6 +627,8 @@ function unsave(sent, before) {
     const {saved, end, changed} = before[i];
     if (changed) Object.assign(w, {saved, savedEnd: sent[i].end === end ? undefined : end});
   });
+  // the edits made since the save did not find the words it had changed as they are saved after all
+  for (const change of history.flat()) if (before[change[0].i].changed) change[2] = false;
   history = [...inRender, ...history];
   inRender = [];
   show();

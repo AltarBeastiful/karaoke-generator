@@ -2033,8 +2033,8 @@ def test_the_preview_says_cancelled_after_an_earlier_render_that_failed(serve, p
 
 
 def unsaved(page):
-    """The entries of the Unsaved changes list."""
-    return page.get_by_role("list", name="Changed words").get_by_role("listitem")
+    """The changed words in the Unsaved changes list, with their times."""
+    return page.get_by_role("list", name="Changed words").locator(".word")
 
 
 def total(page):
@@ -2084,7 +2084,7 @@ def test_clicking_an_entry_selects_the_word_and_brings_it_into_view(serve, page)
     word(page, "word30").click()
     page.evaluate("document.getElementById('au').pause(); scrollTo(0, document.body.scrollHeight)")
     expect(word(page, "word2")).not_to_be_in_viewport()
-    unsaved(page).get_by_role("button").click()
+    unsaved(page).click()
     expect(selected(page)).to_have_text("word2: 9.05 s")
     expect_in_view(page, "word2")
 
@@ -2211,7 +2211,7 @@ def test_on_a_phone_the_count_opens_the_list(serve, phone):
     expect(unsaved(phone)).to_have_text(["word2 start 9.00 → 9.05 s"])
     expect(discard_button(phone)).to_be_visible()
     phone.evaluate("document.getElementById('au').pause(); scrollTo(0, document.body.scrollHeight)")
-    unsaved(phone).get_by_role("button").tap()
+    unsaved(phone).tap()
     expect(count).to_have_attribute("aria-expanded", "false")
     expect(word(phone, "word2")).to_be_in_viewport()
     expect(word(phone, "word2")).to_have_attribute("aria-pressed", "true")
@@ -2508,3 +2508,117 @@ def test_the_timeline_works_without_the_sound_wave(serve, page):
     assert times(page) == ("4.30", "4.90")
     save(page)
     assert app.words()[0][1][0] == 4.3
+
+
+def revert(page, entry):
+    """The button that reverts the entry of the unsaved changes called `entry`."""
+    return page.get_by_role("button", name=f"Revert {entry}", exact=True)
+
+
+def test_one_change_can_be_reverted_keeping_the_others_and_the_revert_undone(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 3)
+    nudge(page, "friend", "ArrowUp", 1)
+    revert(page, "there").click()
+    expect(unsaved(page)).to_have_text(["friend end 5.90 → 5.95 s"])
+    expect(word(page, "there")).to_have_attribute("title", "4.50s")
+    press(page, "Control+z")
+    expect(unsaved(page)).to_have_text(["there start 4.50 → 4.65 s", "friend end 5.90 → 5.95 s"])
+    press(page, "Control+z")  # still one action at a time: the end, not the nudges before it
+    expect(unsaved(page)).to_have_text(["there start 4.50 → 4.65 s"])
+    nudge(page, "friend", "ArrowUp", 1)
+    revert(page, "there").click()
+    save(page)
+    assert app.words()[0][1:] == [(4.5, 4.9), (5.0, 5.4), (5.5, 5.95)]
+
+
+def entries_listed(page):
+    return page.get_by_role("list", name="Changed words").get_by_role("listitem")
+
+
+def test_a_tap_and_the_words_it_pushed_are_one_entry_that_reverts_together(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "hello", "ArrowRight", 1)
+    word(page, "there").click()
+    tap_at(page, 6.7)  # pushes "my", "friend", "sing" and "along"
+    expect(entries_listed(page)).to_have_count(2)
+    expect(entries_listed(page).nth(1)).to_contain_text("there, +4 pushed")
+    expect(entries_listed(page).nth(1).locator(".word")).to_have_count(5)
+    revert(page, "there, +4 pushed").click()
+    expect(unsaved(page)).to_have_text(["hello start 4.00 → 4.05 s"])
+    expect(flags_left(page)).to_have_text("No flagged words left")
+    press(page, "Control+z")  # the whole revert at once
+    expect(total(page)).to_have_text("6 unsaved changes")
+    revert(page, "there, +4 pushed").click()
+    save(page)
+    assert starts(app)[:8] == [4.05, 4.5, 5.0, 5.5, 6.5, 7.0, 7.5, 8.0]
+    assert [w["flags"] for w in stored(app)] == [[]] * 15
+
+
+def test_an_entry_names_the_words_that_must_revert_with_it_before_the_click(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "friend", "ArrowRight", 10)  # 5.5 to 6.0 s
+    nudge(page, "my", "ArrowRight", 14)      # 5.0 to 5.7 s, past where "friend" was
+    nudge(page, "there", "ArrowRight", 18)   # 4.5 to 5.4 s, past where "my" was
+    expect(entries_listed(page)).to_have_text([re.compile("^there"), re.compile("^my"), re.compile("^friend")])
+    there, my, friend = entries_listed(page).all()
+    expect(there).not_to_contain_text("Also reverts")  # nothing is in the way of its going back
+    expect(my).to_contain_text("Also reverts there")
+    expect(friend).to_contain_text("Also reverts there, my")
+    expect(revert(page, "friend")).to_have_accessible_description("Also reverts there, my")
+    revert(page, "my").click()
+    expect(unsaved(page)).to_have_text(["friend start 5.50 → 6.00 s"])
+    press(page, "Control+z")
+    revert(page, "friend").click()
+    expect(total(page)).to_have_text("No unsaved changes")
+    press(page, "Control+z")
+    expect(total(page)).to_have_text("3 unsaved changes")
+    revert(page, "my").click()
+    save(page)
+    assert starts(app)[1:4] == [4.5, 5.0, 6.0]
+
+
+def test_words_put_back_are_no_longer_one_entry_with_those_changed_along_with_them(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    press(page, "Shift+ArrowRight")
+    press(page, "Shift+ArrowLeft")
+    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "friend", "ArrowRight", 1)
+    expect(entries_listed(page)).to_have_count(2)
+    expect(revert(page, "there")).to_be_visible()
+
+
+def test_an_entry_stays_whole_when_the_render_of_its_save_fails(serve, page):
+    app = serve()
+    edit(page, app)
+    word(page, "there").click()
+    tap_at(page, 5.2)  # pushes "my"
+    app.gate.clear()
+    app.render_error = "ffmpeg fell over"
+    save_button(page).click()
+    expect(status(page)).to_contain_text("Rendering")
+    nudge(page, "my", "ArrowRight", 1)
+    app.gate.set()
+    expect(status(page)).to_contain_text("ffmpeg fell over")
+    expect(entries_listed(page)).to_have_count(1)
+    revert(page, "there, +1 more").click()
+    expect(total(page)).to_have_text("No unsaved changes")
+    expect(word(page, "there")).to_have_attribute("title", "4.50s")
+    expect(word(page, "my")).to_have_attribute("title", "5.00s")
+
+
+def test_on_a_phone_an_entry_can_be_reverted(serve, phone):
+    edit(phone, serve())
+    word(phone, "there").tap()
+    button(phone, "Start later").tap()
+    word(phone, "friend").tap()
+    button(phone, "Start later").tap()
+    phone.get_by_role("button", name=re.compile("unsaved change")).tap()
+    target = box(revert(phone, "there"))
+    assert target["height"] >= 44 and target["width"] >= 44
+    revert(phone, "there").tap()
+    expect(unsaved(phone)).to_have_text(["friend start 5.50 → 5.55 s"])
