@@ -1978,7 +1978,7 @@ def test_the_form_fits_a_desktop_screen(serve, browser):
     page.goto(app.url + "/new")
     assert page.evaluate("document.documentElement.scrollHeight") <= 720
     lyrics, song = box(page.locator("textarea[name=lyrics]")), box(page.locator("#drop"))
-    assert lyrics["right"] <= song["left"]
+    assert song["right"] <= lyrics["left"]
     context.close()
 
 
@@ -1990,7 +1990,7 @@ def test_the_pages_fit_a_phone_in_one_column(serve, phone, path):
     phone.goto(app.url + path)
     if path == "/new":
         phone.get_by_text("Video options").tap()
-        assert box(phone.locator("textarea[name=lyrics]"))["bottom"] <= box(phone.locator("#drop"))["top"]
+        assert box(phone.locator("#drop"))["bottom"] <= box(phone.locator("textarea[name=lyrics]"))["top"]
     else:
         expect(now(phone)).to_be_visible()
     assert phone.evaluate("document.documentElement.scrollWidth") <= 390

@@ -227,6 +227,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             raise HTTPException(404, "no such font")
         return FileResponse(web.FONTS[name], media_type="font/woff2")
 
+    @app.get("/favicon.svg")
+    def favicon():
+        return FileResponse(web.PAGES / "favicon.svg", media_type="image/svg+xml")
+
     @app.get("/default-background.png")
     def default_background():
         return Response(web.default_background(), media_type="image/png")

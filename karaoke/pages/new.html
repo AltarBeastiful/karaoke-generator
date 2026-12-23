@@ -1,17 +1,12 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>New karaoke</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <style>__CSS__</style></head><body>
 <main class="wrap wide">
 <header><h1>New karaoke</h1><a class="btn quiet" href="./">Back to list</a></header>
 <form id="keyform" hidden><label for="key">API key</label><input id="key" type="password" autocomplete="current-password"><button>Use key</button></form>
 <form id="f" class="cols">
- <div class="lyrics">
-  <div class="row"><label for="lyrics" class="grow sm muted">Lyrics, one sung line per line</label><button type="button" id="find">Find lyrics</button></div>
-  <div id="matches" role="radiogroup" aria-label="Lyrics found" hidden></div>
-  <div id="found" class="sm" role="status"></div>
-  <textarea id="lyrics" name="lyrics" required></textarea>
- </div>
  <div class="stack">
   <label class="drop" id="drop"><b id="songname">Choose a song</b><span class="sm muted">or drop it here</span><input class="vh" type="file" name="audio" accept="audio/*" required></label>
   <div class="two"><label class="f">Title<input name="title"></label><label class="f">Artist<input name="artist"></label></div>
@@ -39,6 +34,12 @@
   <input type="hidden" name="rights_confirmed" value="true">
   <div id="status" role="status"></div>
   <button class="primary" id="make">Make karaoke</button>
+ </div>
+ <div class="lyrics">
+  <div class="row"><label for="lyrics" class="grow sm muted">Lyrics, one sung line per line</label><button type="button" id="find">Find lyrics</button></div>
+  <div id="matches" role="radiogroup" aria-label="Lyrics found" hidden></div>
+  <div id="found" class="sm" role="status"></div>
+  <textarea id="lyrics" name="lyrics" required></textarea>
  </div>
 </form>
 </main>
