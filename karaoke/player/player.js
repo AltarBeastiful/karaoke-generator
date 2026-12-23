@@ -87,7 +87,7 @@ function removedWords() {
 }
 // how many words each line has, and where the sections start
 const layout = d => d.lines.map((l, i) => (i && l.section !== d.lines[i - 1].section ? '|' : '') + l.words.length).join();
-const relaid = () => layout(doc) !== savedLayout;
+const relaid = () => !!doc && layout(doc) !== savedLayout;  // no doc: the page is still loading
 const dirty = () => words.some(w => differs(w)) || !!removedWords().length || relaid();
 // a word put back is as it was saved in all that is sent, too
 function settle() {
