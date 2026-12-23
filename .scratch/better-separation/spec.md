@@ -133,3 +133,17 @@ Storage
 - Not discussed, open to change: remaking cleared tracks with the model that made them (story 38), and falling back without asking when Modal fails (story 14 was agreed; the message in story 15 is an addition).
 - Free GPU services other than Modal were looked at: Colab's free tier forbids this use, Hugging Face ZeroGPU gives 5 minutes a day, and Kaggle's terms could not be read.
 - Earlier decisions and measurements are in [the session summary](summary.md). Where it differs (a local command that separates and uploads), this spec replaces it.
+
+**Measured on Modal, 2026-12-23** (owner's account, T4 GPU, the app's own separator called from a one-off container on the server; synthetic audio, which times the same as a song of that length):
+
+| 235 s song (under 4 min) | Kim | Duality |
+|---|---|---|
+| Time the server waits | 65 s | 99 s |
+| of which the function | 53 s | 91 s |
+| Cost (estimate) | about $0.02 | about $0.025 |
+| Sent / received (FLAC) | 19 / 50 MB | 19 / 75 MB |
+
+- A 10 s clip took 27 s with either model, so a short song is mostly starting up.
+- Modal's billing report charged $0.056 for all the test runs together (two 10 s, two of 235 s and one cancelled after 20 s), 249 s of T4 time: about $0.00022 per GPU second with CPU, memory and network. The per-song costs are worked out from that rate and each call's time plus starting up and the 10 s it stays warm; they are not billed separately. The $30 monthly credit covers over a thousand songs.
+- Cancelling stopped the call, and no container was left running.
+- The first deploy took about 4 minutes, mostly Modal building its image with the models.
