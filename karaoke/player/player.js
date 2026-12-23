@@ -8,6 +8,7 @@ const STEP = 0.05;  // one nudge
 const FINE = 0.01;  // one nudge with Alt held
 const ZOOMS = [30, 16, 8, 4, 2, 1];  // the seconds of the song the timeline can show
 const SLOP = 6;     // a press on the timeline that moves no further than this many px is a click
+const EDGE = 24;    // a word dragged to within this many px of the timeline's end scrolls it
 const GAP = C.gap;  // nudged words stay this far apart
 const LEAD = 1;     // a replay starts this long before the line
 const CORRECTION = 'karaoke.correction';  // where the browser keeps the value set on the page
@@ -16,7 +17,7 @@ const $ = id => document.getElementById(id);
 // a phone, or a window as narrow as one; player.css has the same query
 const docked = matchMedia('(max-width:700px),(pointer:coarse)');
 // the buttons that then lie at the bottom of the screen, in this order, and under Save how it is going
-const DOCK = ['tap', 'line-earlier', 'line-later', 'replay', 'mark', 'next', 'undo', 'save', 'status'];
+const DOCK = ['tap', 'move-here', 'line-earlier', 'line-later', 'replay', 'mark', 'next', 'undo', 'save', 'status'];
 // The only player. Two, one per stem, cannot be kept in step: putting them back is heard as
 // stutter. So edit mode plays the two already mixed, and changes track to drop the vocals.
 const au = $('au');
@@ -46,7 +47,7 @@ let press = null;     // the one that may yet click or scroll
 let pinch = null;     // how far apart the two were at the last zoom step
 let wheeled = 0;      // how far the wheel has turned towards the next zoom step
 let anchor = 'start';  // the edge of that word being worked on, kept in sight
-let drag = null;      // an edge of it being dragged
+let drag = null;      // an edge of it being dragged, or a whole word
 let showWave = true;  // the sound wave of the vocals, behind the blocks
 let peaks = null;     // its outline, a value per 10 ms
 let waveAsked = null;  // the request for it whose answer counts
@@ -296,7 +297,7 @@ function show() {
     w.button.setAttribute('aria-pressed', w === selected);
   }
   if (selected) $('selected').textContent = selected.data.text + ': ' + selected.data.start.toFixed(2) + ' s';
-  for (const id of ['tap', 'line-earlier', 'line-later', 'replay',
+  for (const id of ['tap', 'move-here', 'line-earlier', 'line-later', 'replay',
                     'start-earlier', 'start-later', 'end-earlier', 'end-later']) {
     $(id).disabled = !selected;
   }
@@ -466,7 +467,7 @@ function scrollView(px) {
 
 // play from the moment at `x`, selecting `w` if that is on its block; the view stays where it is
 function playAt(x, w) {
-  au.currentTime = Math.max(0, Math.min(viewFrom + across(x) * zoom, doc.duration));
+  au.currentTime = Math.max(0, Math.min(timeAt(x), doc.duration));
   follow = true;
   held = false;
   au.play().catch(() => {});
@@ -477,8 +478,11 @@ function playAt(x, w) {
   show();
 }
 
-// A press on the track, off the edges: it clicks if it does not move, and scrolls if it does. A second
-// finger makes the two a pinch.
+// the moment of the song at `x`
+const timeAt = x => viewFrom + across(x) * zoom;
+
+// A press on the track, off the edges: it clicks if it does not move. If it does, it takes the block it is on
+// with it, or else scrolls. A second finger makes the two a pinch.
 function pressTrack(e) {
   if (e.button !== 0 || drag || fingers.size > 1 || e.target.tagName === 'I') return;
   e.preventDefault();
@@ -491,7 +495,7 @@ function pressTrack(e) {
     return;
   }
   const block = e.target.closest('.block, #block');
-  press = {id: e.pointerId, from: e.clientX, x: e.clientX, moved: false,
+  press = {id: e.pointerId, from: e.clientX, x: e.clientX, at: timeAt(e.clientX), moved: false,
            word: block && (block.id ? selected : words[block.dataset.i])};
 }
 
@@ -507,8 +511,14 @@ function moveOnTrack(e) {
   } else if (press?.id === e.pointerId) {
     press.moved ||= Math.abs(e.clientX - press.from) > SLOP;
     if (!press.moved) return;
-    scrollView(press.x - e.clientX);
-    press.x = e.clientX;
+    if (press.word) {
+      if (!drag) takeWord();
+      drag.x = e.clientX;
+      moveWord();
+    } else {
+      scrollView(press.x - e.clientX);
+      press.x = e.clientX;
+    }
   }
 }
 
@@ -516,7 +526,60 @@ function liftFromTrack(e, cancelled) {
   if (!fingers.delete(e.pointerId) || press?.id !== e.pointerId) return;
   const {moved, word} = press;
   press = null;
-  if (!cancelled && !moved) playAt(e.clientX, word);
+  if (drag?.edge === 'word') dropWord(cancelled);
+  else if (!cancelled && !moved) playAt(e.clientX, word);
+}
+
+// Take the word whose block is pressed: its start follows the pointer, pushing the words in its way.
+function takeWord() {
+  const w = press.word;
+  selected = viewOf = w;
+  anchor = 'start';
+  viewEdge = w.data.start;
+  follow = false;
+  // `grabbed` is the moment the pointer took it at; `changes` what it has done so far
+  drag = {w, edge: 'word', from: w.data.start, grabbed: press.at, x: press.from, changes: []};
+}
+
+const undoChanges = changes => changes.forEach(([w, before]) => restore(w, before));
+
+// put the taken word where the pointer now has it: the words it has moved past on the way are left alone
+function moveWord() {
+  const {w, from, grabbed, x} = drag;
+  undoChanges(drag.changes);  // back where they were, to push only what is in the way now
+  const moved = Math.round((timeAt(x) - grabbed) / FINE) * FINE;
+  drag.changes = moved ? place(w, from + moved) : [];
+  if (w.data.start === from) {
+    undoChanges(drag.changes);
+    drag.changes = [];
+  }
+  show();
+}
+
+// While the taken word is held at an end of the timeline it was dragged towards, the view goes that way,
+// a screenful a second, and the word with it.
+function scrollDrag(now) {
+  if (drag?.edge !== 'word') return;
+  const past = Math.min(now - (drag.then ?? now), 100) / 1000;  // seconds since the last frame
+  drag.then = now;
+  const track = $('track').getBoundingClientRect(), {x} = drag;
+  const way = x < track.left + EDGE && x < press.from ? -1 : x > track.right - EDGE && x > press.from ? 1 : 0;
+  const from = inSong(viewFrom + way * past * zoom);
+  if (!way || from === viewFrom) return;
+  viewFrom = from;
+  moveWord();
+}
+
+// the whole drag is one edit
+function dropWord(cancelled) {
+  const {changes} = drag;
+  drag = null;
+  if (cancelled) undoChanges(changes);
+  else if (changes.length) {
+    remember(changes);
+    replay(false);
+  }
+  show();
 }
 
 // the wheel scrolls, and with Ctrl, as a touchpad's pinch comes too, zooms
@@ -677,18 +740,32 @@ function push(w, side) {
   return moved;
 }
 
+// Put a word's start at `t`, however far that is, pushing the words in its way: the edit, for the undo history.
+function place(w, t) {
+  const before = editable(w);
+  // within the song, leaving room for the words on either side
+  w.data.start = ms(Math.max(w.i * GAP, Math.min(t, doc.duration - (words.length - 1 - w.i) * GAP)));
+  markChecked(w);
+  return [[w, before], ...push(w, -1), ...push(w, 1)];
+}
+
 // Set the selected word's start to the moment being heard, and move on while the song plays.
 function tap() {
   if (!selected || au.paused) return;
   const w = selected;
-  const before = editable(w);
-  // within the song, leaving room for the words on either side
-  const t = au.currentTime - correction * au.playbackRate;
-  w.data.start = ms(Math.max(w.i * GAP, Math.min(t, doc.duration - (words.length - 1 - w.i) * GAP)));
-  markChecked(w);
-  remember([[w, before], ...push(w, -1), ...push(w, 1)]);
+  remember(place(w, au.currentTime - correction * au.playbackRate));
   selected = words[w.i + 1] || w;
   show();
+}
+
+// Send the selected word to the playhead, as found by ear: it is taken as it is, with no reaction correction.
+function moveHere() {
+  if (!selected || drag) return;
+  remember(place(selected, au.currentTime));
+  anchor = 'start';
+  follow = false;
+  show();
+  replay(false);
 }
 
 // Play the selected word's line, to hear it in context. After an edit the view stays on the word.
@@ -947,7 +1024,8 @@ function scrollToSung() {
   }
 }
 
-function tick() {
+function tick(now) {
+  scrollDrag(now);
   preview(au.currentTime);
   followPlayhead();
   highlightSung();
@@ -1012,6 +1090,7 @@ for (const edge of ['start', 'end']) {
   handle.onpointerup = e => drop(false, e.clientX);
   handle.onpointercancel = handle.onlostpointercapture = () => drop(true);  // the latter comes after up too
 }
+$('move-here').onclick = moveHere;
 $('next').onclick = nextFlagged;
 $('replay').onclick = () => replay();
 $('mark').onclick = mark;
