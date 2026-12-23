@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -42,16 +43,20 @@ def run_program(argv: list[str], *, input: str | None = None, cwd=None, timeout:
     `tick` is called while the program runs. `group` also stops the programs it started.
     """
     check()
-    p = subprocess.Popen(argv, cwd=cwd, stdin=None if input is None else subprocess.PIPE,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=group)
+    with tempfile.TemporaryFile("w+") as stdin:
+        # from a file: before Python 3.13, `communicate` stops feeding a pipe after its first timeout
+        if input is not None:
+            stdin.write(input)
+            stdin.seek(0)
+        p = subprocess.Popen(argv, cwd=cwd, stdin=None if input is None else stdin,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=group)
     deadline = None if timeout is None else time.monotonic() + timeout
     try:
         while True:
             try:
-                out, err = p.communicate(input, timeout=POLL)
+                out, err = p.communicate(timeout=POLL)
                 return subprocess.CompletedProcess(argv, p.returncode, out, err)
             except subprocess.TimeoutExpired:
-                input = None  # already on its way
                 check()
                 if tick:
                     tick()

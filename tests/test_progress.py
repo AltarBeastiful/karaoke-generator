@@ -97,7 +97,11 @@ def test_a_full_run_reports_each_step_and_the_fractions_the_models_give(tmp_path
 
     monkeypatch.setattr(media, "decode", lambda src, dst, limit: (write_audio(dst), 20.0)[1])
     monkeypatch.setattr(media, "make_background", lambda *a, **k: None)
-    monkeypatch.setattr(media, "render_video", lambda d, *a, **k: (d / "karaoke.tmp.mp4").write_bytes(b"mp4"))
+    def encode(d, *a, report, **k):
+        report(0.75)
+        (d / "karaoke.tmp.mp4").write_bytes(b"mp4")
+
+    monkeypatch.setattr(media, "render_video", encode)
     monkeypatch.setattr(separate, "separate", separated)
     monkeypatch.setattr(vad, "pauses", lambda vocals, sr: [])
     monkeypatch.setattr(align, "align", aligned)
@@ -110,4 +114,31 @@ def test_a_full_run_reports_each_step_and_the_fractions_the_models_give(tmp_path
     seen = []
     pipeline.run(job, cache, progress=lambda stage, fraction=None: seen.append((stage, fraction)))
     assert seen == [("decoding", None), ("separating", None), ("separating", 0.5), ("aligning", None),
-                    ("aligning", 0.25), ("rendering", None)]
+                    ("aligning", 0.25), ("rendering", None), ("rendering", 0.75), ("rendering", 1.0)]
+
+
+def test_a_long_prompt_reaches_a_command_that_is_slow_to_read_it(tmp_path):
+    script = tmp_path / "slow.py"
+    script.write_text("import sys, time\ntime.sleep(1)\nprint(len(sys.stdin.read()))\n")
+    llm = review.CommandLLM(shlex.join([sys.executable, str(script)]), timeout=15)
+    assert llm("x" * 500_000) == "500000"
+
+
+def test_a_cancel_that_comes_as_ffmpeg_finishes_still_keeps_the_earlier_video(tmp_path, monkeypatch):
+    event = threading.Event()
+
+    def encode(d, *a, **k):
+        (d / "karaoke.tmp.mp4").write_bytes(b"new")
+        event.set()
+
+    def progress(stage, fraction=None):
+        if event.is_set():
+            raise cancel.Cancelled
+
+    monkeypatch.setattr(media, "make_background", lambda *a, **k: None)
+    monkeypatch.setattr(media, "render_video", encode)
+    (tmp_path / "options.json").write_text("{}")
+    (tmp_path / "karaoke.mp4").write_bytes(b"earlier")
+    with pytest.raises(cancel.Cancelled):
+        pipeline.render(tmp_path, make_doc(), progress=progress)
+    assert (tmp_path / "karaoke.mp4").read_bytes() == b"earlier"

@@ -227,12 +227,12 @@ async function save() {
 async function followRender(refused) {
   rendering = true;
   show();
-  let job, earlier;  // when the video was last finished, as seen while the render had not ended
+  let job, before;  // the job as first seen with the render not ended
   for (;;) {
     try {
       job = await getJSON(C.job);
       if (job.status !== 'queued' && job.status !== 'running') break;
-      earlier = job.finished;
+      before ??= job;
     } catch (e) {
       if (e.status && e.status < 500) {
         job = {status: 'failed', error: e.message};
@@ -242,8 +242,8 @@ async function followRender(refused) {
     await new Promise(done => setTimeout(done, 1000));
   }
   rendering = false;
-  // cancelling puts back the outcome there was before, so a video "done" then is the one from before
-  const cancelled = job.status === 'cancelled' || job.status === 'done' && earlier === job.finished;
+  // cancelling puts back the outcome there was before, so the status alone does not tell
+  const cancelled = job.status === 'cancelled' || !!before && job.cancelled_at !== before.cancelled_at;
   renderFailed = cancelled || job.status !== 'done';
   if (cancelled) {
     say('The render was cancelled. Your changes are kept: save to render them.');
@@ -395,7 +395,7 @@ async function rebuilt() {
     info.replaceChildren(why + ' ', again);
     return false;
   };
-  let waited = false;
+  let before;  // the job as first seen with the rebuild not ended
   for (;;) {
     let job;
     try {
@@ -403,14 +403,12 @@ async function rebuilt() {
     } catch (e) {
       if (e.status && e.status < 500) throw e;
     }
-    // cancelling puts back the action there was before the rebuild
-    if (job && job.action !== 'rebuild') {
-      if (waited) return stopped('Rebuilding the audio was cancelled.');
-      break;
-    }
+    // cancelling puts back the outcome there was before, which may be an earlier rebuild's
+    if (before && job && job.cancelled_at !== before.cancelled_at) return stopped('Rebuilding the audio was cancelled.');
+    if (job && job.action !== 'rebuild') break;
     if (job?.status === 'done') break;
     if (job?.status === 'failed') return stopped('Rebuilding the audio failed: ' + job.error);
-    waited ||= !!job;
+    if (job?.status === 'queued' || job?.status === 'running') before ??= job;
     if (job) info.textContent = 'Rebuilding the audio of this karaoke. The preview starts when it is ready…';
     await new Promise(done => setTimeout(done, 1000));
   }

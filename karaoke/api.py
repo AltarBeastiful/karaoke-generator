@@ -123,7 +123,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         d = store.dir(job["id"])
         base = str(request.base_url).rstrip("/") + f"/jobs/{job['id']}"
         keep = ("id", "status", "stage", "error", "action", "created", "updated", "finished", "options", "review",
-                "changes", "review_skipped", "filename")
+                "changes", "review_skipped", "filename", "cancelled_at")
         out = {k: job.get(k) for k in keep}
         out["position"] = store.position(job["id"])
         running = job["status"] == "running"

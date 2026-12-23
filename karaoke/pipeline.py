@@ -153,9 +153,8 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
     write_timing(job_dir, doc)
     making.timed()
 
-    progress("rendering")
     with making.step("render"):
-        render(job_dir, doc, opts)
+        render(job_dir, doc, opts, progress)
     return doc
 
 
@@ -180,6 +179,7 @@ def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Prog
         media.render_video(job_dir, "background.png", "karaoke.ass", "instrumental.wav", "vocals.wav",
                            tmp.name, float(doc["duration"]), guide_vocal=opts.guide_vocal,
                            report=lambda f: progress("rendering", f))
+        progress("rendering", 1.0)  # the last chance to cancel before the earlier video is replaced
         tmp.replace(job_dir / "karaoke.mp4")
     finally:  # nothing half-written is left behind by a cancel or a failure
         tmp.unlink(missing_ok=True)

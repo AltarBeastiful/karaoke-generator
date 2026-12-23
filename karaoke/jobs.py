@@ -16,7 +16,7 @@ import threading
 import time
 import traceback
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from . import cancel
 
@@ -32,6 +32,17 @@ REBUILD = "rebuild"  # and bringing the stems back
 
 # fn(job_id, job_dir, progress), where progress(stage, fraction=None) raises if the job is cancelled
 Work = Callable[[str, Path, Callable], None]
+
+
+class _Queued(NamedTuple):
+    job_id: str
+    action: str
+    work: Work
+
+
+def _outcome(job: dict) -> dict:
+    """How the karaoke's last processing ended, to be put back later."""
+    return {k: job.get(k) for k in ("status", "action", "error")}
 
 
 class _Running:
@@ -54,7 +65,7 @@ class JobStore:
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()  # held while job.json or cached files change
-        self._queue: list[tuple[str, str, Work]] = []  # (job id, action, work), next first
+        self._queue: list[_Queued] = []  # next first
         self._running: _Running | None = None
         self._worker: threading.Thread | None = None  # only while there is something to do
         self._stopped = False
@@ -181,20 +192,20 @@ class JobStore:
                 outcome = None
             elif job["status"] == "cancelled" or job["status"] == "failed" and job.get("action") != REBUILD:
                 # a rebuild says nothing about the video: keep what went wrong with it
-                outcome = {k: job.get(k) for k in ("status", "action", "error")}
+                outcome = _outcome(job)
             # what cancelling puts back; a first run has nothing before it
             before = job.get("before_cancel")
             if action == RUN:
                 before = None
             elif job["status"] not in ACTIVE:
-                before = {k: job.get(k) for k in ("status", "action", "error")}
+                before = _outcome(job)
             now = time.time()
             self.update(job_id, status="queued", stage=None, action=action, error=None, cancelling=False,
                         outcome_before_rebuild=outcome, before_cancel=before, used=now, queued_at=now)
             at = len(self._queue)
             if action == RENDER:  # it takes a minute: ahead of the songs that have not started
-                at = next((i for i, (_, other, _) in enumerate(self._queue) if other != RENDER), at)
-            self._queue.insert(at, (job_id, action, fn))
+                at = next((i for i, other in enumerate(self._queue) if other.action != RENDER), at)
+            self._queue.insert(at, _Queued(job_id, action, fn))
             self._start_worker()
 
     def _start_worker(self) -> None:
@@ -261,8 +272,9 @@ class JobStore:
             # a re-render or rebuild queued before outcomes were saved still has its video
             made = job.get("action") != RUN and (self.dir(job_id) / "karaoke.mp4").exists()
             outcome = {"status": "done" if made else "cancelled", "error": None}
+        now = time.time()  # cancelled_at tells a page that an outcome put back is not a new one
         self.update(job_id, stage=None, cancelling=False, before_cancel=None, outcome_before_rebuild=None,
-                    used=time.time(), **outcome)
+                    cancelled_at=now, used=now, **outcome)
 
     def cancel(self, job_id: str) -> None:
         """Take a waiting job out of the queue, or ask the running one to stop."""
@@ -273,12 +285,12 @@ class JobStore:
                 self._running.cancel.set()
                 self.update(job_id, cancelling=True)
             else:
-                self._queue = [entry for entry in self._queue if entry[0] != job_id]
+                self._queue = [entry for entry in self._queue if entry.job_id != job_id]
                 self._end_cancelled(job_id)
 
     def position(self, job_id: str) -> int | None:
         """The place in the queue, 1 for the next to run. None if not waiting."""
-        return next((i for i, entry in enumerate(list(self._queue), 1) if entry[0] == job_id), None)
+        return next((i for i, entry in enumerate(list(self._queue), 1) if entry.job_id == job_id), None)
 
     def fraction(self, job_id: str) -> float | None:
         """How much of the running job's step is done, if it can be measured."""
@@ -297,7 +309,7 @@ class JobStore:
                                      j.get("queued_at", j.get("created", 0))))
             for job in jobs:
                 self.update(job["id"], status="queued", stage=None)
-                self._queue.append((job["id"], job["action"], actions[job["action"]]))
+                self._queue.append(_Queued(job["id"], job["action"], actions[job["action"]]))
             if jobs:
                 self._start_worker()
         return len(jobs)

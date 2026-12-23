@@ -1585,3 +1585,34 @@ def test_the_preview_says_a_rebuild_was_cancelled(serve, page):
     assert app.http.post(f"/jobs/{app.job}/cancel").status_code == 200
     expect(info).to_contain_text("cancelled")
     expect(page.get_by_role("button", name="Try again")).to_be_visible()
+
+
+def test_the_preview_says_a_second_rebuild_was_cancelled(serve, page):
+    app = serve()
+    info = page.locator("#info")
+    for cancelled in (False, True):
+        app.store.clean_up(now=time.time() + 31 * 24 * 3600)
+        app.gate.clear()
+        page.goto(app.player)
+        expect(info).to_contain_text("Rebuilding")
+        if cancelled:
+            assert app.http.post(f"/jobs/{app.job}/cancel").status_code == 200
+            expect(info).to_contain_text("cancelled")
+        else:
+            app.gate.set()
+            expect(page.get_by_role("button", name="Edit timing")).to_be_enabled()
+
+
+def test_the_preview_says_cancelled_after_an_earlier_render_that_failed(serve, page):
+    app = serve()
+    app.render_error = "out of disk"
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 1)
+    save_button(page).click()
+    expect(status(page)).to_contain_text("out of disk")
+    app.render_error = None
+    app.gate.clear()
+    save_button(page).click()
+    expect(status(page)).to_contain_text("Rendering")
+    assert app.http.post(f"/jobs/{app.job}/cancel").status_code == 200
+    expect(status(page)).to_contain_text("cancelled")

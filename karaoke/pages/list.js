@@ -199,7 +199,7 @@ function phases(j) {
   return Object.keys(PHASES).filter(p => j.options.llm_review || !p.startsWith('reviewing'));
 }
 const KIND = {render: 'new timing', rebuild: 'rebuilding audio'};
-const byline = (j, ...more) => [j.options.artist, KIND[j.action], ...more].filter(Boolean).join(' · ');
+const byline = j => [j.options.artist, KIND[j.action]].filter(Boolean).join(' · ');
 
 function running(box, j) {
   const li = add(add(box, 'ul'), 'li', '', 'entry');
@@ -224,7 +224,7 @@ function running(box, j) {
 }
 // What changes on every report is set in place, so that the rest of the page holds still.
 let since = null;  // {elapsed, at}: the running job's time when last heard of
-function moving(j) {
+function showProgress(j) {
   const li = $('now').querySelector('.entry');
   if (!li) return;
   const percent = j.fraction == null ? null : Math.floor(j.fraction * 100);
@@ -235,13 +235,13 @@ function moving(j) {
   const step = li.querySelector('.current');
   if (step) step.textContent = PHASES[j.stage][0] + (percent == null ? '' : ' ' + percent + ' %');
   since = j.elapsed == null ? null : {elapsed: j.elapsed, at: performance.now()};
-  time();
+  showElapsed();
 }
-function time() {
+function showElapsed() {
   const at = $('now').querySelector('.elapsed');
   if (at) at.textContent = since ? took(since.elapsed + (performance.now() - since.at) / 1000) + ' elapsed' : '';
 }
-setInterval(time, 1000);
+setInterval(showElapsed, 1000);
 
 // ------------------------------------------------- the rest
 function waiting(ol, j) {
@@ -316,7 +316,7 @@ async function load() {
   const now = JSON.stringify([query(), jobs.map(j => ({...j, fraction: 0, elapsed: 0}))]);
   if (now !== shown) { shown = now; show(jobs); }
   const current = jobs.find(j => j.status === 'running');
-  if (current) moving(current);
+  if (current) showProgress(current);
   $('empty').hidden = jobs.length > 0;
   $('msg').textContent = '';
   // slowly when nothing is going on: a rebuild or an upload may be started elsewhere
