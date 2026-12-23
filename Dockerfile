@@ -31,8 +31,9 @@ COPY karaoke ./karaoke
 COPY --from=wheels /wheels /wheels
 # CPU wheels keep the image small; for a GPU host start from a CUDA base image and drop the index URL.
 # The versions are pinned in pyproject.toml too, or the second install would replace torch with a newer
-# one that this torchaudio cannot load.
-RUN pip install --no-cache-dir torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cpu \
+# one that this torchaudio cannot load. torchvision (audio-separator brings it in) comes from here as
+# well: the one on PyPI does not load beside the CPU build of torch.
+RUN pip install --no-cache-dir torch==2.11.0 torchaudio==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu \
  && pip install --no-cache-dir /wheels/*.whl ".[ml]"
 # Bake the model weights into the image so jobs never download anything.
 RUN python -m karaoke fetch-models

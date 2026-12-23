@@ -178,3 +178,6 @@ def preload() -> None:
     engine = _audio_separator()
     for file, _ in ROFORMERS.values():
         engine.download_model_and_data(file)
+    # running a model imports it, downloading one does not: one that does not match torch must fail
+    # now, not in the first karaoke
+    import torchvision  # noqa: F401

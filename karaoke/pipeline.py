@@ -1,6 +1,6 @@
 """The automatic pipeline: audio + lyrics in, karaoke video out.
 
-    decode (ffmpeg) -> separate (Demucs, AI) -> [lyrics review (LLM, optional)]
+    decode (ffmpeg) -> separate (Demucs or RoFormer, AI) -> [lyrics review (LLM, optional)]
       -> pauses (signal processing) -> align (MMS model, AI, + Viterbi)
       -> timing rules -> [timing review (LLM, optional)] -> subtitles -> render (ffmpeg)
 
