@@ -2,6 +2,8 @@
 
 Status: ready-for-agent
 
+Its layout, cues and preview parts have been replaced by [singing-display](../singing-display/spec.md) (2026-12-23).
+
 Agreed on 2026-12-22 after comparing two videos: an earlier output of this generator (Daniel Norgren, "Whatever Turns You On"), taken as the house style, and a KaraFun video (Radiohead, "Creep"), taken for its cues. The KaraFun timings below were read off the frames (about 0.2 s precision), without listening.
 
 ## Lyrics and timing

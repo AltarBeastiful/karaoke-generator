@@ -26,15 +26,12 @@ Two lines shown together and read top then bottom.
 **Lead-in**:
 The time a section's first lines are on screen before singing starts.
 
-**Countdown**:
-The dots above a line that vanish one by one until its first word. It can follow any long silence, not only a break.
-
 **Run-up bar**:
-The short bar that grows towards the start of a line after a silence and touches its first letter as that word starts.
-_Avoid_: Slide-in (it was a moving block), cursor, arrow
+The short bar that slides to the start of a line after a silence, touches its first letter as that word starts, then shrinks into it.
+_Avoid_: Slide-in, cursor, arrow
 
 **Break bar**:
-A bar that fills during a break and is full when singing starts.
+A bar that fills during a long break, alone on screen, and is full as the lyrics come back.
 _Avoid_: Progress bar (that was the removed full-song bar)
 
 **Flagged word**:
