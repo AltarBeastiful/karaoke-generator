@@ -1921,7 +1921,7 @@ def test_submitting_lands_on_the_list_with_the_song_in_the_queue(serve, page, tm
     assert list(app.store.dir(made["id"]).glob("background_upload.png"))
 
 
-@pytest.mark.parametrize("choice,model", [(None, "htdemucs"), ("Kim", "kim"), ("Duality", "duality")])
+@pytest.mark.parametrize("choice,model", [(None, "htdemucs"), ("Alternative", "kim"), ("High quality", "duality")])
 def test_the_form_offers_three_models_with_the_current_one_selected(serve, page, choice, model):
     app = serve()
     page.goto(app.url + "/new")
@@ -2743,15 +2743,15 @@ def test_the_list_separates_a_karaoke_again_with_the_model_chosen(separator, ser
     page.goto(app.url + "/list")
     more(entries(page)).click()
     expect(entries(page).get_by_role("button", name="Fast (current)")).to_be_visible()
-    entries(page).get_by_role("button", name="Kim").click()
+    entries(page).get_by_role("button", name="Alternative").click()
     now = page.locator("#now .entry")
     expect(now).to_contain_text("separating again")
     expect(now.locator(".track li")).to_have_text(["Decoded", "Separating vocals", "Rendering"])
-    expect(now.get_by_role("button", name="Kim")).to_have_count(0)  # not while it is running
+    expect(now.get_by_role("button", name="Alternative")).to_have_count(0)  # not while it is running
     separator.gate.set()
     ready = page.locator("#ready .entry")
     expect(ready).to_be_visible(timeout=10000)
-    expect(ready.get_by_role("button", name="Kim (current)")).to_be_visible()
+    expect(ready.get_by_role("button", name="Alternative (current)")).to_be_visible()
     expect(ready).to_contain_text("Separated with Kim Mel-Band RoFormer")  # it has no making record
 
 

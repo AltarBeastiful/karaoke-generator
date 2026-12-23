@@ -53,10 +53,10 @@ Each new karaoke is separated with the model chosen on the form (**Separation**)
 | Form | `model` | |
 |---|---|---|
 | Fast | `htdemucs` (default) | Demucs |
-| Kim | `kim` | Kim Mel-Band RoFormer |
-| Duality | `duality` | unwa's Mel-Band RoFormer InstVoc Duality v2 |
+| High quality | `duality` | unwa's Mel-Band RoFormer InstVoc Duality v2 |
+| Alternative | `kim` | Kim Mel-Band RoFormer |
 
-The RoFormer models sound better and take many times longer on a processor: on the 2-core server, Kim took 29 minutes for a song of just under 4 minutes. They report no progress, so the list shows the step without a percentage.
+The RoFormer models sound better and take many times longer on a processor: on the 2-core server, Kim took 29 minutes for a song of just under 4 minutes. They report no progress, so the list shows the step without a percentage. On Modal, for a song of that length, High quality took about 100 s and Alternative about 65 s.
 
 With `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` set, the server runs the two RoFormer models on a GPU at [Modal](https://modal.com) instead (setup: [deploy/README.md](deploy/README.md#modal)); `htdemucs` stays on the server. When a call to Modal fails for any reason, the server's processor does the work, and the list and the karaoke's details say why. Cancelling the karaoke cancels the call. The command line always uses the computer it runs on.
 

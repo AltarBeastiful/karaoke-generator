@@ -6,6 +6,8 @@
 
 **Status:** ready-for-human
 
+**Names picked by the owner on 2026-12-23:** Fast (`htdemucs`), High quality (Duality), Alternative (Kim).
+
 - [x] Times and peak memory for Kim and Duality on the server's processor, and times and cost on Modal, recorded in the spec
 - [x] Word timing compared between htdemucs vocals and the new vocals on one song, and the result recorded
 - [ ] The owner picks the names and decides about Duality on the processor

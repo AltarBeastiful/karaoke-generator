@@ -186,7 +186,7 @@ function cancelButton(to, j) {
   };
 }
 
-const MODELS = {htdemucs: 'Fast', kim: 'Kim', duality: 'Duality'};  // as the form for a new one names them
+const MODELS = {htdemucs: 'Fast', duality: 'High quality', kim: 'Alternative'};  // as the form for a new one names them
 function separateControl(to, j) {
   const group = add(to, 'div', '', 'again');
   group.setAttribute('role', 'group');
