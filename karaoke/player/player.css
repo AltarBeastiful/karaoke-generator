@@ -13,7 +13,7 @@
  button,#correction{color:#fff;background:#2b2045;border:1px solid #4a3a6e;border-radius:6px}
  button{touch-action:manipulation;user-select:none;-webkit-user-select:none;font:600 14px system-ui;
  padding:6px 12px;cursor:pointer} button:disabled{opacity:.4;cursor:default}
- #toggle{position:fixed;top:8px;right:8px;z-index:2} #toggle[aria-pressed=true]{border-color:var(--hi)}
+ #toggle{position:fixed;top:8px;right:8px;z-index:2} .edit #toggle{border-color:var(--hi)}
  #editor{display:none;width:100%;max-width:900px}
  body.edit{display:block;height:auto;min-height:100vh;font-size:20px}
  .edit #stage,.edit #info{display:none}
@@ -35,8 +35,8 @@
  @media (max-width:700px),(pointer:coarse){
   .edit #editor{padding:0 12px 190px}
   #tools{margin:0 -12px 12px;padding:8px 12px}
-  /* the first row is shared with the Edit timing button only */
-  #selected{width:calc(100% - 120px);margin-right:120px;min-height:40px;display:flex;align-items:center}
+  /* the first row is shared with the Back to preview button only */
+  #selected{width:calc(100% - 165px);margin-right:165px;min-height:40px;display:flex;align-items:center}
   #help{display:none}
   #tools button{min-height:44px;min-width:44px}
   #correction{font-size:16px;width:4em}

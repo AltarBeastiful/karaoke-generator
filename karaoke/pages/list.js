@@ -136,7 +136,21 @@ function links(to, j) {
     a.href = j.player + query();
     a.target = '_blank';
     a.dataset.f = j.id + ':preview';
+    const pencil = editorLink(to, j, 'edit', '', 'btn');
+    pencil.title = 'Edit timing';
+    pencil.setAttribute('aria-label', pencil.title);
+    pencil.innerHTML = PENCIL;
   }
+}
+const PENCIL = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" ' +
+  'stroke-linejoin="round" aria-hidden="true"><path d="M11 2l3 3-9 9H2v-3zM9 4l3 3"/></svg>';
+// the preview page, opened in edit mode
+function editorLink(to, j, name, text, cls) {
+  const a = add(to, 'a', text, cls);
+  a.href = j.player + query() + '#edit';
+  a.target = '_blank';
+  a.dataset.f = j.id + ':' + name;
+  return a;
 }
 async function refused(r, what) {
   await load();
@@ -262,7 +276,11 @@ function finished(ul, j) {
   add(title, 'h3', nameOf(j));
   const line = add(title, 'div', [o.artist, new Date(j.created * 1000).toLocaleDateString()].filter(Boolean).join(' · '),
     'sm muted');
-  if (n) { line.append(' · '); add(line, 'span', n + ' to check', 'flag'); }
+  if (n) {
+    line.append(' · ');
+    if (j.player) editorLink(line, j, 'check', n + ' to check', 'flag');
+    else add(line, 'span', n + ' to check', 'flag');
+  }
   if (j.status === 'failed') add(title, 'div', 'Failed: ' + j.error, 'sm bad');
   if (j.status === 'cancelled') add(title, 'div', 'Cancelled', 'sm muted');
   if (j.review_skipped) add(title, 'div', 'AI review skipped: ' + j.review_skipped, 'sm flag');
