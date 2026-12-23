@@ -330,39 +330,22 @@ def test_break_bar_stays_clear_of_everything_on_screen_with_it():
 
 
 def _run_ups(ass):
-    return [(round(s, 2), round(e, 2)) for s, e, _ in _events(ass, "RunUp")]
+    """(from, to) of each stretch with a run-up bar on screen."""
+    spans = []
+    for s, e, _ in sorted(_events(ass, "RunUp")):
+        if spans and s <= spans[-1][1] + 0.001:
+            spans[-1][1] = max(spans[-1][1], e)
+        else:
+            spans.append([s, e])
+    return [(round(s, 2), round(e, 2)) for s, e in spans]
 
 
 def test_run_up_before_every_line_after_a_pause_and_no_other():
     # 1.5 s of silence before the first word, then 1.49 s, 1.5 s and none
     doc = _song([(1.5, 3.0), (4.49, 6.0), (7.5, 9.0), (9.0, 11.0)])
-    assert _run_ups(subtitles.build_ass(doc)) == [(0.0, 1.5), (6.0, 7.5)]
+    # on screen for the 1.5 s before the word and the 0.8 s it takes to shrink into it
+    assert _run_ups(subtitles.build_ass(doc)) == [(0.0, 2.3), (6.0, 8.3)]
     assert _run_ups(subtitles.build_ass(_song([(1.4, 3.0)]))) == []
-
-
-def _growth(text):
-    """(x, y, ms taken, drawn length) of a bar that grows rightwards from a fixed left end."""
-    x, y = map(int, re.search(r"\\pos\((\d+),(\d+)\)", text).groups())
-    ms = int(re.search(r"\\fscx0\\t\(0,(\d+),\\fscx100\)", text).group(1))
-    return x, y, ms, int(re.search(r"m 0 0 l (\d+) 0", text).group(1))
-
-
-def test_run_up_bar_grows_for_a_second_and_a_half_to_the_start_of_the_line():
-    short, long = _song([(10, 12)]), _song([(20.333, 22)])
-    long["lines"][0]["words"][0]["text"] = "a much much longer line than the other one"
-    lengths = []
-    for doc in (short, long):
-        (t0, t1, text), = _events(subtitles.build_ass(doc), "RunUp")
-        x, _, ms, length = _growth(text)
-        assert round(t1 - t0, 2) == 1.5 and ms == 1500  # growing from start to finish
-        assert "\\move" not in text and x > 0  # the left end stays put, on screen
-        lengths.append(length)
-    assert lengths[0] == lengths[1] > 0  # the same length, so always the same speed
-
-
-def test_run_up_ends_with_the_last_countdown_dot(doc):
-    ass = subtitles.build_ass(doc)
-    assert max(e for _, e, _ in _events(ass, "Count")[-3:]) == _events(ass, "RunUp")[-1][1] == 13.0
 
 
 def test_line_is_on_screen_for_its_whole_slide():
@@ -372,9 +355,11 @@ def test_line_is_on_screen_for_its_whole_slide():
                  (16.5, 16.7)])
     ass = subtitles.build_ass(doc)
     lyric = _events(ass, "Lyric")
-    bars = _events(ass, "RunUp")
-    assert [e for _, e, _ in bars] == [10.0, 12.7, 14.6, 16.5]
-    for start, end, _ in bars:
+    # the slides only: one bar may still be shrinking as the next sets off
+    bars = sorted({(s, e) for s, e, _ in _events(ass, "RunUp") if round(e - s, 2) == subtitles.RUNUP_TIME})
+    assert [round(e, 2) for _, e in bars] == [10.0, 12.7, 14.6, 16.5]
+    for start, end in bars:
+        end = round(end, 2)
         show, hide, _ = next(l for l, ln in zip(lyric, doc["lines"]) if ln["words"][0]["start"] == end)
         assert show + subtitles.FADE <= start + 0.011 and hide >= end  # faded in before it sets off
     _assert_no_position_is_shared(doc)
