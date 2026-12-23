@@ -14,8 +14,8 @@ const WAVE = 'karaoke.wave';  // and whether the sound wave is hidden
 const $ = id => document.getElementById(id);
 // a phone, or a window as narrow as one; player.css has the same query
 const docked = matchMedia('(max-width:700px),(pointer:coarse)');
-// the buttons that then lie at the bottom of the screen, in this order
-const DOCK = ['tap', 'line-earlier', 'line-later', 'replay', 'mark', 'next', 'undo', 'save'];
+// the buttons that then lie at the bottom of the screen, in this order, and under Save how it is going
+const DOCK = ['tap', 'line-earlier', 'line-later', 'replay', 'mark', 'next', 'undo', 'save', 'status'];
 // The only player. Two, one per stem, cannot be kept in step: putting them back is heard as
 // stutter. So edit mode plays the two already mixed, and changes track to drop the vocals.
 const au = $('au');
@@ -54,8 +54,10 @@ const fields = w => ({...editable(w), end_set: w.data.end_set});  // what `saved
 const endUnsaved = w => w.data.end !== w.serverEnd;
 // The end as last saved: the server's, except after a failed render, when `savedEnd` has the one from before the save.
 const savedEnd = w => w.savedEnd ?? w.serverEnd;
-// whether a word with these fields is on the server's review list, or flagged here by an edit not yet saved
-const flaggedAs = (w, {checked, flags}) => !checked && (flagged.has(w.key) || !!flags?.length);
+// whether a word with these fields is on the server's review list, or flagged here by an edit not yet saved. After
+// a failed render the server's list is ahead of what was last saved: `savedListed` has a word's place on it.
+const listed = w => w.savedListed || flagged.has(w.key);
+const flaggedAs = (w, {checked, flags}) => !checked && (listed(w) || !!flags?.length);
 const isFlagged = w => flaggedAs(w, w.data);
 // an unsaved change: the word's timing, or whether it was confirmed as right, is not what was last saved
 const differs = (w, data = w.data) => data.start !== w.saved.start || data.end !== savedEnd(w)
@@ -84,7 +86,8 @@ function adoptServerEnd(w, end) {
 const sending = () => words.map(w => ({fields: fields(w), end: w.data.end}));
 function markSaved(sent) {
   words.forEach((w, i) => {
-    Object.assign(w, {saved: sent[i].fields, serverEnd: sent[i].end, savedEnd: undefined});
+    Object.assign(w, {saved: sent[i].fields, serverEnd: sent[i].end,
+                      savedEnd: undefined, savedListed: undefined});
   });
 }
 
@@ -152,17 +155,22 @@ function entryName([head, ...others]) {
 }
 
 // The words that go back to saved when `entry` is reverted: its own, and, for as long as one of them would
-// then be out of order or too close to a neighbour, that neighbour's whole entry. Words saved closer than
-// GAP may go back to being so.
+// then be out of order or too close to a neighbour, or an end set by hand would run past the next word's start
+// (where the server would cut it off), that neighbour's whole entry. Words saved closer than GAP, or overlapping,
+// may go back to being so.
 function revertedWith(entry, all) {
   const back = new Set(entry);
   const start = w => back.has(w) ? w.saved.start : w.data.start;
+  const end = w => back.has(w) ? savedEnd(w) : w.data.end;
+  // any other end is the server's to work out again
+  const byHand = w => back.has(w) ? w.saved.end_set || savedEnd(w) !== w.serverEnd : w.data.end_set;
+  const inOrder = (a, b) => ms(start(b) - start(a)) >= Math.min(GAP, ms(b.saved.start - a.saved.start))
+    && !(byHand(a) && ms(end(a) - start(b)) > Math.max(0, ms(savedEnd(a) - b.saved.start)));
   for (let more = true; more;) {
     more = false;
     for (let i = 1; i < words.length; i++) {
       const a = words[i - 1], b = words[i];
-      if (back.has(a) === back.has(b)) continue;
-      if (ms(start(b) - start(a)) >= Math.min(GAP, ms(b.saved.start - a.saved.start))) continue;
+      if (back.has(a) === back.has(b) || inOrder(a, b)) continue;
       for (const w of all.find(e => e.includes(back.has(a) ? b : a)) || []) {
         back.add(w);
         more = true;
@@ -172,11 +180,13 @@ function revertedWith(entry, all) {
   return [...back].sort((a, b) => a.i - b.i);
 }
 
+const putBack = w => Object.assign(w.data, w.saved, {end: savedEnd(w)});
+
 // put words back as they were saved, as one edit
 function revert(back) {
   if (drag) return;  // one edit at a time
   const changes = back.map(w => [w, editableWithEnd(w)]);
-  for (const w of back) Object.assign(w.data, w.saved, {end: savedEnd(w)});
+  back.forEach(putBack);
   remember(changes);
   show();
 }
@@ -203,7 +213,7 @@ function showChanges() {
   const list = entries(), n = list.flat().length;
   const text = n ? `${n} unsaved change${n > 1 ? 's' : ''}` : 'No unsaved changes';
   for (const id of ['total', 'pending-count']) $(id).textContent = text;
-  $('count').replaceChildren(`${n} unsaved`, long(n === 1 ? ' change' : ' changes'));
+  $('count').replaceChildren(`${n} unsaved`, hiddenWhenNarrow(n === 1 ? ' change' : ' changes'));
   if (!n) $('tools').classList.remove('listing');
   $('count').ariaLabel = text;  // whole, however narrow the screen
   $('count').disabled = !n;
@@ -251,8 +261,8 @@ function changeItem(entry, k, all) {
   return item;
 }
 
-// words a very narrow phone leaves out
-const long = words => Object.assign(document.createElement('span'), {className: 'long', textContent: words});
+// text that narrow phones hide
+const hiddenWhenNarrow = words => Object.assign(document.createElement('span'), {className: 'long', textContent: words});
 
 function show() {
   settle();
@@ -273,7 +283,7 @@ function show() {
   }
   drawTimeline();
   const left = words.filter(isFlagged).length;
-  $('flags').replaceChildren(left ? left + ' flagged' : 'No flagged', long(` word${left === 1 ? '' : 's'} left`));
+  $('flags').replaceChildren(left ? left + ' flagged' : 'No flagged', hiddenWhenNarrow(` word${left === 1 ? '' : 's'} left`));
   $('mark').disabled = !(selected && isFlagged(selected));
   $('next').disabled = !left;
   $('undo').disabled = !history.length;
@@ -552,7 +562,7 @@ function nextFlagged() {
 
 function discard() {
   if (!confirm('Discard all unsaved changes?')) return;
-  for (const w of words) Object.assign(w.data, w.saved, {end: savedEnd(w)});
+  words.forEach(putBack);
   history = [];
   inRender = [];
   // after a failed render the server may hold what was just discarded
@@ -592,7 +602,7 @@ async function save() {
     await pullServerEnds();
     const sent = new Set(history);
     sentWords = sending();
-    before = words.map(w => ({saved: w.saved, end: savedEnd(w), changed: differs(w)}));
+    before = words.map(w => ({saved: w.saved, end: savedEnd(w), listed: listed(w), changed: differs(w)}));
     await getJSON(C.timing, {method: 'PUT', headers: {'Content-Type': 'application/json'},
                              body: JSON.stringify(doc)});
     markSaved(sentWords);
@@ -624,8 +634,8 @@ async function save() {
 // The render of a save failed: its changes are listed again, to be saved once more.
 function unsave(sent, before) {
   words.forEach((w, i) => {
-    const {saved, end, changed} = before[i];
-    if (changed) Object.assign(w, {saved, savedEnd: sent[i].end === end ? undefined : end});
+    const {saved, end, listed, changed} = before[i];
+    if (changed) Object.assign(w, {saved, savedEnd: sent[i].end === end ? undefined : end, savedListed: listed});
   });
   // the edits made since the save did not find the words it had changed as they are saved after all
   for (const change of history.flat()) if (before[change[0].i].changed) change[2] = false;

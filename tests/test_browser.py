@@ -2622,3 +2622,62 @@ def test_on_a_phone_an_entry_can_be_reverted(serve, phone):
     assert target["height"] >= 44 and target["width"] >= 44
     revert(phone, "there").tap()
     expect(unsaved(phone)).to_have_text(["friend start 5.50 → 5.55 s"])
+
+
+def test_a_failed_render_keeps_the_confirmation_of_a_long_word_listed(serve, page):
+    app = serve(flagged_doc())
+    edit(page, app)
+    word(page, "sing").click()  # flagged for its length alone: nothing on the word says so
+    mark_button(page).click()
+    app.render_error = "ffmpeg fell over"
+    listed = ["sing 6.50 s, confirmed as right"]
+    for _ in range(2):  # the second save finds the word already off the server's review list
+        save_button(page).click()
+        expect(status(page)).to_contain_text("ffmpeg fell over")
+        expect(unsaved(page)).to_have_text(listed)
+    app.render_error = None
+    save(page)
+    assert stored(app)[4]["checked"] is True
+
+
+def test_an_entry_names_the_word_whose_end_was_set_up_to_its_new_start(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "my", "ArrowRight", 4)     # 5.0 to 5.2 s
+    nudge(page, "there", "ArrowUp", 10)    # ends at "my", past where "my" was
+    there, my = entries_listed(page).all()
+    expect(there).not_to_contain_text("Also reverts")
+    expect(my).to_contain_text("Also reverts there")
+    revert(page, "my").click()
+    expect(total(page)).to_have_text("No unsaved changes")
+
+
+def test_an_entry_names_the_word_that_a_restored_end_would_run_into(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowUp", 1)     # ends at 4.95 s, set by hand
+    save(page)
+    nudge(page, "there", "ArrowDown", 6)   # 4.65 s
+    nudge(page, "my", "ArrowLeft", 4)      # 4.8 s, before where "there" ended
+    there, my = entries_listed(page).all()
+    expect(there).to_contain_text("Also reverts my")
+    expect(my).not_to_contain_text("Also reverts")
+    revert(page, "there").click()
+    expect(total(page)).to_have_text("No unsaved changes")
+
+
+@pytest.mark.parametrize("size", [(390, 844), (320, 568), (844, 390)], ids=["upright", "small", "sideways"])
+def test_on_a_phone_how_the_save_goes_is_said_next_to_the_save_button(serve, phone, size):
+    phone.set_viewport_size({"width": size[0], "height": size[1]})
+    app = serve(long_doc())
+    edit(phone, app)
+    word(phone, "word2").tap()
+    button(phone, "Start later").tap()
+    app.render_error = "ffmpeg fell over"
+    button(phone, "Save").tap()
+    expect(status(phone)).to_contain_text("ffmpeg fell over")
+    said, saving = box(status(phone)), box(button(phone, "Save"))
+    assert 0 <= said["top"] - saving["bottom"] <= 12
+    assert 0 <= said["left"] and said["right"] <= size[0] and said["bottom"] <= box(phone.locator("#au"))["top"]
+    phone.evaluate("document.getElementById('au').pause(); scrollTo(0, document.body.scrollHeight)")
+    assert box(word(phone, "word39"))["bottom"] <= box(button(phone, "Start word now"))["top"]
