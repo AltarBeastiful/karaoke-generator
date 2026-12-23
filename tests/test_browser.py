@@ -972,12 +972,87 @@ def test_a_held_key_or_a_paused_song_is_no_tap(serve, page):
     expect(selected(page)).to_have_text("friend: 5.50 s")
 
 
+def line_tap_at(page, t):
+    """Press L with the song playing and at `t` seconds."""
+    hold_clock(page, t)
+    press(page, "l")
+
+
+def test_l_starts_the_selected_words_line_and_moves_to_the_next_line(serve, page):
+    app = serve()
+    edit(page, app)
+    word(page, "friend").click()
+    line_tap_at(page, 3.7)  # 3.6 s: the reaction correction applies
+    expect(selected(page)).to_have_text("sing: 6.50 s")
+    line_tap_at(page, 6.3)
+    expect(selected(page)).to_have_text("second: 13.00 s")
+    save(page)
+    assert starts(app)[:5] == [3.6, 4.5, 5.0, 5.5, 6.2]
+    assert [w.get("checked") for w in stored(app)[:5]] == [True, None, None, None, True]  # only line starts are pinned
+
+
+def test_a_line_tap_pushes_and_flags_the_words_it_overtakes_in_one_undo_step(serve, page):
+    edit(page, serve())
+    word(page, "my").click()
+    line_tap_at(page, 5.2)  # 5.1 s: "hello" lands past "there" and "my"
+    expect(selected(page)).to_have_text("sing: 6.50 s")
+    expect(flags_left(page)).to_have_text("2 flagged words left")
+    for text, title in (("hello", "5.10s"), ("there", "5.22s"), ("my", "5.34s"), ("friend", "5.50s")):
+        expect(word(page, text)).to_have_attribute("title", title)
+    press(page, "Control+z")
+    for text, title in (("hello", "4.00s"), ("there", "4.50s"), ("my", "5.00s")):
+        expect(word(page, text)).to_have_attribute("title", title)
+    expect(flags_left(page)).to_have_text("No flagged words left")
+    expect(page.get_by_role("button", name="Undo")).to_be_disabled()
+
+
+def test_a_line_tap_on_the_last_line_stays_on_it(serve, page):
+    edit(page, serve())
+    word(page, "ends").click()
+    line_tap_at(page, 15.3)
+    expect(selected(page)).to_have_text("and: 15.20 s")
+
+
+def test_a_held_key_or_a_paused_song_is_no_line_tap(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    press(page, "l")  # nothing is being sung
+    expect(selected(page)).to_have_text("there: 4.50 s")
+    hold_clock(page, 4.2)
+    page.keyboard.down("l")
+    page.keyboard.down("l")  # auto-repeat
+    page.keyboard.up("l")
+    expect(selected(page)).to_have_text("sing: 6.50 s")
+
+
+def test_the_start_line_now_button_counts_from_the_moment_it_is_pressed(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    hold_clock(page, 4.2)
+    button(page, "Start line now").hover()
+    page.mouse.down()
+    expect(selected(page)).to_have_text("sing: 6.50 s")
+    page.mouse.up()
+    expect(selected(page)).to_have_text("sing: 6.50 s")  # one press, one tap
+    expect(word(page, "hello")).to_have_attribute("title", "4.10s")
+
+
+def test_a_finger_taps_a_line_on_a_phone(serve, phone):
+    edit(phone, serve())
+    word(phone, "there").tap()
+    hold_clock(phone, 4.2)
+    phone.locator("#actions").get_by_role("button", name="Start line now").tap()
+    expect(selected(phone)).to_have_text("sing: 6.50 s")
+    expect(word(phone, "hello")).to_have_attribute("title", "4.10s")
+
+
 def test_letter_keys_do_nothing_in_a_text_field(serve, page):
     edit(page, serve())
     word(page, "there").click()
     hold_clock(page, 4.8)
     correction(page).focus()
     press(page, "s")
+    press(page, "l")
     expect(selected(page)).to_have_text("there: 4.50 s")
 
 
@@ -1084,7 +1159,7 @@ def region(page, name):
 
 def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, page):
     edit(page, serve(long_doc()))
-    for name, controls in (("Selected word", ("Start word now", "Line earlier", "Line later")),
+    for name, controls in (("Selected word", ("Start word now", "Start line now", "Line earlier", "Line later")),
                            ("Playback", ("Replay line", "Vocals", "1×")),
                            ("To check", ("Next flagged", "Mark as right")),
                            ("Unsaved changes", ("Undo", "Save"))):
@@ -1098,7 +1173,7 @@ def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, p
     assert box(page.locator("#tools"))["top"] >= 0
 
 
-KEYCAPS = {"Play": "Space", "Start word now": "S", "Start earlier": "←", "Start later": "→", "End earlier": "↓", "End later": "↑",
+KEYCAPS = {"Play": "Space", "Start word now": "S", "Start line now": "L", "Start earlier": "←", "Start later": "→", "End earlier": "↓", "End later": "↑",
            "Line earlier": "Shift ←", "Line later": "Shift →", "Next flagged": "Enter", "Undo": "Ctrl Z"}
 
 
@@ -1111,7 +1186,7 @@ def test_each_button_with_a_key_shows_it_and_a_list_has_all_the_keys(serve, page
     keys = page.get_by_role("dialog", name="Keyboard controls")
     expect(keys).to_be_hidden()
     button(page, "?").click()
-    for text in ("Space", "S", "← →", "Shift ← →", "↑ ↓", "Alt", "Enter", "Ctrl Z"):
+    for text in ("Space", "S", "L", "← →", "Shift ← →", "↑ ↓", "Alt", "Enter", "Ctrl Z"):
         expect(keys.locator("dt", has_text=re.compile(f"^{text}$"))).to_be_visible()
     button(page, "Close").click()
     expect(keys).to_be_hidden()
@@ -1154,7 +1229,7 @@ def test_the_buttons_wait_for_something_to_work_on(serve, phone):
         expect(button(phone, name)).to_be_disabled()
 
 
-ACTIONS = ("Start word now", "Move here", "Line earlier", "Line later", "Replay line",
+ACTIONS = ("Start word now", "Start line now", "Move here", "Line earlier", "Line later", "Replay line",
            "Mark as right", "Next flagged", "Undo", "Save")
 
 

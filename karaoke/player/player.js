@@ -17,7 +17,7 @@ const $ = id => document.getElementById(id);
 // a phone, or a window as narrow as one; player.css has the same query
 const docked = matchMedia('(max-width:700px),(pointer:coarse)');
 // the buttons that then lie at the bottom of the screen, in this order, and under Save how it is going
-const DOCK = ['play', 'tap', 'move-here', 'line-earlier', 'line-later', 'replay', 'mark', 'next', 'undo', 'save', 'status'];
+const DOCK = ['play', 'tap', 'tap-line', 'move-here', 'line-earlier', 'line-later', 'replay', 'mark', 'next', 'undo', 'save', 'status'];
 // The only player. Two, one per stem, cannot be kept in step: putting them back is heard as
 // stutter. So edit mode plays the two already mixed, and changes track to drop the vocals.
 const au = $('au');
@@ -371,7 +371,7 @@ function show() {
     w.button.setAttribute('aria-pressed', w === selected);
   }
   if (selected) $('selected').textContent = selected.data.text + ': ' + selected.data.start.toFixed(2) + ' s';
-  for (const id of ['tap', 'move-here', 'line-earlier', 'line-later', 'replay',
+  for (const id of ['tap', 'tap-line', 'move-here', 'line-earlier', 'line-later', 'replay',
                     'start-earlier', 'start-later', 'end-earlier', 'end-later']) {
     $(id).disabled = !selected || aligning && id !== 'replay';
   }
@@ -826,12 +826,24 @@ function startAt(w, t) {
   return [[w, before], ...push(w, -1), ...push(w, 1)];
 }
 
+// The moment a tap means: the one being heard, less the reaction time.
+const tapped = () => au.currentTime - correction * au.playbackRate;
+
 // Set the selected word's start to the moment being heard, and move on while the song plays.
 function tap() {
   if (!selected || au.paused || aligning) return;
   const w = selected;
-  remember(startAt(w, au.currentTime - correction * au.playbackRate));
+  remember(startAt(w, tapped()));
   selected = words[w.i + 1] || w;
+  show();
+}
+
+// The same for the selected word's whole line: its first word starts now, and the next line's is selected.
+function tapLine() {
+  if (!selected || au.paused || aligning) return;
+  const line = lines[selected.line];
+  remember(startAt(line[0], tapped()));
+  selected = (lines[selected.line + 1] || line)[0];
   show();
 }
 
@@ -1232,8 +1244,10 @@ for (const event of ['play', 'pause', 'emptied']) {
   au.addEventListener(event, () => { $('play').firstElementChild.textContent = au.paused ? 'Play' : 'Pause'; });
 }
 // a tap counts from the press: waiting for the release would make it late
-$('tap').onpointerdown = e => { if (e.button === 0) tap(); };
-$('tap').onclick = e => { if (!e.detail) tap(); };  // pressed without a pointer, as screen readers do
+for (const [id, act] of [['tap', tap], ['tap-line', tapLine]]) {
+  $(id).onpointerdown = e => { if (e.button === 0) act(); };
+  $(id).onclick = e => { if (!e.detail) act(); };  // pressed without a pointer, as screen readers do
+}
 const step = e => e.altKey ? FINE : STEP;
 $('line-earlier').onclick = e => nudge(lines[selected.line], -1, step(e));
 $('line-later').onclick = e => nudge(lines[selected.line], 1, step(e));
@@ -1323,6 +1337,8 @@ addEventListener('keydown', e => {
     if (!e.repeat) playPause();  // a held key is one press
   } else if (e.key === 's' || e.key === 'S') {
     if (!e.repeat) tap();  // a held key is one tap
+  } else if (e.key === 'l' || e.key === 'L') {
+    if (!e.repeat) tapLine();
   } else if (e.key === 'Enter') {
     nextFlagged();
   } else if (e.key === '?') {

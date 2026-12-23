@@ -55,7 +55,7 @@
  #pending[hidden],#pending [hidden],.edit #pending,#preview-status:empty{display:none}
  #preview-status a{color:var(--hi)}
  body:has(#pending:not([hidden])) #info{visibility:hidden}
- #tap,#move-here,#speeds{grid-column:1/-1} #speeds{display:flex;gap:6px} #speeds button{flex:1}
+ #tap,#tap-line,#move-here,#speeds{grid-column:1/-1} #speeds{display:flex;gap:6px} #speeds button{flex:1}
  #tools label{display:block;margin-top:8px}
  #status{display:block} #status:not(:empty){margin-top:8px} #status a{color:var(--hi)}
  #actions{display:none}
@@ -103,7 +103,7 @@
  .line button[aria-pressed=true]{background:#4a3a6e;border-color:#fff}
  audio{z-index:2}
  #tools [aria-pressed=true]{border-color:var(--hi)}
- #correction{font:inherit;padding:5px 6px;width:5em} #tap{touch-action:none}
+ #correction{font:inherit;padding:5px 6px;width:5em} #tap,#tap-line{touch-action:none}
  /* a phone: the tools stay at the top, and the buttons are large and stay under the thumbs, above the audio
     control. player.js has the same query, to move them there. */
  @media (max-width:700px),(pointer:coarse){
@@ -191,7 +191,7 @@
  @media (max-height:500px) and (pointer:coarse){
   .edit #editor{padding-bottom:140px}
   .edit #editor:has(#status:not(:empty)){padding-bottom:180px}
-  #actions{grid-template-columns:repeat(11,minmax(0,1fr))}
+  #actions{grid-template-columns:repeat(12,minmax(0,1fr))}
  }
  /* and the timeline in one row */
  @media (max-height:500px) and (pointer:coarse) and (min-width:600px){
