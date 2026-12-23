@@ -6,8 +6,8 @@ between its upper and lower half, and the line being sung fills word by word (\\
 The next pair comes up shortly before it is needed (NEXT_EARLY), so the singer
 usually reads two lines; a sung pair leaves once the next has started, or shortly
 after its last word before a break. A line sung after a silence
-(RUNUP_MIN_SILENCE) gets a run-up bar: a bar that grows rightwards and reaches its first letter as that
-word starts. After a break the lines come up first
+(RUNUP_MIN_SILENCE) gets a run-up bar: a short bar that slides towards the line, touches its first letter
+as that word starts, then shrinks into it. After a break the lines come up first
 (LEAD_IN). A title card covers a long intro and the outro, and an "instrumental" label
 covers long breaks. A break bar fills during a break of BAR_MIN_BREAK or more, alone on screen: it is
 full BAR_LEAD before the first word and fades out as the lyrics fade in. Coordinates are for 1920x1080; libass scales them to the real
@@ -34,12 +34,18 @@ LINGER = 1.2  # seconds a pair stays after its last word when there is no next p
 AFTER_LAST_WORD = 0.05  # seconds a pair stays after its last word, at the very least
 BEFORE_FIRST_WORD = 0.2  # seconds the pair two back is gone before a pair without a run-up bar is sung
 TOLERANCE = 0.001  # seconds, for float word times at a silence threshold
-RUNUP_TIME = 1.5  # seconds the run-up bar takes to grow
+RUNUP_TIME = 1.5  # seconds the run-up bar takes to reach its line
 RUNUP_MIN_SILENCE = RUNUP_TIME  # a line gets one after this much silence, so it never starts over singing
-RUNUP_LEN = 144  # px: its full length, the same for every line, so it grows at one speed
+# the run-up bar's figures, read off frames of a KaraFun video
+RUNUP_TRAVEL = 144  # px its front covers, the same for every line, so it slides at one speed
+RUNUP_TAIL = 66  # px its tail trails behind the front
+RUNUP_SHRINK = 0.8  # seconds the tail takes to catch up once the front has arrived
+RUNUP_FADE_IN = 0.5
+RUNUP_EDGE = 3  # px of dark edge around it
+RUNUP_STEPS = 22  # steps of its fade from tail to front
 RUNUP_PER_CAP = 80 / 76  # its height next to the capitals, measured on a KaraFun video
-# a line with a run-up bar is kept narrow enough for the whole bar to be on screen
-RUNUP_TEXT_W = min(MAX_TEXT_W, W - 2 * (RUNUP_LEN + 8))
+# a line with a run-up bar is kept narrow enough for the whole travel to be on screen
+RUNUP_TEXT_W = min(MAX_TEXT_W, W - 2 * (RUNUP_TRAVEL + 8))
 BAR_DELAY = 0.3  # seconds between the last line clearing and the break bar
 BAR_INTRO_START = 0.3  # the intro bar comes up with the title card
 BAR_MIN_BREAK = 7.0  # seconds of silence before a section that earn a bar
@@ -193,6 +199,35 @@ def _pill(w: int, h: int) -> str:
             f"l {r} {h} b {k} {h} 0 {h - k} 0 {r} b 0 {k} {k} 0 {r} 0")
 
 
+def _box(x0: int, y0: int, x1: int, y1: int) -> str:
+    return f"m {x0} {y0} l {x1} {y0} {x1} {y1} {x0} {y1}"
+
+
+def _run_up_events(word_start: float, x: int, y: int, h: int, fill: str, edge: str):
+    """(start, end, ASS text) of a run-up bar whose front reaches x as the word starts, h px tall from y down.
+
+    ASS has no gradient, so the bar is a stack of boxes that all end at the front, each starting further along
+    than the one below: their opacities add up to a ramp from the tail to the front, with no seams."""
+    step = RUNUP_TAIL // RUNUP_STEPS
+    origin = x - RUNUP_TRAVEL
+    for k in range(RUNUP_STEPS):
+        length = RUNUP_TAIL - k * step
+        alpha = round(255 * (1 - 1 / (RUNUP_STEPS - k)))
+        e = RUNUP_EDGE
+        shapes = [(fill, _box(0, 0, length, h)),
+                  (edge, " ".join((_box(0, -e, length, 0), _box(0, h, length, h + e),
+                                   _box(length, -e, length + e, h + e))))]
+        for colour, shape in shapes:
+            look = r"\an7\1c%s&\1a&H%02X&" % (colour[:2] + colour[4:], alpha)
+            draw = r"\p1}m 0 0 %s{\p0}" % shape
+            # sliding in; the clip keeps the tail from showing behind the point the bar comes out of
+            yield word_start - RUNUP_TIME, word_start, r"{%s\move(%d,%d,%d,%d)\clip(%d,0,%d,%d)\fad(%d,0)%s" % (
+                look, origin - length, y, x - length, y, origin, W, H, RUNUP_FADE_IN * 1000, draw)
+            # shrinking: each box narrows towards the front, which keeps the fade inside what is left
+            yield word_start, word_start + RUNUP_SHRINK, r"{%s\move(%d,%d,%d,%d)\t(\fscx0)\fad(0,%d)%s" % (
+                look, x - length, y, x, y, RUNUP_SHRINK * 1000, draw)
+
+
 class BreakBar(NamedTuple):
     start: float
     end: float  # when it is full and the lyrics after the break start to appear
@@ -298,14 +333,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             width = _text_width(plain, fs, font_file)  # rounding the size down narrows the line
         first = words[0]["start"]
         if run_up:
-            # anchored at its left end, it grows until it touches the line exactly on the first word
-            x = round(W / 2 - width / 2) - RUNUP_LEN
             cap, below = _capitals(fs, font_file)
             h = round(cap * RUNUP_PER_CAP)
             y = round(SLOT_Y[slot] + below - h / 2)
-            t0 = first - RUNUP_TIME
-            add(t0, first, "RunUp", r"{\an7\pos(%d,%d)\fscx0\t(0,%d,\fscx100)\p1}m 0 0 l %d 0 %d %d 0 %d{\p0}" % (
-                x, y, (_cs(first) - _cs(t0)) * 10, RUNUP_LEN, RUNUP_LEN, h, h), layer=2)
+            for t0, t1, bar in _run_up_events(first, round(W / 2 - width / 2), y, h, hi, ol):
+                add(t0, t1, "RunUp", bar, layer=2)
         text = r"{\an5\pos(960,%d)\fad(%d,%d)%s}" % (SLOT_Y[slot], FADE * 1000, FADE * 1000, size)
         text += r"{\k%d}" % _cs(words[0]["start"] - show)
         for j, w in enumerate(words):
