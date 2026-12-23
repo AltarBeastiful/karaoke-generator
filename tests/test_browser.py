@@ -372,6 +372,41 @@ def sung(locator):
     return locator.evaluate("e => e.classList.contains('s')")
 
 
+def expect_filled(locator, percent):
+    """How much of the word, from the left, is painted in the highlight colour."""
+    locator.page.wait_for_function("""([button, percent]) => {
+        const image = getComputedStyle(button.querySelector('.fill')).backgroundImage;
+        return Math.abs(parseFloat(image.match(/([\\d.]+)%/)?.[1]) - percent) < 1;
+    }""", arg=[locator.element_handle(), percent])
+
+
+def test_words_in_the_edit_list_fill_as_long_as_they_are_sung(serve, page):
+    edit(page, serve(flagged_doc()))  # "there" is flagged; it is sung from 4.5 s to 4.9 s
+    word(page, "there").click()
+    page.get_by_role("button", name="½×").click()
+    seek(page, 4.6)
+    expect_filled(word(page, "there"), 25)
+    expect_filled(word(page, "hello"), 100)
+    expect_filled(word(page, "my"), 0)
+    expect(word(page, "there")).to_have_css("outline-style", "dashed")
+    expect(word(page, "there")).to_have_attribute("aria-pressed", "true")
+    seek(page, 4.8)
+    expect_filled(word(page, "there"), 75)
+
+
+def test_the_fill_follows_unsaved_edits_and_stops_at_the_next_word(serve, page):
+    doc = make_doc()
+    doc["lines"][0]["words"][1]["end"] = 5.4  # "there" runs past the start of "my", at 5.0 s
+    edit(page, serve(doc))
+    seek(page, 4.75)
+    expect_filled(word(page, "there"), 50)  # of 4.5 s to 5.0 s, not to 5.4 s
+    word(page, "there").click()
+    press(page, "ArrowRight", 2)  # now from 4.6 s, not saved
+    page.evaluate("document.getElementById('au').pause()")
+    seek(page, 4.7)
+    expect_filled(word(page, "there"), 25)
+
+
 def test_edit_mode_lists_every_line_and_the_preview_comes_back(serve, page):
     doc = make_doc()
     doc["lines"][1]["words"][0]["flags"] = ["split_across_pause"]
