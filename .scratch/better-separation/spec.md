@@ -1,4 +1,4 @@
-# Better separation: two better models, your own tracks, and a storage limit
+# Better separation: two better models and a storage limit (your own tracks: deferred)
 
 Status: ready-for-agent
 
@@ -8,7 +8,7 @@ The instrumental still has some of the singing in it, and some of the music is d
 
 ## Solution
 
-Each new karaoke can be separated with the current model (still the default), Kim Mel-Band RoFormer or unwa's InstVoc Duality v2. When Modal is set up, the two better ones run there on a GPU; otherwise, and when Modal fails, they run on the server's processor. I can also upload vocals and an instrumental that I made with any tool, for a new karaoke or an existing one. An existing karaoke can be separated again and keeps its lyrics and timing. A limit of 40 GB replaces the 30-day clearing.
+Each new karaoke can be separated with the current model (still the default), Kim Mel-Band RoFormer or unwa's InstVoc Duality v2. When Modal is set up, the two better ones run there on a GPU; otherwise, and when Modal fails, they run on the server's processor. (Deferred: uploading vocals and an instrumental that I made with any tool.) An existing karaoke can be separated again and keeps its lyrics and timing. A limit of 40 GB replaces the 30-day clearing.
 
 ## User Stories
 
@@ -133,3 +133,32 @@ Storage
 - Not discussed, open to change: remaking cleared tracks with the model that made them (story 38), and falling back without asking when Modal fails (story 14 was agreed; the message in story 15 is an addition).
 - Free GPU services other than Modal were looked at: Colab's free tier forbids this use, Hugging Face ZeroGPU gives 5 minutes a day, and Kaggle's terms could not be read.
 - Earlier decisions and measurements are in [the session summary](summary.md). Where it differs (a local command that separates and uploads), this spec replaces it.
+
+**Measured on Modal, 2026-12-23** (owner's account, T4 GPU, the app's own separator called from a one-off container on the server; synthetic audio, which times the same as a song of that length):
+
+| 235 s song (under 4 min) | Kim | Duality |
+|---|---|---|
+| Time the server waits | 65 s | 99 s |
+| of which the function | 53 s | 91 s |
+| Cost (estimate) | about $0.02 | about $0.025 |
+| Sent / received (FLAC) | 19 / 50 MB | 19 / 75 MB |
+
+- A 10 s clip took 27 s with either model, so a short song is mostly starting up.
+- Modal's billing report charged $0.056 for all the test runs together (two 10 s, two of 235 s and one cancelled after 20 s), 249 s of T4 time: about $0.00022 per GPU second with CPU, memory and network. The per-song costs are worked out from that rate and each call's time plus starting up and the 10 s it stays warm; they are not billed separately. The $30 monthly credit covers over a thousand songs.
+- Cancelling stopped the call, and no container was left running.
+- The first deploy took about 4 minutes, mostly Modal building its image with the models.
+
+**Measured on the server's processor, 2026-12-23** (ARM, 2 cores, one-off container, `audio-separator` 0.49.1 with default settings, the same 235 s song): Kim took 1732 s (28 min 52 s) with a peak of 3.27 GB. Duality was not measured there: the run was stopped.
+
+**Word timing with the new vocals, 2026-12-23.** One 235 s song already on the server, 180 words. The same lyrics were aligned with the app's pause detection and alignment on its `htdemucs` vocals and on Kim and Duality vocals made on Modal. Realigning the `htdemucs` vocals gave the karaoke's stored word starts (all within 20 ms). A word "moves" by the larger of the changes to its start and its end.
+
+| Compared | Median move | 9 words in 10 within | Moved >100 ms | Moved >300 ms | Moved >1 s |
+|---|---|---|---|---|---|
+| `htdemucs` to Kim | 20 ms | 1.6 s | 46 | 33 | 24 |
+| `htdemucs` to Duality | 20 ms | 1.6 s | 48 | 35 | 23 |
+| Kim to Duality | 0 ms | 60 ms | 15 | 10 | 7 |
+
+- Most words stay put, but about 1 in 5 moves by more than 300 ms from the `htdemucs` timing, some by many seconds (at most 34 s). Kim and Duality agree much better with each other.
+- This does not say which timing is right: nobody checked the words by ear. The alignment's mean confidence was the same (0.264) with all three vocals.
+- Separating again keeps the existing timing, so this matters for new karaoke only.
+

@@ -41,7 +41,7 @@ let anchor = 'start';  // the edge of that word being worked on, kept in sight
 let drag = null;      // an edge of it being dragged
 let showWave = true;  // the sound wave of the vocals, behind the blocks
 let peaks = null;     // its outline, a value per 10 ms
-let waveAsked = false;
+let waveAsked = null;  // the request for it whose answer counts
 
 const ms = x => Math.round(x * 1000) / 1000;
 
@@ -343,14 +343,26 @@ function drawTimeline() {
 // Fetched once, when first shown. The server works it out, so the page reads no audio to draw it.
 async function wantWave() {
   if (waveAsked || !showWave || !document.body.classList.contains('edit')) return;
-  waveAsked = true;
+  const ask = waveAsked = {};
   try {
-    peaks = (await getJSON(C.wave)).peaks;
+    const found = (await getJSON(C.wave)).peaks;
+    if (ask !== waveAsked) return;  // of vocals since replaced
+    peaks = found;
     drawWave();
   } catch (e) {  // the timeline does without
+    if (ask !== waveAsked) return;
     $('wave-switch').disabled = true;
     $('wave-switch').title = 'No sound wave: ' + e.message;
   }
+}
+
+// Separating again made new vocals: the wave shown, or the lack of one, is of the earlier ones.
+function forgetWave() {
+  waveAsked = peaks = null;
+  $('wave-switch').disabled = false;
+  $('wave-switch').removeAttribute('title');
+  drawWave();
+  wantWave();
 }
 
 // The stretch of the song the timeline shows, each column of pixels as tall as its loudest moment.
@@ -579,12 +591,12 @@ async function pullServerEnds() {
   flagged = flagKeys(server);
 }
 
-// lines and break bars move with the timing: read their times again from this page
+// lines and break bars move with the timing, and the tracks' addresses with the model: read this page again
 async function refreshScreen() {
   const r = await fetch(location.href, {cache: 'no-store'});
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const fresh = config(new DOMParser().parseFromString(await r.text(), 'text/html'));
-  Object.assign(C, {lines: fresh.lines, bars: fresh.bars});
+  Object.assign(C, {lines: fresh.lines, bars: fresh.bars, audio: fresh.audio, mix: fresh.mix});
 }
 
 // next to Save, in the panel and in the preview
@@ -667,7 +679,14 @@ async function followRender(refused) {
   // cancelling puts back the outcome there was before, so the status alone does not tell
   const cancelled = job.status === 'cancelled' || !!before && job.cancelled_at !== before.cancelled_at;
   renderFailed = cancelled || job.status !== 'done';
-  if (cancelled) {
+  const again = job.action === 'separate';  // new tracks, not just a new video
+  if (again && !renderFailed) {
+    forgetWave();
+    await refreshScreen().then(sound).catch(() => { stale = true; });
+  }
+  if (again && renderFailed) {
+    say(cancelled ? 'Separating again was cancelled.' : 'Separating again failed: ' + job.error);
+  } else if (cancelled) {
     say('The render was cancelled. Your changes are kept: save to render them.');
   } else if (renderFailed) {
     say('Render failed: ' + job.error + '. Your changes are kept: save to try again.');
@@ -922,7 +941,7 @@ addEventListener('beforeunload', e => {
   }
 });
 
-// Vocals and instrumental unused for a long time are cleared: opening this page rebuilds them.
+// Vocals and instrumental are cleared when storage runs out: opening this page rebuilds them.
 // Wait for that; false if it failed.
 async function rebuilt() {
   const info = $('info'), usual = info.textContent;
@@ -942,14 +961,21 @@ async function rebuilt() {
     }
     // cancelling puts back the outcome there was before, which may be an earlier rebuild's
     if (before && job && job.cancelled_at !== before.cancelled_at) return stopped('Rebuilding the audio was cancelled.');
-    if (job && job.action !== 'rebuild') break;
+    // separating again brings back tracks that were cleared, too
+    const bringing = job && (job.action === 'rebuild' || job.action === 'separate' && !job.files['instrumental.wav']);
+    if (job && !bringing) break;
     if (job?.status === 'done') break;
+    // a separation that fails leaves them cleared: the reload that "Try again" does rebuilds them
     if (job?.status === 'failed') return stopped('Rebuilding the audio failed: ' + job.error);
     if (job?.status === 'queued' || job?.status === 'running') before ??= job;
-    if (job) info.textContent = 'Rebuilding the audio of this karaoke. The preview starts when it is ready…';
+    if (job) {
+      info.textContent = (job.action === 'separate' ? 'Separating the song again.' : 'Rebuilding the audio of this karaoke.')
+        + ' The preview starts when it is ready…';
+    }
     await new Promise(done => setTimeout(done, 1000));
   }
   info.textContent = usual;
+  if (before) await refreshScreen();  // the model may have changed while this page waited
   return true;
 }
 

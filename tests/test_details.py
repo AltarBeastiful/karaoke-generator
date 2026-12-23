@@ -44,7 +44,7 @@ def test_song_numbers_and_the_steps_it_was_made_with(client):
 
 
 def test_says_when_the_stems_came_from_the_cache(client, monkeypatch):
-    def cached_separation(song, cache, report=None):
+    def cached_separation(song, cache, model, report=None, separator=None):
         entry = cache / separate.cache_key(song)
         entry.mkdir(exist_ok=True)
         for name in ("instrumental.wav", "vocals.wav"):
@@ -188,15 +188,18 @@ def test_saves_made_before_the_words_were_listed_are_not_counted(client):
     assert details(client, job_id)["retimed"] is None
 
 
-def test_re_render_and_rebuild_leave_the_record_as_it_was(client):
+def test_a_re_render_leaves_the_record_and_a_rebuild_replaces_only_the_separation(client):
     job_id, before = made(client)
     save(client, job_id, lambda words: words[1].update(start=2.2))
+    assert details(client, job_id)["making"] == before["making"]
     store = client.app.state.store
     (store.dir(job_id) / "instrumental.wav").unlink()
     assert client.get(f"/jobs/{job_id}/player").status_code == 200  # rebuilds the stems
     wait(client, job_id)
     assert (store.dir(job_id) / "instrumental.wav").exists()
-    assert details(client, job_id)["making"] == before["making"]
+    making = details(client, job_id)["making"]
+    assert making["steps"][1:] == before["making"]["steps"][1:]
+    assert making["steps"][0]["model"] == "htdemucs"
 
 
 def test_karaoke_with_no_making_record(client):

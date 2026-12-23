@@ -8,7 +8,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from . import record, review
+from . import record, review, separate
 
 
 def _song(doc: dict) -> dict:
@@ -52,13 +52,11 @@ def _retimed(doc: dict) -> int | None:
     return None if None in saves else len({i for words in saves for i in words})
 
 
-def _options(job_dir: Path) -> dict:
-    """The video's options as saved: an older karaoke has no entry for one added since."""
+def _saved_options(job_dir: Path) -> dict:
     try:
-        saved = json.loads((job_dir / "options.json").read_text())
+        return json.loads((job_dir / "options.json").read_text())
     except (FileNotFoundError, ValueError):
         return {}
-    return {k: saved[k] for k in ("resolution", "guide_vocal", "break_bar") if k in saved}
 
 
 def details(job_dir: Path) -> dict:
@@ -74,4 +72,9 @@ def details(job_dir: Path) -> dict:
     reviewed = [s for s in (making or {}).get("steps", []) if "changes" in s]
     if not doc and reviewed:
         out["review"] = _review({"changes": [c for s in reviewed for c in s["changes"]]})
-    return {"making": making, "options": _options(job_dir), **out}
+    saved = _saved_options(job_dir)
+    # the video's options as saved: an older karaoke has no entry for one added since
+    options = {k: saved[k] for k in ("resolution", "guide_vocal", "break_bar") if k in saved}
+    # the model of the tracks: all there is to say for a karaoke with no making record
+    separation = separate.model_name(saved["model"]) if "model" in saved else None
+    return {"making": making, "options": options, "separation": separation, **out}

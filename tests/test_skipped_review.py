@@ -38,7 +38,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(media, "decode", decode)
     monkeypatch.setattr(media, "make_background", lambda *a, **k: None)
     monkeypatch.setattr(media, "render_video", lambda d, *a, **k: (d / "karaoke.tmp.mp4").write_bytes(b"mp4"))
-    monkeypatch.setattr(separate, "separate", lambda song, cache, report=None: (
+    monkeypatch.setattr(separate, "separate", lambda song, cache, model, report=None, separator=None: (
         write_audio(cache / "inst.wav"), write_audio(cache / "voc.wav")))
     monkeypatch.setattr(vad, "pauses", lambda vocals, sr: [])
     monkeypatch.setattr(align, "align", aligned)

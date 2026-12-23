@@ -31,3 +31,10 @@ def tone():
     env = ((t >= 1) & (t < 2)) | ((t >= 3.5) & (t < 5))
     mono = (sig * env).astype(np.float32)
     return np.stack([mono, mono], axis=1), sr
+
+
+@pytest.fixture(autouse=True)
+def no_modal(monkeypatch):
+    """No test may reach the real Modal with a token the developer happens to have."""
+    for name in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"):
+        monkeypatch.delenv(name, raising=False)

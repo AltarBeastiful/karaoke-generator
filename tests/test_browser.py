@@ -20,6 +20,8 @@ from karaoke import subtitles
 from karaoke.api import create_app
 
 from .conftest import make_doc
+from .test_cleanup import run_out_of_room
+from .test_models import StandIn, stub_the_rest
 
 IN_CI = bool(os.environ.get("CI"))
 if not IN_CI:
@@ -43,6 +45,8 @@ def browser():
 class App:
     """A running app holding one finished job."""
 
+    separator = None  # set by the tests that separate for real
+
     def __init__(self, data, doc):
         self.doc = doc
         self.gate = threading.Event()  # clear it to hold the re-render
@@ -53,7 +57,7 @@ class App:
         self.making.set()
         self.report = ("aligning", None)  # what a held job keeps reporting
         app = create_app(data, run=self._run, rerender=self._rerender, fetch_lyrics=self._fetch_lyrics,
-                         rebuild=self._rebuild)
+                         rebuild=self._rebuild, separator=self.separator)
         self.store = app.state.store
         self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
@@ -1188,7 +1192,7 @@ def test_picking_a_match_gives_the_song_its_artist(page, serve):
 
 def test_a_cleared_karaoke_is_rebuilt_and_the_preview_carries_on(serve, page):
     app = serve()
-    app.store.clean_up(now=time.time() + 31 * 24 * 3600)
+    run_out_of_room(app.store)
     app.gate.clear()
     app.rebuild_error = "out of memory"
     page.goto(app.player)
@@ -1410,6 +1414,20 @@ def test_list_says_a_review_was_skipped_and_why(serve, page):
     expect(entries(page).filter(has_text="Reviewed")).not_to_contain_text("AI review")
     expect(entries(page).filter(has_text="song.mp3")).to_contain_text(
         "AI review skipped: Not logged in · Please run /login")
+
+
+def test_list_and_details_say_where_the_tracks_were_made_and_why_not_on_modal(serve, page):
+    app = serve(reviewed_doc())
+    why = "RuntimeError: spend limit reached"
+    app.store.update(app.job, separation_fallback=why)
+    record_making(app, {"name": "separate", "ai": True, "model": "Kim Mel-Band RoFormer", "seconds": 1700.0,
+                        "cached": False, "where": "server", "fallback": why})
+    page.goto(app.url + "/list")
+    entry = entries(page)
+    expect(entry).to_contain_text("Modal not used: " + why)
+    more(entry).click()
+    expect(entry).to_contain_text("Kim Mel-Band RoFormer · on the server")
+    expect(entry.get_by_text("Modal not used: " + why)).to_have_count(2)
 
 
 @pytest.mark.parametrize("untick", [False, True])
@@ -1903,6 +1921,22 @@ def test_submitting_lands_on_the_list_with_the_song_in_the_queue(serve, page, tm
     assert list(app.store.dir(made["id"]).glob("background_upload.png"))
 
 
+@pytest.mark.parametrize("choice,model", [(None, "htdemucs"), ("Kim", "kim"), ("Duality", "duality")])
+def test_the_form_offers_three_models_with_the_current_one_selected(serve, page, choice, model):
+    app = serve()
+    page.goto(app.url + "/new")
+    group = page.get_by_role("group", name="Separation")
+    expect(group.get_by_role("radio")).to_have_count(3)
+    expect(group.get_by_role("radio", name="Fast")).to_be_checked()
+    if choice:
+        group.get_by_text(choice, exact=True).click()
+    page.locator("input[name=audio]").set_input_files(SONG)
+    page.locator("textarea[name=lyrics]").fill("some words")
+    page.get_by_role("button", name="Make karaoke").click()
+    expect(page).to_have_url(app.url + "/")
+    assert app.http.get("/jobs").json()[0]["options"]["model"] == model
+
+
 def test_a_refused_submit_says_why_and_keeps_what_was_typed(serve, page):
     app = serve()
     page.goto(app.url + "/new")
@@ -1933,7 +1967,7 @@ def test_the_form_is_reached_by_keyboard(serve, page):
     for _ in range(20):
         page.keyboard.press("Tab")
         reached.add(page.evaluate("document.activeElement.name || document.activeElement.textContent.trim()"))
-    assert {"Back to list", "Find lyrics", "lyrics", "audio", "title", "artist", "guide_vocal", "llm_review",
+    assert {"Back to list", "Find lyrics", "lyrics", "audio", "title", "artist", "guide_vocal", "model", "llm_review",
             "Video options", "Make karaoke"} <= reached
 
 
@@ -1991,7 +2025,7 @@ def test_the_preview_says_a_render_was_cancelled_and_offers_save_again(serve, pa
 
 def test_the_preview_says_a_rebuild_was_cancelled(serve, page):
     app = serve()
-    app.store.clean_up(now=time.time() + 31 * 24 * 3600)
+    run_out_of_room(app.store)
     app.gate.clear()
     page.goto(app.player)
     info = page.locator("#info")
@@ -2005,7 +2039,7 @@ def test_the_preview_says_a_second_rebuild_was_cancelled(serve, page):
     app = serve()
     info = page.locator("#info")
     for cancelled in (False, True):
-        app.store.clean_up(now=time.time() + 31 * 24 * 3600)
+        run_out_of_room(app.store)
         app.gate.clear()
         page.goto(app.player)
         expect(info).to_contain_text("Rebuilding")
@@ -2681,3 +2715,75 @@ def test_on_a_phone_how_the_save_goes_is_said_next_to_the_save_button(serve, pho
     assert 0 <= said["left"] and said["right"] <= size[0] and said["bottom"] <= box(phone.locator("#au"))["top"]
     phone.evaluate("document.getElementById('au').pause(); scrollTo(0, document.body.scrollHeight)")
     assert box(word(phone, "word39"))["bottom"] <= box(button(phone, "Start word now"))["top"]
+
+
+def test_the_list_shows_how_much_of_the_storage_limit_is_used(serve, page):
+    app = serve()
+    app.store.max_bytes = 2.5e9
+    with open(app.store.dir(app.job) / "karaoke.mp4", "wb") as f:
+        f.truncate(1_200_000_000)  # sparse: the size without the disk space
+    page.goto(app.url + "/list")
+    expect(page.get_by_text("1.2 GB of 2.5 GB used")).to_be_visible()
+
+
+# ------------------------------------------------- separating again
+@pytest.fixture
+def separator(monkeypatch):
+    """A stand-in for the models and ffmpeg, for the action that goes through the real pipeline."""
+    stub_the_rest(monkeypatch)
+    stand_in = StandIn()
+    monkeypatch.setattr(App, "separator", stand_in)
+    yield stand_in
+    stand_in.gate.set()
+
+
+def test_the_list_separates_a_karaoke_again_with_the_model_chosen(separator, serve, page):
+    app = serve()
+    separator.gate.clear()
+    page.goto(app.url + "/list")
+    more(entries(page)).click()
+    expect(entries(page).get_by_role("button", name="Fast (current)")).to_be_visible()
+    entries(page).get_by_role("button", name="Kim").click()
+    now = page.locator("#now .entry")
+    expect(now).to_contain_text("separating again")
+    expect(now.locator(".track li")).to_have_text(["Decoded", "Separating vocals", "Rendering"])
+    expect(now.get_by_role("button", name="Kim")).to_have_count(0)  # not while it is running
+    separator.gate.set()
+    ready = page.locator("#ready .entry")
+    expect(ready).to_be_visible(timeout=10000)
+    expect(ready.get_by_role("button", name="Kim (current)")).to_be_visible()
+    expect(ready).to_contain_text("Separated with Kim Mel-Band RoFormer")  # it has no making record
+
+
+@pytest.mark.parametrize("cleared", [False, True])
+def test_a_preview_open_while_separating_again_plays_the_new_tracks_after(separator, serve, page, cleared):
+    app = serve()
+    if cleared:
+        for name in ("instrumental.wav", "vocals.wav"):
+            (app.store.dir(app.job) / name).unlink()
+    separator.gate.clear()
+    assert app.http.post(f"/jobs/{app.job}/separate", data={"model": "kim"}).status_code == 202
+    page.goto(app.player)
+    audio = page.locator("#au")
+    if cleared:
+        expect(page.locator("#info")).to_contain_text("Separating the song again")
+    else:
+        expect(audio).to_have_attribute("src", re.compile(r"instrumental\.wav\?v=htdemucs"))
+        expect(page.locator("#toggle")).to_be_enabled()
+    separator.gate.set()
+    expect(audio).to_have_attribute("src", re.compile(r"instrumental\.wav\?v=kim"), timeout=10000)
+    page.get_by_role("button", name="Edit timing").click()
+    expect(audio).to_have_attribute("src", re.compile(r"mix\.wav\?v=kim"))
+
+
+def test_the_sound_wave_is_read_again_after_separating_again(separator, serve, page):
+    app = serve()
+    separator.gate.clear()
+    assert app.http.post(f"/jobs/{app.job}/separate", data={"model": "kim"}).status_code == 202
+    names = requested(page)
+    page.goto(app.player)
+    with page.expect_response("**/wave*"):
+        page.get_by_role("button", name="Edit timing").click()
+    with page.expect_response("**/wave*", timeout=10000):
+        separator.gate.set()
+    assert names.count("wave") == 2

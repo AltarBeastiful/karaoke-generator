@@ -14,7 +14,7 @@ It runs as a small web API (FastAPI) or from the command line. You supply the au
 | Step | AI? | What runs |
 |---|---|---|
 | Decode the upload | no | ffmpeg |
-| Separate vocals / instrumental | **yes** | [Demucs](https://github.com/facebookresearch/demucs) `htdemucs` |
+| Separate vocals / instrumental | **yes** | [Demucs](https://github.com/facebookresearch/demucs) `htdemucs`, or a RoFormer model [you choose](#separation-models) |
 | Find pauses in the singing | no | level threshold on the vocal stem (`karaoke/vad.py`) |
 | Time every word | **yes, partly** | Meta's MMS forced-alignment model (torchaudio) gives per-frame letter probabilities; a CTC Viterbi pass (`karaoke/align.py`, plain numpy) places the known letters over the whole song |
 | Timing rules | no | words don't straddle pauses, a word fills for as long as it is held (until the next pause or the next word), line splitting, sections (`karaoke/align.py`, `karaoke/timing.py`) |
@@ -26,13 +26,14 @@ It runs as a small web API (FastAPI) or from the command line. You supply the au
 Requirements: Python 3.10+, ffmpeg built with libass, fontconfig. Inter is used if installed, otherwise DejaVu Sans.
 
 ```bash
-pip install -e ".[ml]"           # the [ml] extra pulls in PyTorch, torchaudio and Demucs
-karaoke fetch-models              # optional: download the two models now (~1.3 GB)
+pip install -e ".[ml]"           # the [ml] extra pulls in PyTorch, torchaudio, Demucs and audio-separator
+karaoke fetch-models              # optional: download the models now (~4 GB)
 
 # one song from the command line
 karaoke make song.mp3 lyrics.txt -o out --title "My Song" --artist "Me" --guide 0.12
 # -> out/karaoke.mp4, out/karaoke.ass, out/timing.json, out/instrumental.wav, out/vocals.wav
 # add --no-break-bar to leave out the break bar (on by default)
+# add --model kim or --model duality for a better, much slower separation
 
 # edit out/timing.json by hand, then re-render without re-running the models
 karaoke render out
@@ -43,7 +44,23 @@ karaoke serve --port 8000
 
 `lyrics.txt` is one sung line per line. Blank lines and labels like `[Chorus]` start a new on-screen section; they are optional, because sections are also detected from gaps in the singing.
 
-Model weights are fetched on first use from `dl.fbaipublicfiles.com` (Demucs) and `download.pytorch.org` (alignment model).
+Model weights are fetched on first use from `dl.fbaipublicfiles.com` (Demucs), GitHub (RoFormer models, through [audio-separator](https://github.com/nomadkaraoke/python-audio-separator)) and `download.pytorch.org` (alignment model). `diffq`, which audio-separator needs, has no wheel for Python 3.12: installing the `[ml]` extra there needs a C compiler.
+
+### Separation models
+
+Each new karaoke is separated with the model chosen on the form (**Separation**), in the API (`model`) or on the command line (`--model`):
+
+| Form | `model` | |
+|---|---|---|
+| Fast | `htdemucs` (default) | Demucs |
+| Kim | `kim` | Kim Mel-Band RoFormer |
+| Duality | `duality` | unwa's Mel-Band RoFormer InstVoc Duality v2 |
+
+The RoFormer models sound better and take many times longer on a processor: on the 2-core server, Kim took 29 minutes for a song of just under 4 minutes. They report no progress, so the list shows the step without a percentage.
+
+With `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` set, the server runs the two RoFormer models on a GPU at [Modal](https://modal.com) instead (setup: [deploy/README.md](deploy/README.md#modal)); `htdemucs` stays on the server. When a call to Modal fails for any reason, the server's processor does the work, and the list and the karaoke's details say why. Cancelling the karaoke cancels the call. The command line always uses the computer it runs on.
+
+A finished karaoke can be separated again with another model, or back with the current one: **⋯** on the list, or `POST /jobs/{id}/separate`. The lyrics, word timings and your edits are kept and the video is rendered again. The earlier video and tracks stay until the new ones are ready, also if it fails or you cancel.
 
 ### Docker
 
@@ -59,17 +76,19 @@ The image includes the Claude Code CLI for the optional AI review. To let it use
 | Method | Path | |
 |---|---|---|
 | `POST` | `/lyrics/search` | multipart form, all optional: `audio` (file), `title`, `artist`. Returns the `artist` and `title` searched for (yours, else from the file's tags, else from its `Artist - Title` name) and up to 8 `matches` with their `lyrics`: those under that artist and title first, then by closeness to the audio's duration. A match is `exact` when the names agree and the duration is within 5 s; the upload form fills in only an exact one and otherwise lists them to pick from, and a picked match also gives its artist if you typed none. Only the artist and title are sent to LRCLIB |
-| `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `background` (image file). Returns `202` with the job. |
+| `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `model` (`htdemucs`, the default, `kim` or `duality`), `background` (image file). Returns `202` with the job. |
 | `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`/`cancelled`), `stage`, `fraction` (of the current step, where it can be measured), `started` and `elapsed` while running, `position` in the queue, `cancelling`, `cancelled_at` (when it was last cancelled), `error`, `review` (flagged words), `changes`, `review_skipped` (why the AI review could not run, else `null`), `files`, `player` |
-| `POST` | `/jobs/{id}/cancel` | stops a queued or running job (`409` for any other). A new karaoke ends as `cancelled`; a re-render or rebuild puts back the outcome it had, and saved timing edits stay. A step that reports rarely takes a moment to stop, with `cancelling` true meanwhile |
+| `POST` | `/jobs/{id}/cancel` | stops a queued or running job (`409` for any other). A new karaoke ends as `cancelled`; a re-render, rebuild or separating again puts back the outcome it had, and saved timing edits stay. A step that reports rarely takes a moment to stop, with `cancelling` true meanwhile |
 | `GET` | `/jobs/{id}/timing` | the timing document |
 | `PUT` | `/jobs/{id}/timing` | corrected timing document → validated, then **re-render only** (no AI, ~1 min) |
+| `POST` | `/jobs/{id}/separate` | form field `model`: new tracks by that model, then a re-render; the timing document is unchanged. `202` with the job (`action` `separate`); `409` while it is queued or running, or if it never got as far as timing |
 | `GET` | `/jobs/{id}/details` | how it was made (`making`: each step's time, model, and the AI review's cost and tokens), what the review changed, the video options as saved, the song's numbers, flagged words by reason, the lowest-confidence word and how many words you retimed. `null` where nothing was saved |
 | `GET` | `/jobs/{id}/wave` | the sound wave of the vocals: `{"peaks": [...]}`, the loudest sample (0 to 1) of every 10 ms |
 | `GET` | `/jobs/{id}/files/{name}` | `karaoke.mp4`, `karaoke.ass`, `timing.json`, `instrumental.wav`, `vocals.wav`, `mix.wav` (the two together), `lyrics_used.txt` |
 | `GET` | `/jobs/{id}/player` | instant browser preview of the video, as a 16:9 picture: the instrumental with the lines of `timing.json` in the same four positions, shown and hidden at the same times, each word filling from its start to its end, flagged words outlined, the sliding run-up bar and the break bar. A save brings it up to date. The title card and "instrumental" label are only in the video. **Edit timing** lists every line so you can move word starts and ends and re-render |
-| `GET` | `/` (also `/list`) | the list: the karaoke being processed (its steps, how far the current one is, the time elapsed), the waiting ones in order, then the finished ones, newest first. Cancel what is queued or running; download, preview, edit timing (the pencil icon, or **N to check**, opens the preview page in edit mode), and under **⋯** the **Details** (what `/jobs/{id}/details` returns) and delete. Takes `?key=`, which the browser remembers |
+| `GET` | `/` (also `/list`) | the list: the karaoke being processed (its steps, how far the current one is, the time elapsed), the waiting ones in order, then the finished ones, newest first. Cancel what is queued or running; download, preview, edit timing (the pencil icon, or **N to check**, opens the preview page in edit mode), and under **⋯** the **Details** (what `/jobs/{id}/details` returns), **Separate again** and delete. Takes `?key=`, which the browser remembers |
 | `GET` | `/new` | the form for a new karaoke |
+| `GET` | `/storage` | `used` (bytes everything stored takes) and `limit`. `POST /jobs` answers `507` when what cannot be cleared reaches the limit |
 | `GET` | `/jobs` · `DELETE /jobs/{id}` · `GET /health` | |
 
 ```bash
@@ -85,17 +104,23 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_DATA` | `./data` | jobs and the stem cache |
 | `KARAOKE_API_KEY` | unset | when set, required as `X-API-Key` header (or `?key=` for browser links). A browser that gave it keeps it in a cookie for a year and is not asked again |
 | `KARAOKE_FAILED_DAYS` | `7` | days after which a failed karaoke with no video is removed |
-| `KARAOKE_CACHE_DAYS` | `30` | days unused after which vocals and instrumental are cleared; opening the preview rebuilds them |
+| `KARAOKE_STORAGE_GB` | `40` | limit on everything in the data folder, in GB of 10⁹ bytes; see [Storage](#storage) |
 | `KARAOKE_MAX_SECONDS` | `720` | longest accepted song |
 | `KARAOKE_MAX_UPLOAD_MB` | `80` | largest accepted upload |
 | `KARAOKE_LLM_CMD` | `claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence` | command used when a karaoke asks for `llm_review` |
 | `KARAOKE_LLM_TIMEOUT` | `180` | seconds |
-| `KARAOKE_DEMUCS_MODEL` | `htdemucs` | any Demucs model name |
+| `KARAOKE_DEMUCS_MODEL` | `htdemucs` | the Demucs model the `htdemucs` choice runs: any Demucs model name |
+| `AUDIO_SEPARATOR_MODEL_DIR` | `~/.cache/audio-separator` | where the RoFormer models are kept |
+| `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | unset | a [Modal](deploy/README.md#modal) token: with both set, `kim` and `duality` run there |
 | `KARAOKE_VERSION` | the checkout's git commit | the app version shown in a karaoke's details; set when the Docker image is built (`--build-arg KARAOKE_VERSION=...`) |
 
-Stems are cached by a hash of the decoded audio, so re-timing or re-styling a song never runs Demucs again.
+Stems are cached by model and a hash of the decoded audio, so re-timing or re-styling a song never separates it again, and another model separates it afresh.
 
-Each full run also writes `making.json` beside the timing document: the app version and, per step, its duration and model. Re-rendering and rebuilding leave it alone.
+### Storage
+
+Everything in the data folder counts towards a limit of 40 GB (`KARAOKE_STORAGE_GB`), and the list shows how much of it is used. Vocals and instrumental are kept while there is room. When there is not, they are cleared: those made by `htdemucs` first, then those of Kim and Duality, the least recently used first within each. Those of queued and running karaoke are left alone. Opening the preview of a cleared karaoke makes them again with the same model. Videos, uploaded songs and timing are never removed automatically; once they alone reach the limit, new uploads are refused until you delete a karaoke. A failed karaoke with no video is still removed after 7 days.
+
+Each full run also writes `making.json` beside the timing document: the app version and, per step, its duration and model, and for the separation where it ran. Re-rendering leaves it alone; separating again and remaking cleared tracks replace the separation step.
 
 ## The timing document and the review list
 
