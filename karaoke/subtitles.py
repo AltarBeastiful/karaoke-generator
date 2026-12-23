@@ -43,7 +43,7 @@ COUNT_STEP = 62  # px between dots
 COUNT_ABOVE = 84  # px from the centre of a line up to its dots
 RUNUP_TIME = 1.5  # seconds the run-up bar takes to grow
 RUNUP_MIN_SILENCE = RUNUP_TIME  # a line gets one after this much silence, so it never starts over singing
-RUNUP_LEN, RUNUP_H = 144, 20  # px: its full length, the same for every line, so it grows at one speed
+RUNUP_LEN, RUNUP_H = 144, 36  # px: its full length, the same for every line, so it grows at one speed
 # a line with a run-up bar is kept narrow enough for the whole bar to be on screen
 RUNUP_TEXT_W = min(MAX_TEXT_W, W - 2 * (RUNUP_LEN + 8))
 BAR_DELAY = 0.3  # seconds between the last line clearing and the break bar
