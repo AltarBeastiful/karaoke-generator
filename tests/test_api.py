@@ -137,6 +137,33 @@ def test_api_key(client, monkeypatch):
     assert client.get("/health").status_code == 200
 
 
+@pytest.mark.parametrize("how", [{"headers": {"X-API-Key": "s3 cr&t;"}}, {"params": {"key": "s3 cr&t;"}}])
+def test_a_key_given_once_is_kept_in_a_cookie(client, monkeypatch, how):
+    monkeypatch.setenv("KARAOKE_API_KEY", "s3 cr&t;")
+    client.base_url = "https://testserver"
+    set_cookie = client.get("/jobs", **how).headers["set-cookie"].lower()
+    for flag in ("httponly", "secure", "samesite=lax", "max-age=31536000"):
+        assert flag in set_cookie
+    assert client.get("/jobs").status_code == 200
+    # a link with an old key does not lock out someone who has the right one
+    assert client.get("/jobs?key=old").status_code == 200
+
+
+def test_the_cookie_does_not_let_another_site_change_anything(client, monkeypatch):
+    monkeypatch.setenv("KARAOKE_API_KEY", "s3cret")
+    client.get("/jobs?key=s3cret")
+    for site in ("cross-site", "same-site"):
+        assert client.delete("/jobs/nope", headers={"Sec-Fetch-Site": site}).status_code == 401
+    assert client.delete("/jobs/nope").status_code == 401  # nothing says where it comes from
+    assert client.delete("/jobs/nope", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 404
+
+
+def test_a_wrong_key_sets_no_cookie(client, monkeypatch):
+    monkeypatch.setenv("KARAOKE_API_KEY", "s3cret")
+    assert "set-cookie" not in client.get("/jobs?key=no").headers
+    assert client.get("/jobs").status_code == 401
+
+
 def test_delete(client):
     job_id = submit(client).json()["id"]
     wait(client, job_id)

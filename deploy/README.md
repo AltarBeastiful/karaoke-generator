@@ -25,6 +25,7 @@ ssh second cat karaoke-generator.env
 ```
 
 Paste it into the form's "API key" field. Links opened in the browser carry it as `?key=`.
+Once given, the browser keeps it in a cookie for a year. Changing the key asks everyone again.
 
 ## Resources
 

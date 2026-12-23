@@ -1683,6 +1683,22 @@ def test_a_key_from_a_link_is_remembered(serve, page, monkeypatch):
     expect(entries(page)).to_have_count(1)
 
 
+def test_an_entered_key_also_opens_plain_links(serve, page, monkeypatch):
+    monkeypatch.setenv("KARAOKE_API_KEY", "s3cret")
+    app = serve()
+    page.goto(app.url + "/new")
+    page.get_by_label("API key").fill("s3cret")
+    page.get_by_label("API key").press("Enter")
+    expect(page.get_by_label("API key")).to_be_hidden()
+    assert page.goto(app.player).status == 200  # a bookmark, without ?key=
+    # even once the browser has dropped what the pages stored
+    page.goto(app.url + "/new")
+    page.evaluate("localStorage.clear()")
+    page.goto(app.url)
+    expect(entries(page)).to_have_count(1)
+    expect(page.get_by_label("API key")).to_be_hidden()
+
+
 # --------------------------------------------------------------- the form
 
 

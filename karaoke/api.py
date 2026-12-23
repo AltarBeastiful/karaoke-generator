@@ -19,6 +19,7 @@ GET    /fonts/{name}            the pages' fonts
 GET    /default-background.png  what a video looks like behind the lyrics when no image is uploaded
 
 Set KARAOKE_API_KEY to require an "X-API-Key" header (or ?key= for links opened in a browser).
+A browser that gave it either way keeps it in a cookie for a year, and is not asked again.
 """
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote, unquote
 from typing import Callable
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -58,6 +60,9 @@ MAX_IMAGE = 15 * 1024 * 1024
 MAX_LYRICS = 20000
 
 Runner = Callable[[str, Path, Callable[[str], None]], None]
+
+
+COOKIE = "karaoke_key"
 
 
 def create_app(data_dir: str | Path | None = None, run: Runner | None = None, rerender: Runner | None = None,
@@ -109,9 +114,26 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         key = os.environ.get("KARAOKE_API_KEY")
         if not key:
             return
-        given = request.headers.get("x-api-key") or request.query_params.get("key") or ""
-        if not secrets.compare_digest(given.encode(), key.encode()):
+
+        def right(given: str | None) -> bool:
+            return secrets.compare_digest((given or "").encode(), key.encode())
+
+        if right(request.headers.get("x-api-key")) or right(request.query_params.get("key")):
+            request.state.key = key
+            return
+        # The browser sends the cookie by itself, also on another site's behalf: to change
+        # something with it, the browser must say the request comes from these pages.
+        ours = request.method in ("GET", "HEAD") or request.headers.get("sec-fetch-site") == "same-origin"
+        if not (ours and right(unquote(request.cookies.get(COOKIE, "")))):
             raise HTTPException(401, "missing or wrong API key")
+
+    @app.middleware("http")
+    async def keep_key(request: Request, call_next):
+        response = await call_next(request)
+        if key := getattr(request.state, "key", None):
+            response.set_cookie(COOKIE, quote(key, safe=""), max_age=365 * 24 * 3600, httponly=True,
+                                samesite="lax", secure=request.url.scheme == "https")
+        return response
 
     def job_or_404(job_id: str) -> dict:
         try:

@@ -82,7 +82,7 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | Variable | Default | |
 |---|---|---|
 | `KARAOKE_DATA` | `./data` | jobs and the stem cache |
-| `KARAOKE_API_KEY` | unset | when set, required as `X-API-Key` header (or `?key=` for browser links) |
+| `KARAOKE_API_KEY` | unset | when set, required as `X-API-Key` header (or `?key=` for browser links). A browser that gave it keeps it in a cookie for a year and is not asked again |
 | `KARAOKE_FAILED_DAYS` | `7` | days after which a failed karaoke with no video is removed |
 | `KARAOKE_CACHE_DAYS` | `30` | days unused after which vocals and instrumental are cleared; opening the preview rebuilds them |
 | `KARAOKE_MAX_SECONDS` | `720` | longest accepted song |
