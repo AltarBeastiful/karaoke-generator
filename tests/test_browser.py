@@ -2119,6 +2119,47 @@ def test_the_preview_says_a_render_was_cancelled_and_offers_save_again(serve, pa
     expect(save_button(page)).to_be_enabled()
 
 
+def test_a_cancel_that_lands_before_the_page_first_asks_about_the_render_is_still_told(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 1)
+    app.gate.clear()
+
+    def cancelled_at_once(route):
+        if route.request.method != "PUT":
+            return route.fallback()
+        answer = route.fetch()
+        assert app.http.post(f"/jobs/{app.job}/cancel").status_code == 200
+        while app.http.get(f"/jobs/{app.job}").json()["status"] != "done":
+            app.making.wait(0.01)
+        route.fulfill(response=answer)
+
+    page.route("**/timing*", cancelled_at_once)
+    save_button(page).click()
+    expect(status(page)).to_contain_text("cancelled")
+    expect(save_button(page)).to_be_enabled()
+
+
+def test_the_preview_says_a_render_that_ended_before_it_first_asked_was_cancelled(serve, page):
+    app = serve()
+    app.gate.clear()
+    assert app.http.put(f"/jobs/{app.job}/timing", json=app.doc).status_code == 202
+    looks = []
+
+    def cancelled_after_the_look_that_starts_following(route):
+        answer = route.fetch()
+        looks.append(answer.json()["status"])
+        if len(looks) == 2:  # the first only says whether the audio has to be rebuilt
+            assert app.http.post(f"/jobs/{app.job}/cancel").status_code == 200
+            while app.http.get(f"/jobs/{app.job}").json()["status"] != "done":
+                app.making.wait(0.01)
+        route.fulfill(response=answer)
+
+    page.route(re.compile(rf"/jobs/{app.job}(\?[^/]*)?$"), cancelled_after_the_look_that_starts_following)
+    page.goto(app.player)
+    expect(page.locator("#preview-status")).to_contain_text("cancelled")
+
+
 def test_the_preview_says_a_rebuild_was_cancelled(serve, page):
     app = serve()
     run_out_of_room(app.store)
@@ -2943,6 +2984,19 @@ def test_pinned_words_are_marked_in_the_lyrics_and_on_the_timeline(serve, page):
     assert not marked_pinned(others.filter(has_text="there"))
     word(page, "there").click()
     assert not marked_pinned(page.locator("#block"))
+
+
+def test_the_view_stays_on_the_word_when_it_is_nudged_twice_before_the_replay_starts(serve, page):
+    edit(page, serve())
+    word(page, "my").click()
+    # both in one task: the second finds the replay of the first asked for, and not yet started
+    page.evaluate("""() => {
+        for (let i = 0; i < 2; i++) document.body.dispatchEvent(
+            new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}));
+    }""")
+    before = box(page.locator("#others .block").filter(has_text="hello"))
+    page.wait_for_function("document.querySelector('audio').currentTime > 3.2")
+    assert box(page.locator("#others .block").filter(has_text="hello")) == before
 
 
 def checked_doc():

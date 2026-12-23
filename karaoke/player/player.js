@@ -700,7 +700,7 @@ function playPause() {
 function replay(followIt = true) {
   if (!selected) return;
   follow = followIt;
-  held = !followIt && au.paused;
+  held = !followIt && (au.paused || held);  // an earlier edit's replay may not have started yet
   au.currentTime = Math.max(0, lines[selected.line][0].data.start - LEAD);
   au.play().catch(() => {});
 }
@@ -757,8 +757,10 @@ async function save() {
   say('Saving…');
   show();
   let sentWords, before;  // what goes out, and what was saved until then
+  let job;  // as it was before this save: its render may be cancelled before the page first asks about it
   try {
     await pullServerEnds();
+    job = await getJSON(C.job);
     const sent = new Set(history);
     sentWords = sending();
     before = words.map(w => ({saved: w.saved, end: savedEnd(w), listed: listed(w), changed: differs(w)}));
@@ -786,7 +788,7 @@ async function save() {
     console.error(e);
   });
   show();
-  await followRender();
+  await followRender(false, job);
   if (renderFailed) unsave(sentWords, before);
 }
 
@@ -803,16 +805,17 @@ function unsave(sent, before) {
   show();
 }
 
-// Follow the job until its render is over. `refused` says a save was turned down because of it.
-async function followRender(refused) {
+// Follow the job until its render is over. `refused` says a save was turned down because of it. `before` is the
+// job as last seen before that render was over, if it was.
+async function followRender(refused, before) {
   rendering = true;
   show();
-  let job, before;  // the job as first seen with the render not ended
+  let job;
   for (;;) {
     try {
       job = await getJSON(C.job);
       if (job.status !== 'queued' && job.status !== 'running') break;
-      if (!before && !$('status').textContent) say('Rendering the new video…');
+      if (!$('status').textContent) say('Rendering the new video…');
       before ??= job;
     } catch (e) {
       if (e.status && e.status < 500) {
@@ -1154,5 +1157,5 @@ rebuilt().then(async ready => {
   if (location.hash === '#edit') $('toggle').click();  // the list's links to the editor
   requestAnimationFrame(tick);
   // a render may be under way, or the last one may have failed
-  getJSON(C.job).then(job => { if (job.status !== 'done') followRender(); }).catch(() => {});
+  getJSON(C.job).then(job => { if (job.status !== 'done') followRender(false, job); }).catch(() => {});
 });
