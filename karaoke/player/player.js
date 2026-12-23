@@ -28,10 +28,32 @@ let saving = false, rendering = false, renderFailed = false;
 let stale = false;    // the last save could not bring the page's ends and bars up to date
 
 const ms = x => Math.round(x * 1000) / 1000;
-// the fields every edit may change, for undo; a change of end records the end as well
+
+// What an edit changes, and what of it is saved. Every edit may change a word's start, flags and checked. Its end
+// is apart: the server recalculates ends, and takes one that differs from its own for set by hand. So each word has
+// `serverEnd`, the end as the server has it: any other end here was set on this page and is not saved yet.
 const editable = w => ({start: w.data.start, flags: w.data.flags, checked: w.data.checked});
+const editableWithEnd = w => ({...editable(w), end: w.data.end, end_set: w.data.end_set});  // for a change of end
 const snapshot = w => JSON.stringify(editable(w));
-const dirty = () => words.some(w => snapshot(w) !== w.saved || w.data.end !== w.serverEnd);
+const endUnsaved = w => w.data.end !== w.serverEnd;
+const dirty = () => words.some(w => snapshot(w) !== w.saved || endUnsaved(w));
+// undo: put back a word's fields as they were before an edit
+function restore(w, fields) {
+  Object.assign(w.data, fields);
+  // only an end set by hand is ours to keep: the server may have recalculated any other since
+  if (!w.data.end_set) w.data.end = w.serverEnd;
+}
+// the server's end for a word: taken unless one was set here since the last save
+function adoptServerEnd(w, end) {
+  if (!endUnsaved(w)) w.data.end = end;
+  w.serverEnd = end;
+}
+// what a save is about to send of each word, and the note that it arrived
+const sending = () => words.map(w => ({snapshot: snapshot(w), end: w.data.end}));
+function markSaved(sent) {
+  words.forEach((w, i) => { w.saved = sent[i].snapshot; w.serverEnd = sent[i].end; });
+}
+
 const flagKeys = d => new Set((d.review || []).map(r => r.line + ':' + r.word));
 
 async function getJSON(url, options) {
@@ -54,7 +76,7 @@ function build() {
       const w = {data, line: li, key: li + ':' + wi, i: words.length,
                  span: document.createElement('span'), button: document.createElement('button')};
       w.saved = snapshot(w);
-      w.serverEnd = data.end;  // any other end here was set by hand and is not saved yet
+      w.serverEnd = data.end;
       w.span.textContent = data.text;
       w.fill = w.button.appendChild(document.createElement('span'));
       w.fill.className = 'fill';
@@ -149,7 +171,7 @@ function nudgeEnd(direction) {
   const within = t => ms(Math.max(least, Math.min(t, most)));
   const shown = within(w.data.end), end = within(shown + direction * STEP);
   if (end === shown) return;
-  history.push([[w, {...editable(w), end: w.data.end, end_set: w.data.end_set}]]);
+  history.push([[w, editableWithEnd(w)]]);
   Object.assign(w.data, {end, end_set: true});
   markChecked(w);
   show();
@@ -192,11 +214,7 @@ function replay() {
 }
 
 function undo() {
-  for (const [w, fields] of history.pop() || []) {
-    Object.assign(w.data, fields);
-    // only an end set by hand is ours to keep: the server may have recalculated any other since
-    if (!w.data.end_set) w.data.end = w.serverEnd;
-  }
+  for (const [w, fields] of history.pop() || []) restore(w, fields);
   show();
 }
 
@@ -211,15 +229,11 @@ function nextFlagged() {
 }
 
 // Take the server's end times and review list, keeping the starts, and the ends set here since
-// the last save, as they are. The server takes an end that differs from its own for one set by
-// hand, so ends must never go stale.
+// the last save, as they are. Ends must never go stale: see serverEnd above.
 async function pullServerEnds() {
   const server = await getJSON(C.timing);
   const theirs = server.lines.flatMap(l => l.words);
-  if (theirs.length === words.length) words.forEach((w, i) => {
-    if (w.data.end === w.serverEnd) w.data.end = theirs[i].end;
-    w.serverEnd = theirs[i].end;
-  });
+  if (theirs.length === words.length) words.forEach((w, i) => adoptServerEnd(w, theirs[i].end));
   flagged = flagKeys(server);
 }
 
@@ -239,10 +253,10 @@ async function save() {
   show();
   try {
     await pullServerEnds();
-    const sent = new Set(history), sentWords = words.map(snapshot), sentEnds = words.map(w => w.data.end);
+    const sent = new Set(history), sentWords = sending();
     await getJSON(C.timing, {method: 'PUT', headers: {'Content-Type': 'application/json'},
                              body: JSON.stringify(doc)});
-    words.forEach((w, i) => { w.saved = sentWords[i]; w.serverEnd = sentEnds[i]; });
+    markSaved(sentWords);
     history = history.filter(edit => !sent.has(edit));
   } catch (e) {
     say('Not saved: ' + e.message + '. Your changes are kept.');
@@ -299,10 +313,28 @@ async function followRender(refused) {
 // how far something that fades in from `from` and out until `to` is visible at time t
 const faded = (t, from, fadeIn, to, fadeOut) => Math.max(0, Math.min(1, (t - from) / fadeIn, (to - t) / fadeOut));
 
+// The opacity along a run-up bar faded to `f`, from its front back to its tail, `length` long and with `edge` before
+// the front. The video stacks boxes that all end at the front and fades each of them, which is not a fade of the
+// whole: this stacks the same opacities, so the bar comes and goes as it does there.
+function stacked(f, length, edge, steps, px) {
+  let clear = 1;  // how much shows through the boxes so far
+  const under = [];
+  for (let k = 0; k < steps; k++) {
+    clear *= 1 - f / (steps - k);
+    under.push(1 - clear);  // where k + 1 boxes overlap
+  }
+  const stops = [];
+  for (let k = steps - 1; k >= 0; k--) {  // the front has them all
+    const from = k === steps - 1 ? 0 : edge + length * (1 - (k + 1) / steps);
+    stops.push(`rgb(0 0 0 / ${ms(under[k])}) ${from * px}px ${(edge + length * (1 - k / steps)) * px}px`);
+  }
+  return `linear-gradient(to left, ${stops.join(', ')})`;
+}
+
 // Draw the run-up bar of one position at time t, in the video's px. Its front slides to the line's first
 // letter, the tail behind it but never behind where the travel started; then the tail catches up.
 function runUp(bar, n, t) {
-  const {time, travel, tail, shrink, fadeIn, edge} = C.runUp;
+  const {time, travel, tail, shrink, fadeIn, edge, steps} = C.runUpShape;
   const i = C.lines.findIndex(l => l.slot === n && l.runUp && t >= l.runUp.at - time && t < l.runUp.at + shrink);
   const word = i >= 0 && lines[i]?.[0].span;
   bar.style.opacity = 0;
@@ -322,10 +354,10 @@ function runUp(bar, n, t) {
     from = front - length;
   }
   Object.assign(bar.style, {
-    opacity, left: from * px + 'px', width: (front - from + edge) * px + 'px',
+    opacity: 1, left: from * px + 'px', width: (front - from + edge) * px + 'px',
     top: (y - edge) * px + 'px', height: (h + 2 * edge) * px + 'px',
     borderWidth: [edge, edge, edge, 0].map(e => e * px + 'px').join(' '),
-    maskSize: (length + edge) * px + 'px 100%',  // the fade is of the whole bar, also what is not yet out
+    maskImage: stacked(opacity, length, edge, steps, px),  // of the whole bar, also what is not yet out
   });
 }
 
@@ -344,11 +376,11 @@ function preview(t) {
     runUp(runUps[n], n, t);  // once the line is laid out, to measure where it starts
   });
   // full at its end, then out as the lyrics come, as in the video
-  const bar = C.bars.find(b => t >= b.start && t < b.end + C.fade), box = $('bar');
-  box.style.opacity = bar ? faded(t, bar.start, C.barFade, bar.end + C.fade, C.fade) : 0;
+  const bar = C.bars.find(b => t >= b.start && t < b.full + C.fade), box = $('bar');
+  box.style.opacity = bar ? faded(t, bar.start, C.barFade, bar.full + C.fade, C.fade) : 0;
   if (!bar) return;
   box.style.top = 100 * bar.y / C.height + '%';
-  $('fill').style.width = 100 * Math.min(1, (t - bar.start) / (bar.end - bar.start)) + '%';
+  $('fill').style.width = 100 * Math.min(1, (t - bar.start) / (bar.full - bar.start)) + '%';
 }
 
 // put the track in the player, keeping the place in the song and whether it is playing

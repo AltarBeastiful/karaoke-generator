@@ -264,7 +264,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                                          "or was its audio cleared? Opening the preview rebuilds it)")
             old = json.loads((d / "timing.json").read_text(encoding="utf-8"))
             try:
-                timing.recompute_ends(doc, old)  # before validating: a start may have passed its old end
+                timing.settle_ends(doc, old)  # before validating: a start may have passed its old end
                 doc = timing.validate(doc, duration=old["duration"])
             except (ValueError, timing.TimingError) as e:
                 raise HTTPException(400, f"invalid timing: {e}") from None
@@ -313,8 +313,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         doc = json.loads((d / "timing.json").read_text(encoding="utf-8"))
         opts = pipeline.Options.load(d)
         key = request.query_params.get("key", "")
-        style = subtitles.Style(font=opts.font, highlight=opts.highlight)
-        return web.player_html(job_id, key, subtitles.screen(doc, style, opts.break_bar), opts.highlight)
+        style = subtitles.Style(font=opts.font, highlight=opts.highlight, text=opts.text_color)
+        return web.player_html(job_id, subtitles.screen(doc, style, opts.break_bar), key)
 
     @app.delete("/jobs/{job_id}", status_code=204, dependencies=[Depends(auth)])
     def delete_job(job_id: str):

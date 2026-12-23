@@ -52,6 +52,7 @@ Lines sit in one block around the middle of the screen, and the next pair comes 
 **Positions**
 
 - Four evenly spaced line positions, centred vertically, about 140 to 150 px apart at 1080p. A pair uses the top two or the bottom two, alternating as today. A line alone in its pair takes the top one of the two.
+- After a break that has a break bar, the returning pair takes the top two positions, clear of where the bar was, and the alternation goes on from there. With the bar off, or after a shorter break, pairs alternate as before.
 - The title card, "instrumental" label and break bar must stay clear of whatever is on screen with them.
 
 **When lines show and leave**

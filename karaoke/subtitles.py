@@ -2,16 +2,17 @@
 
 Layout follows the usual karaoke conventions: lines go up two at a time, read top
 then bottom, in one block around the middle of the screen, the pairs alternating
-between its upper and lower half, and the line being sung fills word by word (\\kf).
+between its upper and lower half (after a break
+bar the returning pair takes the upper half, clear of where the bar was), and the line being sung fills word by word (\\kf).
 The next pair comes up shortly before it is needed (NEXT_EARLY), so the singer
 usually reads two lines; a sung pair leaves once the next has started, or shortly
 after its last word before a break. A line sung after a silence
 (RUNUP_MIN_SILENCE) gets a run-up bar: a short bar that slides towards the line, touches its first letter
-as that word starts, then shrinks into it. After a break the lines come up first
-(LEAD_IN). A title card covers a long intro and the outro, and an "instrumental" label
-covers long breaks. A break bar fills during a break of BAR_MIN_BREAK or more, alone on screen: it is
-full BAR_LEAD before the first word and fades out as the lyrics fade in. Coordinates are for 1920x1080; libass scales them to the real
-video size.
+as that word starts, then shrinks into it. A break bar fills during a break of BAR_MIN_BREAK or more, alone
+on screen: it is full BAR_LEAD before the first word, when the lines start to fade in, and fades out as they
+do. After a shorter break, or with the bar turned off, the lines come up LEAD_IN before the first word. A
+title card covers a long intro and the outro, and an "instrumental" label covers long breaks. Coordinates
+are for 1920x1080; libass scales them to the real video size.
 """
 from __future__ import annotations
 
@@ -70,6 +71,16 @@ def ass_color(hex_rgb: str, alpha: int = 0) -> str:
         raise ValueError(f"not a #RRGGBB colour: {hex_rgb!r}")
     rr, gg, bb = m.group(1)[0:2], m.group(1)[2:4], m.group(1)[4:6]
     return f"&H{alpha:02X}{bb}{gg}{rr}".upper()
+
+
+def _inline_colour(colour: str) -> str:
+    """An &HAABBGGRR colour as an override tag such as \\1c takes it: &HBBGGRR, without the alpha."""
+    return colour[:2] + colour[4:]
+
+
+def _css_colour(hex_rgb: str) -> str:
+    """A colour as CSS takes it: the "#" an ASS colour may omit is needed there."""
+    return "#" + hex_rgb.strip().lstrip("#")
 
 
 @lru_cache(maxsize=8)
@@ -160,7 +171,8 @@ def line_windows(lines: list[dict], break_bar: bool = True) -> list[tuple[float,
     """(show, hide, slot) for every line, with no two lines in the same slot at once.
 
     Lines go up in pairs (the last of an odd section alone), and each pair takes the
-    other half of the block from the one before. The slot indexes SLOT_Y."""
+    other half of the block from the one before, except that the pair after a break
+    bar takes the upper half. The slot indexes SLOT_Y."""
     pairs: list[list[int]] = []
     for i, ln in enumerate(lines):
         if pairs and len(pairs[-1]) == 1 and lines[pairs[-1][0]].get("section", 0) == ln.get("section", 0):
@@ -174,26 +186,30 @@ def line_windows(lines: list[dict], break_bar: bool = True) -> list[tuple[float,
 
     show: list[float] = []
     hide: list[float] = []
+    halves: list[int] = []  # 0 for the upper half of the block, 1 for the lower
     opening = 0.0  # when the current section's first pair is due
     for n in range(len(pairs)):
+        alone = break_bar and _has_break_bar(lines, pairs[n][0])  # after the bar, not with it
+        half = 0 if alone or not n else 1 - halves[n - 1]
         if not n or section[n] != section[n - 1]:
-            alone = break_bar and _has_break_bar(lines, pairs[n][0])  # after the bar, not with it
             opening = up = first[n] - (BAR_LEAD if alone else LEAD_IN)
         else:  # just in time, so that the singer usually reads two lines
             up = max(opening, first[n] - NEXT_EARLY - FADE)
         stays = n + 1 < len(pairs) and section[n + 1] == section[n]
         hide.append(first[n + 1] + FADE if stays else end[n] + LINGER)
-        if n >= 2:  # the pair two back had this half of the screen
+        if half in halves:  # the last pair that had this half of the screen: usually the one two back
+            p = n - 1 - halves[::-1].index(half)
             # the earliest it may leave: the next pair has started, or before a break, its last word
-            floor = end[n - 2] + AFTER_LAST_WORD
-            if section[n - 2] == section[n - 1]:
+            floor = end[p] + AFTER_LAST_WORD
+            if section[p] == section[p + 1]:
                 latest = first[n] - (RUNUP_TIME + FADE if run_up[n] else BEFORE_FIRST_WORD)
-                floor = max(floor, min(first[n - 1] + FADE, latest))
-            up = max(up, floor, min(hide[n - 2], first[n] - NEXT_EARLY - FADE))
-            hide[n - 2] = min(hide[n - 2], up)
+                floor = max(floor, min(first[p + 1] + FADE, latest))
+            up = max(up, floor, min(hide[p], first[n] - NEXT_EARLY - FADE))
+            hide[p] = min(hide[p], up)
         show.append(max(0.0, up))
+        halves.append(half)
 
-    return [(show[n], hide[n], 2 * (n % 2) + k) for n, p in enumerate(pairs) for k in range(len(p))]
+    return [(show[n], hide[n], 2 * halves[n] + k) for n, p in enumerate(pairs) for k in range(len(p))]
 
 
 def _pill(w: int, h: int) -> str:
@@ -230,7 +246,7 @@ def _run_up_events(word_start: float, x: int, y: int, h: int, fill: str, edge: s
                   (edge, " ".join((_box(0, -e, length, 0), _box(0, h, length, h + e),
                                    _box(length, -e, length + e, h + e))))]
         for colour, shape in shapes:
-            look = r"\an7\1c%s&\1a&H%02X&" % (colour[:2] + colour[4:], alpha)
+            look = r"\an7\1c%s&\1a&H%02X&" % (_inline_colour(colour), alpha)
             draw = r"\p1}m 0 0 %s{\p0}" % shape
             # sliding in; the clip keeps the tail from showing behind the point the bar comes out of
             yield word_start - RUNUP_TIME, word_start, r"{%s\move(%d,%d,%d,%d)\clip(%d,0,%d,%d)\fad(%d,0)%s" % (
@@ -242,7 +258,7 @@ def _run_up_events(word_start: float, x: int, y: int, h: int, fill: str, edge: s
 
 class BreakBar(NamedTuple):
     start: float
-    end: float  # when it is full and the lyrics after the break start to appear
+    full: float  # when it is full and the lyrics after the break start to appear
     intro: bool
 
 
@@ -267,24 +283,50 @@ def _bar_y(doc: dict, bar: BreakBar) -> int:
     return BAR_TITLE_Y if bar.intro and _has_title_card(doc) else BAR_Y
 
 
+class Line(NamedTuple):
+    show: float
+    hide: float
+    slot: int  # its position, an index into SLOT_Y
+    size: int  # ASS font size
+    width: float  # px
+    run_up: tuple[int, int] | None  # (top, height) of its run-up bar, if it has one
+
+
+def _layout(lines: list[dict], font_file: str | None, break_bar: bool) -> list[Line]:
+    """How every line is shown, the same for the video and the preview page."""
+    out = []
+    for i, (show, hide, slot) in enumerate(line_windows(lines, break_bar)):
+        size, width = _fit(lines, i, font_file)
+        run_up = _run_up_box(slot, size, font_file) if _has_run_up(lines, i) else None
+        out.append(Line(show, hide, slot, size, width, run_up))
+    return out
+
+
 def screen(doc: dict, style: Style | None = None, break_bar: bool = True) -> dict:
-    """What the video shows and when, for the preview page: for every line its show and hide times, its position
-    (an index into SLOT_Y), its em size in px and its run-up bar, if it has one (when its front touches the first
-    letter, its top and height), and for every break bar its times and centre line."""
-    family, font_file = resolve_font((style or Style()).font)
+    """Everything the preview page needs to draw the video's picture: the frame's size, the font and colours, the
+    fades, the run-up bar's figures, for every line its show and hide times, its position (an index into SLOT_Y),
+    its em size in px and its run-up bar, if it has one (when its front touches the first letter, its top and
+    height), and for every break bar its times and centre line."""
+    st = style or Style()
+    family, font_file = resolve_font(st.font)
     lines = doc["lines"]
     ascent, descent, _ = _metrics(font_file)
     shown = []
-    for i, (show, hide, slot) in enumerate(line_windows(lines, break_bar)):
-        fs = _fit(lines, i, font_file)[0]
+    for ln, line in zip(lines, _layout(lines, font_file, break_bar)):
         run_up = None
-        if _has_run_up(lines, i):
-            y, h = _run_up_box(slot, fs, font_file)
-            run_up = {"at": lines[i]["words"][0]["start"], "y": y, "h": h}
-        size = fs * 1000 / (ascent + descent)  # an ASS size is not the em size
-        shown.append({"show": show, "hide": hide, "slot": slot, "size": round(size, 2), "runUp": run_up})
-    bars = [{"start": b.start, "end": b.end, "y": _bar_y(doc, b)} for b in break_bars(doc)] if break_bar else []
-    return {"font": family, "lines": shown, "bars": bars}
+        if line.run_up:
+            y, h = line.run_up
+            run_up = {"at": ln["words"][0]["start"], "y": y, "h": h}
+        size = line.size * 1000 / (ascent + descent)  # an ASS size is not the em size
+        shown.append({"show": line.show, "hide": line.hide, "slot": line.slot, "size": round(size, 2),
+                      "runUp": run_up})
+    bars = [{"start": b.start, "full": b.full, "y": _bar_y(doc, b)} for b in break_bars(doc)] if break_bar else []
+    return {"width": W, "height": H, "font": family,
+            "highlight": _css_colour(st.highlight), "text": _css_colour(st.text),
+            "fade": FADE, "barFade": BAR_FADE / 1000,
+            "runUpShape": {"time": RUNUP_TIME, "travel": RUNUP_TRAVEL, "tail": RUNUP_TAIL, "shrink": RUNUP_SHRINK,
+                           "fadeIn": RUNUP_FADE_IN, "edge": RUNUP_EDGE, "steps": RUNUP_STEPS},
+            "lines": shown, "bars": bars}
 
 
 def break_bars(doc: dict) -> list[BreakBar]:
@@ -296,10 +338,10 @@ def break_bars(doc: dict) -> list[BreakBar]:
     for i in range(len(lines)):
         if not _has_break_bar(lines, i):
             continue
-        end = lines[i]["words"][0]["start"] - BAR_LEAD
+        full = lines[i]["words"][0]["start"] - BAR_LEAD
         cleared = max((hide for _, hide, _ in win[:i]), default=0.0)
         start = cleared + BAR_DELAY if i else BAR_INTRO_START
-        bars.append(BreakBar(start, end, not i))
+        bars.append(BreakBar(start, full, not i))
     return bars
 
 
@@ -361,7 +403,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     x0, x1 = (W - BAR_W) // 2, (W + BAR_W) // 2
     pill = _pill(BAR_W, BAR_H)
     for bar in break_bars(doc) if break_bar else []:
-        t0, full, cy = bar.start, bar.end, _bar_y(doc, bar)
+        t0, full, cy = bar.start, bar.full, _bar_y(doc, bar)
         top, bottom = cy - BAR_H // 2, cy + BAR_H // 2
         t1 = full + FADE  # it stays, full, while it fades out
         place = r"\an7\pos(%d,%d)\fad(%d,%d)" % (x0, top, BAR_FADE, FADE * 1000)
@@ -371,13 +413,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         add(t0, t1, "BreakBar", r"{%s\1c&HFFFFFF&\1a&HC0&\p1}%s{\p0}" % (place, pill))
         add(t0, t1, "BreakBar", r"{%s\1c%s&%s\p1}%s{\p0}" % (place, hi, reveal, pill), layer=1)
 
-    for i, (ln, (show, hide, slot)) in enumerate(zip(lines, line_windows(lines, break_bar))):
+    for ln, (show, hide, slot, fs, width, run_up) in zip(lines, _layout(lines, font_file, break_bar)):
         words = ln["words"]
-        fs, width = _fit(lines, i, font_file)
         size = r"\fs%d" % fs if fs < LYRIC_SIZE else ""
         first = words[0]["start"]
-        if _has_run_up(lines, i):
-            y, h = _run_up_box(slot, fs, font_file)
+        if run_up:
+            y, h = run_up
             for t0, t1, bar in _run_up_events(first, round(W / 2 - width / 2), y, h, hi, ol):
                 add(t0, t1, "RunUp", bar, layer=2)
         text = r"{\an5\pos(960,%d)\fad(%d,%d)%s}" % (SLOT_Y[slot], FADE * 1000, FADE * 1000, size)

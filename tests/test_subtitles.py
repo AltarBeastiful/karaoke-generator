@@ -268,7 +268,20 @@ def test_odd_section_shows_its_last_line_alone():
     doc = _song(_steady(10, 3), _steady(40, 2))
     (_, _, y0), _, (s2, h2, y2), (s3, _, y3), _ = _placed(doc)
     assert y0 < 540 and y2 == 612  # alone, in the other half, at the top of it
-    assert y3 < 540 and s3 >= h2  # and the next section takes the half after that
+    assert y3 < 540 and s3 >= h2  # and after the break bar the next section starts at the top
+
+
+def test_the_pair_after_a_break_bar_takes_the_top_two_positions():
+    # one pair before the break, so by alternating alone the next would take the lower half
+    doc = _song(_steady(10, 2), _steady(30, 4))
+    assert [y for _, _, y in _placed(doc)] == [324, 468, 324, 468, 612, 756]
+    _assert_no_position_is_shared(doc)
+
+
+@pytest.mark.parametrize("second,break_bar", [(30, False), (20, True)])  # bar off, or 4.5 s of silence
+def test_without_a_break_bar_the_pairs_alternate_across_the_break(second, break_bar):
+    ass = subtitles.build_ass(_song(_steady(10, 2), _steady(second, 2)), break_bar=break_bar)
+    assert [_y(text) for _, _, text in _events(ass, "Lyric")] == [324, 468, 612, 756]
 
 
 def _y(text):

@@ -14,7 +14,7 @@ API (GET/PUT /jobs/{id}/timing) and rendering.  It is plain JSON:
 
 "checked" is optional: true once a person has retimed the word or marked it as right,
 which keeps it off the review list. "end_set" is optional: true once a person has set
-the word's end, which later saves then keep (see recompute_ends).
+the word's end, which later saves then keep (see settle_ends).
 """
 from __future__ import annotations
 
@@ -62,12 +62,13 @@ def moved_words(doc: dict, stored: dict) -> list[int] | None:
     return [i for i, (w, o) in enumerate(zip(words, old)) if w["start"] != o["start"]]
 
 
-def recompute_ends(doc, stored: dict) -> None:
-    """Bring end times up to date after an edit that moved word starts, in place.
+def settle_ends(doc, stored: dict) -> None:
+    """Settle every word's end after an edit, in place: recalculate the ones the edit made stale, keep the ones
+    set by hand.
 
     An end that differs from the stored one was set by hand: its word records that
-    ("end_set") and the end is kept by later saves. It is only shortened when the next
-    word now starts before it, and pushed along when the word's own start reaches it. Any other
+    ("end_set") and the end is kept by later saves. It never runs past the next word's start
+    (the end of the song for the last word), and is pushed along when the word's own start reaches it. Any other
     end is recomputed when its word, or the word after it, got a new start. Nothing
     happens unless `doc` has the same lines and words as `stored`. `doc` is not
     validated yet, and anything malformed is left for validate() to reject.
@@ -87,8 +88,8 @@ def recompute_ends(doc, stored: dict) -> None:
                 limit = stored["duration"] if nxt is None else nxt
                 if moved[i] and end <= starts[i]:  # its own start has reached it
                     end = max(round(min(starts[i] + MIN_GAP, limit), 3), starts[i])
-                elif i + 1 < len(words) and starts[i + 1] < old[i + 1]["start"] and end > nxt:
-                    end = max(nxt, starts[i])
+                elif end > limit:  # two words never fill at once
+                    end = max(limit, starts[i])
                 w["end"] = end
             elif moved[i] or moved[i + 1]:
                 recomputed = word_end(starts[i], nxt, stored.get("pauses", []), stored["duration"])
