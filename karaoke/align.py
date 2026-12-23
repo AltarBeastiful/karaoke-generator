@@ -169,8 +169,12 @@ def _split_fix(first, last, t0, t1, pause_list, letters):
 
 
 def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
-          report=None) -> list[list[TimedWord]]:
-    """Time every word of every line over the whole song in one pass.
+          report=None, pins: dict[int, float] | None = None) -> list[list[TimedWord]]:
+    """Time every word of every line over the whole song.
+
+    `pins` are starts to keep, by the word's place in the song. They cut the song into stretches: each
+    stretch's words are aligned against its audio only, and the pinned word that opens it starts at its pin.
+    With none, the whole song is one pass.
 
     `report` is called with the fraction done after each chunk the model hears."""
     voc = vocab()
@@ -188,7 +192,11 @@ def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
             t0 = len(tokens)
             tokens += [voc[c] for c in w.tokens if c in voc]
             spans.append((li, wi, t0, len(tokens)))
-    frame_tok = viterbi(logp, tokens)
+    if not tokens:
+        raise AlignmentError("nothing to align")
+    pins = pins or {}
+    opening = sorted({0, *pins})  # the first word of each stretch
+    stretches = list(zip(opening, opening[1:] + [len(spans)]))
 
     # first/last frame of each token and its posterior along the path
     n = len(tokens)
@@ -196,32 +204,79 @@ def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
     last = np.full(n, -1)
     post_sum = np.zeros(n)
     post_cnt = np.zeros(n)
-    for t, k in enumerate(frame_tok):
-        if k < 0:
+    aligned = []  # per stretch: whether its tokens were placed
+    for a, b in stretches:
+        t0, t1 = spans[a][2], spans[b - 1][3]
+        # nothing to place around a pinned word that stands alone, however close the next pin is
+        aligned.append(t1 > t0 and not (a in pins and b == a + 1))
+        if not aligned[-1]:
             continue
-        if first[k] < 0:
-            first[k] = t
-        last[k] = t
-        post_sum[k] += float(np.exp(raw[t, tokens[k]]))
-        post_cnt[k] += 1
+        lo = _frame(pins[a], np.ceil) if a in pins else 0
+        hi = min(_frame(pins[b], np.floor) if b in pins else len(logp), len(logp))
+        try:
+            frame_tok = viterbi(logp[lo:max(lo, hi)], tokens[t0:t1])
+        except AlignmentError:
+            if not pins:
+                raise
+            raise AlignmentError(_no_room(lines, spans, pins, a, b)) from None
+        for t, k in enumerate(frame_tok, lo):
+            if k < 0:
+                continue
+            k += t0
+            if first[k] < 0:
+                first[k] = t
+            last[k] = t
+            post_sum[k] += float(np.exp(raw[t, tokens[k]]))
+            post_cnt[k] += 1
 
     out: list[list[TimedWord]] = [[] for _ in lines]
     prev_end = 0.0
-    pending = []  # unalignable words waiting for the next aligned word
-    for li, wi, t0, t1 in spans:
-        text = lines[li].words[wi].text
-        if t1 == t0:
-            pending.append((li, text))
-            continue
-        letters = [c for c in lines[li].words[wi].tokens if c in voc]
-        f0, f1, split = _split_fix(first, last, t0, t1, pause_list, letters)
-        start, end = f0 * FRAME, f1 * FRAME
-        conf = float(post_sum[t0:t1].sum() / max(1.0, post_cnt[t0:t1].sum()))
+    for (a, b), placed in zip(stretches, aligned):
+        pending = []  # unalignable words waiting for the next aligned word
+        if a in pins:
+            prev_end = pins[a]
+        for i in range(a, b):
+            li, wi, t0, t1 = spans[i]
+            text = lines[li].words[wi].text
+            pin = pins.get(i)
+            if t1 == t0 or not placed:
+                if pin is None:
+                    pending.append((li, text))
+                else:
+                    out[li].append(TimedWord(text, round(pin, 3), round(pin, 3), None))
+                continue
+            letters = [c for c in lines[li].words[wi].tokens if c in voc]
+            f0, f1, split = _split_fix(first, last, t0, t1, pause_list, letters)
+            start, end = f0 * FRAME, f1 * FRAME
+            if pin is not None:
+                start, end, split = pin, max(end, pin), False
+            conf = float(post_sum[t0:t1].sum() / max(1.0, post_cnt[t0:t1].sum()))
+            for pli, ptext in pending:
+                out[pli].append(TimedWord(ptext, round(prev_end, 3), round(prev_end, 3), None, ["not_alignable"]))
+            pending = []
+            out[li].append(TimedWord(text, round(start, 3), round(end, 3), round(conf, 3),
+                                     ["split_across_pause"] if split else []))
+            prev_end = end
         for pli, ptext in pending:
             out[pli].append(TimedWord(ptext, round(prev_end, 3), round(prev_end, 3), None, ["not_alignable"]))
-        pending = []
-        out[li].append(TimedWord(text, round(start, 3), round(end, 3), round(conf, 3), ["split_across_pause"] if split else []))
-        prev_end = end
-    for pli, ptext in pending:
-        out[pli].append(TimedWord(ptext, round(prev_end, 3), round(prev_end, 3), None, ["not_alignable"]))
     return out
+
+
+def _no_room(lines, spans, pins, a, b) -> str:
+    """Why a stretch, from word `a` up to word `b`, could not be aligned, by the pinned words around it."""
+    def name(i):
+        li, wi = spans[i][:2]
+        return f"“{lines[li].words[wi].text}” ({pins[i]:.2f} s)"
+
+    if a not in pins:
+        where = f"before {name(b)}"
+    elif b not in pins:
+        where = f"after {name(a)}"
+    else:
+        where = f"between {name(a)} and {name(b)}"
+    return f"the words do not fit {where}: move or unpin a pinned word there"
+
+
+def _frame(seconds: float, rounding) -> int:
+    """The frame at a time, rounded `rounding` way unless it is on one."""
+    return int(rounding(round(seconds / FRAME, 6)))

@@ -224,10 +224,65 @@ def rebuild(job_dir: Path, cache_dir: Path, progress: Progress = _silent, lock: 
     return step
 
 
+def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner: Callable,
+            progress: Progress = _silent) -> dict:
+    """Time the words again around the pinned ones, and return that as a new timing document. Nothing is stored.
+
+    `page` is the document as the editor has it, `stored` the saved one, and `lyrics` the new text if it was
+    edited. Each word of the result that was in `page` says where, in "was": counted through the song.
+    """
+    import soundfile as sf
+
+    from . import vad
+
+    progress("aligning")
+    lines = lyr.parse(lyrics if lyrics is not None else _lyrics_of(job_dir, page))
+    texts = [{"text": text} for text in lyr.words_of(lines)]
+    pins, keep = {}, {}
+    was = {id(w): i for i, w in enumerate(w for ln in page["lines"] for w in ln["words"])}
+    for i, (old, saved) in enumerate(zip(timing.earlier_selves(texts, page), timing.earlier_selves(texts, stored))):
+        keep[i] = {} if old is None else {"was": was[id(old)]}
+        if old is not None and old.get("checked"):
+            pins[i] = old["start"]
+            keep[i] |= {"checked": True, "flags": [], "confidence": old.get("confidence")}
+            if old.get("end_set"):
+                keep[i] |= {"end": old["end"], "end_set": True}
+        elif saved is None:
+            keep[i]["added"] = True
+    vocals, sr = sf.read(job_dir / "vocals.wav", dtype="float32")
+    pauses = vad.pauses(vocals, sr)
+    aligned = aligner(vocals, sr, lines, pauses, report=lambda f: progress("aligning", f), pins=pins)
+    flat = [w for words in aligned for w in words]
+    for i, kept in keep.items():
+        if kept.pop("added", False):
+            flat[i].flags.append("added")
+    doc = timing.build(lines, aligned, pauses, stored["duration"], page.get("title", ""), page.get("artist", ""),
+                       keep=keep)
+    doc["changes"] = stored.get("changes", [])
+    doc["realigned"] = True  # for the save: see timing.settle_ends
+    progress("aligning", 1.0)  # the last chance to cancel
+    return doc
+
+
+def _lyrics_of(job_dir: Path, doc: dict) -> str:
+    """The lyrics of a timing document: as recorded, with their blocks, if those are still its words."""
+    recorded = job_dir / "lyrics_used.txt"
+    if recorded.exists():
+        text = recorded.read_text(encoding="utf-8")
+        if text.split() == [w["text"] for ln in doc["lines"] for w in ln["words"]]:
+            return text
+    return timing.recorded_lyrics(doc)
+
+
 def write_timing(job_dir: Path, doc: dict) -> None:
-    tmp = job_dir / "timing.json.tmp"
-    tmp.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(job_dir / "timing.json")
+    write_json(job_dir / "timing.json", doc)
+
+
+def write_json(path: Path, content: dict) -> None:
+    """Write a file of JSON whole, or not at all."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(content, indent=1, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
 
 
 def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Progress = _silent) -> None:

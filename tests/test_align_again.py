@@ -1,0 +1,254 @@
+"""Aligning again over the HTTP API, with a stubbed aligner in place of the model."""
+import json
+import threading
+import time
+
+import numpy as np
+import pytest
+import soundfile as sf
+from fastapi.testclient import TestClient
+
+from karaoke import align
+from karaoke.api import create_app
+
+from .conftest import make_doc
+from .test_api import submit, wait
+
+
+class Aligner:
+    """Stands in for `align.align`: every unpinned word comes out `shift` seconds later than in `doc`."""
+
+    def __init__(self, doc):
+        self.old = [w["start"] for line in doc["lines"] for w in line["words"]]
+        self.shift = 0.1
+        self.error = None
+        self.flags = {}  # by word's place in the song
+        self.gate = threading.Event()  # clear it to hold the alignment
+        self.gate.set()
+        self.asked = []  # (lines of word texts, pins)
+
+    def __call__(self, vocals, sr, lines, pauses=None, report=None, pins=None):
+        self.asked.append(([[w.text for w in line.words] for line in lines], dict(pins)))
+        for _ in range(500):
+            if self.gate.wait(0.02):
+                break
+            report(0.5)
+        if self.error:
+            raise self.error
+        out, i = [], 0
+        for line in lines:
+            out.append([])
+            for w in line.words:
+                start = pins[i] if i in pins else round(self.old[i] + self.shift, 3)
+                out[-1].append(align.TimedWord(w.text, start, start + 0.3, 0.9, list(self.flags.get(i, []))))
+                i += 1
+        return out
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
+    aligner = Aligner(make_doc())
+    render_gate = threading.Event()
+    render_gate.set()
+    order = []
+
+    def run(job_id, d, progress):
+        order.append(("run", job_id))
+        render_gate.wait(5)
+        for stem in ("instrumental.wav", "vocals.wav"):
+            sf.write(d / stem, np.zeros(20 * 8000, dtype="float32"), 8000)
+        (d / "timing.json").write_text(json.dumps(make_doc()))
+        (d / "karaoke.mp4").write_bytes(b"mp4")
+
+    def rerender(job_id, d, progress):
+        order.append(("render", job_id))
+
+    def aligning(*args, **kwargs):
+        order.append(("align", None))
+        return aligner(*args, **kwargs)
+
+    app = create_app(tmp_path, run=run, rerender=rerender, aligner=aligning)
+    with TestClient(app) as c:
+        c.aligner, c.run_gate, c.order, c.data = aligner, render_gate, order, tmp_path
+        yield c
+        aligner.gate.set()
+        render_gate.set()
+
+
+def made(client):
+    job_id = submit(client).json()["id"]
+    wait(client, job_id)
+    return job_id, client.get(f"/jobs/{job_id}/timing").json()
+
+
+def start_align(client, job_id, doc, **body):
+    return client.post(f"/jobs/{job_id}/align", json={"timing": doc, **body})
+
+
+def aligned(client, job_id, doc, **body):
+    r = start_align(client, job_id, doc, **body)
+    assert r.status_code == 202, r.text
+    job = wait(client, job_id)
+    assert job["align_error"] is None, job["align_error"]
+    return client.get(f"/jobs/{job_id}/align").json()
+
+
+def flat(doc):
+    return [w for line in doc["lines"] for w in line["words"]]
+
+
+def pin(word, start=None):
+    word.update(start=word["start"] if start is None else start, checked=True, flags=[])
+
+
+def test_the_result_is_returned_apart_and_nothing_stored_changes(client):
+    job_id, doc = made(client)
+    before = client.get(f"/jobs/{job_id}").json()
+    pin(flat(doc)[1], 4.7)
+    proposal = aligned(client, job_id, doc)
+
+    assert client.aligner.asked[-1][1] == {1: 4.7}
+    assert [w["start"] for w in flat(proposal)][:3] == [4.1, 4.7, 5.1]
+    assert flat(proposal)[1]["checked"] is True
+    # ends follow the same rule as a new karaoke's: up to the next word
+    assert flat(proposal)[0]["end"] == 4.7
+    assert [w["was"] for w in flat(proposal)] == list(range(15))
+
+    assert client.get(f"/jobs/{job_id}/timing").json() == make_doc()
+    after = client.get(f"/jobs/{job_id}").json()
+    for key in ("status", "action", "error", "finished", "review", "changes"):
+        assert after[key] == before[key], key
+    assert ("render", job_id) not in client.order
+
+
+def test_a_pinned_word_keeps_an_end_set_by_hand_also_one_not_saved_yet(client):
+    job_id, doc = made(client)
+    first, second, third = flat(doc)[:3]
+    pin(first)
+    first["end"] = 4.25  # set on the page, not saved: differs from the stored 4.4
+    pin(second)
+    pin(third)
+    third.update(end=5.2, end_set=True)
+    out = flat(aligned(client, job_id, doc))
+    assert (out[0]["end"], out[0]["end_set"]) == (4.25, True)
+    assert out[1]["end"] == third["start"] and not out[1].get("end_set")
+    assert (out[2]["end"], out[2]["end_set"]) == (5.2, True)
+
+
+def test_unsure_words_are_flagged_and_realigned_words_lose_their_old_flags(client):
+    job_id, doc = made(client)
+    flat(doc)[0]["flags"] = ["pushed"]
+    client.aligner.flags = {2: ["split_across_pause"]}
+    proposal = aligned(client, job_id, doc)
+    assert flat(proposal)[0]["flags"] == []
+    assert [(r["line"], r["word"], r["reasons"]) for r in proposal["review"]][0] == (0, 2, ["split_across_pause"])
+
+
+def test_new_lyrics_keep_the_pins_of_unchanged_words_and_flag_the_new_ones(client):
+    job_id, doc = made(client)
+    pin(flat(doc)[1], 4.7)  # "there"
+    client.aligner.old = [4.0, 4.2] + client.aligner.old[1:]
+    text = "hello brave there my friend\nsing along with me\n\nsecond part begins\nand then it ends"
+    proposal = aligned(client, job_id, doc, lyrics=text)
+    words = flat(proposal)
+    assert client.aligner.asked[-1][1] == {2: 4.7}
+    assert words[1]["text"] == "brave" and words[1]["flags"] == ["added"] and "was" not in words[1]
+    assert words[2]["was"] == 1 and words[2]["checked"] and words[2]["flags"] == []
+
+
+def test_without_new_lyrics_the_recorded_ones_are_aligned_with_their_blocks(client):
+    job_id, doc = made(client)
+    d = client.data / "jobs" / job_id
+    (d / "lyrics_used.txt").write_text("hello there my friend sing along with me\n\n"
+                                       "second part begins and then it ends\n")
+    aligned(client, job_id, doc)
+    assert [len(line) for line in client.aligner.asked[-1][0]] == [8, 7]
+
+
+@pytest.mark.parametrize("break_it,status,msg", [
+    (lambda d: (d / "vocals.wav").unlink(), 409, "cleared"),
+    (lambda d: (d / "instrumental.wav").unlink(), 409, "cleared"),
+    (lambda d: (d / "timing.json").unlink(), 409, "no timing"),
+])
+def test_refused_when_there_is_nothing_to_align(client, break_it, status, msg):
+    job_id, doc = made(client)
+    break_it(client.data / "jobs" / job_id)
+    r = start_align(client, job_id, doc)
+    assert r.status_code == status and msg in r.json()["detail"], r.text
+
+
+def test_refused_while_running_and_for_bad_documents_and_lyrics(client):
+    job_id, doc = made(client)
+    assert client.get(f"/jobs/{job_id}/align").status_code == 404
+    r = start_align(client, job_id, {"lines": []})
+    assert r.status_code == 400 and "invalid timing" in r.json()["detail"]
+    r = start_align(client, job_id, doc, lyrics=" \n ")
+    assert r.status_code == 400 and "empty" in r.json()["detail"]
+    client.aligner.gate.clear()
+    assert start_align(client, job_id, doc).status_code == 202
+    r = start_align(client, job_id, doc)
+    assert r.status_code == 409 and "still running" in r.json()["detail"]
+    assert client.put(f"/jobs/{job_id}/timing", json=doc).status_code == 409
+
+
+def outcome(job):
+    return {k: job[k] for k in ("status", "action", "error", "finished")}
+
+
+def test_a_failure_says_why_and_leaves_the_karaoke_as_it_was(client):
+    job_id, doc = made(client)
+    before = client.get(f"/jobs/{job_id}").json()
+    aligned(client, job_id, doc)
+    client.aligner.error = align.AlignmentError("the words do not fit after “a”")
+    start_align(client, job_id, doc)
+    job = wait(client, job_id)
+    assert outcome(job) == outcome(before)
+    assert job["align_error"] == "the words do not fit after “a”"
+    assert client.get(f"/jobs/{job_id}/align").status_code == 404  # the earlier result is not this run's
+
+
+def test_cancelling_leaves_the_karaoke_as_it_was(client):
+    job_id, doc = made(client)
+    client.store = client.app.state.store
+    client.store.update(job_id, status="failed", action="render", error="boom")  # a render that had failed
+    before = client.get(f"/jobs/{job_id}").json()
+    client.aligner.gate.clear()
+    start_align(client, job_id, doc)
+    assert client.post(f"/jobs/{job_id}/cancel").status_code == 200
+    job = wait(client, job_id)
+    assert outcome(job) == outcome(before)
+    assert job["align_error"] is None and job["cancelled_at"]
+    assert client.get(f"/jobs/{job_id}/align").status_code == 404
+
+
+def test_it_goes_ahead_of_songs_not_yet_started(client):
+    job_id, doc = made(client)
+    client.run_gate.clear()
+    first = submit(client).json()["id"]
+    second = submit(client).json()["id"]
+    for _ in range(100):
+        if client.get(f"/jobs/{first}").json()["status"] == "running":
+            break
+        time.sleep(0.02)
+    r = start_align(client, job_id, doc)
+    assert r.json()["position"] == 1
+    client.run_gate.set()
+    wait(client, second)
+    assert [what for what, _ in client.order[1:]] == ["run", "align", "run"]
+
+
+def test_saving_a_result_does_not_take_the_aligners_ends_for_set_by_hand(client):
+    job_id, doc = made(client)
+    client.aligner.shift = 0  # same starts, but ends by the rule of a new karaoke
+    proposal = aligned(client, job_id, doc)
+    assert flat(proposal)[0]["end"] == 4.5  # stored: 4.4
+    for w in flat(proposal):
+        w.pop("was")
+    r = client.put(f"/jobs/{job_id}/timing", json=proposal)
+    assert r.status_code == 202, r.text
+    wait(client, job_id)
+    saved = client.get(f"/jobs/{job_id}/timing").json()
+    assert flat(saved)[0]["end"] == 4.5
+    assert not any(w.get("end_set") for w in flat(saved))
+    assert "realigned" not in saved

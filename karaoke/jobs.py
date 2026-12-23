@@ -2,7 +2,7 @@
 
 One directory per job under <data>/jobs/<id>/ holding the inputs, outputs and
 job.json. One job is processed at a time, first in first out, except that
-re-renders go ahead of waiting runs and rebuilds. Good for one machine; swap in
+re-renders and aligning again go ahead of waiting runs and rebuilds. Good for one machine; swap in
 a real queue (Redis/RQ, Celery) to spread work over several workers.
 """
 from __future__ import annotations
@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Callable, NamedTuple
 
 from . import cancel, separate
+from .align import AlignmentError
 
 ACTIVE = ("queued", "running")
 DAY = 24 * 3600
@@ -31,7 +32,9 @@ NEW = "new"  # where separating again makes what will replace the tracks and the
 RUN = "run"  # the actions: the whole pipeline,
 RENDER = "render"  # the video again after a timing edit,
 REBUILD = "rebuild"  # bringing the stems back,
-SEPARATE = "separate"  # and new stems by another model, with the video again
+SEPARATE = "separate"  # and new stems by another model, with the video again,
+ALIGN = "align"  # and the words timed again, as a proposal that leaves the karaoke as it was
+AHEAD = (RENDER, ALIGN)  # these take a minute, and a person is waiting: ahead of what has not started
 
 # fn(job_id, job_dir, progress), where progress(stage, fraction=None) raises if the job is cancelled
 Work = Callable[[str, Path, Callable], None]
@@ -254,9 +257,9 @@ class JobStore:
         with self.lock:
             job = self.get(job_id)
             outcome = job.get("outcome_before_rebuild")
-            if action != REBUILD:
+            if action not in (REBUILD, ALIGN):
                 outcome = None
-            elif job["status"] == "cancelled" or job["status"] == "failed" and job.get("action") != REBUILD:
+            elif action == REBUILD and job["status"] == "cancelled" or action == REBUILD and job["status"] == "failed" and job.get("action") != REBUILD:
                 # a rebuild says nothing about the video: keep what went wrong with it
                 outcome = _outcome(job)
             # what cancelling puts back; a first run has nothing before it
@@ -267,10 +270,11 @@ class JobStore:
                 before = _outcome(job)
             now = time.time()
             self.update(job_id, status="queued", stage=None, action=action, error=None, cancelling=False,
-                        outcome_before_rebuild=outcome, before_cancel=before, used=now, queued_at=now)
+                        outcome_before_rebuild=outcome, before_cancel=before, used=now, queued_at=now,
+                        align_error=None)
             at = len(self._queue)
-            if action == RENDER:  # it takes a minute: ahead of the songs that have not started
-                at = next((i for i, other in enumerate(self._queue) if other.action != RENDER), at)
+            if action in AHEAD:
+                at = next((i for i, other in enumerate(self._queue) if other.action not in AHEAD), at)
             self._queue.insert(at, _Queued(job_id, action, fn))
             self._start_worker()
 
@@ -324,6 +328,8 @@ class JobStore:
             self.make_room()  # before the karaoke reports that it ended; it still counts as running, so its own stay
             if stopped:
                 self._end_cancelled(job_id)
+            elif self.get(job_id).get("action") == ALIGN:
+                self._end_aligning(job_id, error)
             elif error:
                 self.update(job_id, status="failed", stage=None, cancelling=False, before_cancel=None,
                             error=f"{type(error).__name__}: {error}", used=time.time(), trace=trace)
@@ -331,6 +337,13 @@ class JobStore:
                 restored = self.get(job_id).get("outcome_before_rebuild") or {"status": "done", "finished": time.time()}
                 self.update(job_id, stage=None, cancelling=False, before_cancel=None, used=time.time(),
                             outcome_before_rebuild=None, **restored)
+
+    def _end_aligning(self, job_id: str, error: Exception | None) -> None:
+        """Called with the lock held. Aligning again only proposes timings: however it ends, the karaoke is as it
+        was before, and why there is no proposal is kept apart."""
+        why = error and (str(error) if isinstance(error, AlignmentError) else f"{type(error).__name__}: {error}")
+        self.update(job_id, stage=None, cancelling=False, before_cancel=None, used=time.time(), align_error=why,
+                    **self.get(job_id)["before_cancel"])
 
     def _end_cancelled(self, job_id: str) -> None:
         """Called with the lock held: a first run ends as cancelled, anything else as it was before."""
@@ -372,8 +385,8 @@ class JobStore:
             for job in [j for j in jobs if j.get("cancelling")]:
                 self._end_cancelled(job["id"])
                 jobs.remove(job)
-            # the one that had started, then re-renders, then the rest, each first come first served
-            jobs.sort(key=lambda j: (j["status"] != "running", j["action"] != RENDER,
+            # the one that had started, then those that go ahead, then the rest, each first come first served
+            jobs.sort(key=lambda j: (j["status"] != "running", j["action"] not in AHEAD,
                                      j.get("queued_at", j.get("created", 0))))
             for job in jobs:
                 self.update(job["id"], status="queued", stage=None)

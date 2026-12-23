@@ -53,6 +53,13 @@ def _word_ends(words: list[dict], pauses: list, duration: float) -> None:
         w["end"] = word_end(w["start"], nxt, pauses, duration)
 
 
+def _hand_end(start: float, end: float, limit: float) -> float:
+    """An end set by hand, kept inside its word's place: after its start, and not past `limit`."""
+    if end <= start:  # its own start has reached it
+        return max(round(min(start + MIN_GAP, limit), 3), start)
+    return max(min(end, limit), start)  # two words never fill at once
+
+
 def words_differ(doc: dict, stored: dict) -> bool:
     """Whether the two do not have the same lines of the same words."""
     return [[w["text"] for w in ln["words"]] for ln in doc["lines"]] != \
@@ -80,7 +87,7 @@ def moved_words(doc: dict, stored: dict) -> list[int] | None:
     return [i for i, (w, o) in enumerate(zip(words, old)) if w["start"] != o["start"]]
 
 
-def settle_ends(doc, stored: dict) -> None:
+def settle_ends(doc, stored: dict, realigned: bool = False) -> None:
     """Settle every word's end after an edit, in place: recalculate the ones the edit made stale, keep the ones
     set by hand.
 
@@ -90,21 +97,25 @@ def settle_ends(doc, stored: dict) -> None:
 
     When the lines or words differ, the document has been aligned again and its ends are new,
     so only a word marked "end_set" has an end set by hand: every other end is recomputed.
+    `realigned` says it has been aligned again even if the words are the same, and that it carries the
+    mark of every end set by hand.
 
     An end set by hand never runs past the next word's start (the end of the song for the
     last word), and is pushed along when the word's own start reaches it. `doc` is not
     validated yet, and anything malformed is left for validate() to reject.
     """
     try:
-        differ = words_differ(doc, stored)
+        differ = realigned or words_differ(doc, stored)
         words = _flat_words(doc["lines"])
-        old = _earlier_selves(words, _flat_words(stored["lines"]))
+        old = earlier_selves(words, stored)
         starts = [round(float(w["start"]), 3) for w in words]
         moved = [o is None or s != o["start"] for s, o in zip(starts, old)] + [False]
         for i, (w, o) in enumerate(zip(words, old)):
             nxt = starts[i + 1] if i + 1 < len(words) else None
             end = round(float(w["end"]), 3)
-            if differ:
+            if realigned:
+                by_hand = w.get("end_set")
+            elif differ:
                 # the client may have dropped the record: it still holds for a word left where it was
                 by_hand = w.get("end_set") or bool(o and o.get("end_set") and (not moved[i] or end == o["end"]))
             else:
@@ -112,10 +123,8 @@ def settle_ends(doc, stored: dict) -> None:
             if by_hand:
                 w["end_set"] = True
                 limit = stored["duration"] if nxt is None else nxt
-                if moved[i] and end <= starts[i]:  # its own start has reached it
-                    end = max(round(min(starts[i] + MIN_GAP, limit), 3), starts[i])
-                elif end > limit:  # two words never fill at once
-                    end = max(limit, starts[i])
+                if moved[i] or end > limit:
+                    end = _hand_end(starts[i], end, limit)
                 w["end"] = end
             elif differ or moved[i] or moved[i + 1]:
                 recomputed = word_end(starts[i], nxt, stored.get("pauses", []), stored["duration"])
@@ -124,8 +133,9 @@ def settle_ends(doc, stored: dict) -> None:
         return
 
 
-def _earlier_selves(words: list[dict], old: list[dict]) -> list[dict | None]:
-    """For each word, the stored word it was, found by comparing the two sequences of words; None for a new one."""
+def earlier_selves(words: list[dict], doc: dict) -> list[dict | None]:
+    """For each word, the word of `doc` it was, found by comparing the two sequences of words; None for a new one."""
+    old = _flat_words(doc["lines"])
     out: list[dict | None] = [None] * len(words)
     matcher = SequenceMatcher(None, [w["text"] for w in old], [w["text"] for w in words], autojunk=False)
     for i, j, n in matcher.get_matching_blocks():
@@ -193,7 +203,10 @@ def build(
     duration: float,
     title: str = "",
     artist: str = "",
+    keep: dict[int, dict] | None = None,
 ) -> dict:
+    """The document of a new alignment. `keep` holds fields that words, by their place in the song, are to have
+    all the same: a word aligned again may be one a person has worked on. An "end" among them was set by hand."""
     out_lines = []
     for ln, tws in zip(lines, aligned):
         words = [
@@ -201,7 +214,13 @@ def build(
             for t in tws
         ]
         out_lines.append({"text": ln.text, "words": words})
-    _word_ends(_flat_words(out_lines), pauses, duration)
+    words = _flat_words(out_lines)
+    _word_ends(words, pauses, duration)
+    for i, kept in (keep or {}).items():
+        words[i].update(kept)
+        if "end" in kept:
+            limit = words[i + 1]["start"] if i + 1 < len(words) else duration
+            words[i]["end"] = _hand_end(words[i]["start"], kept["end"], limit)
     out_lines, blocks = split_long_lines(out_lines, [ln.block for ln in lines])
     assign_sections(out_lines, blocks)
     doc = {
