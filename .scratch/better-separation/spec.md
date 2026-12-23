@@ -1,4 +1,4 @@
-# Better separation: two better models, your own tracks, and a storage limit
+# Better separation: two better models and a storage limit (your own tracks: deferred)
 
 Status: ready-for-agent
 
@@ -8,7 +8,7 @@ The instrumental still has some of the singing in it, and some of the music is d
 
 ## Solution
 
-Each new karaoke can be separated with the current model (still the default), Kim Mel-Band RoFormer or unwa's InstVoc Duality v2. When Modal is set up, the two better ones run there on a GPU; otherwise, and when Modal fails, they run on the server's processor. I can also upload vocals and an instrumental that I made with any tool, for a new karaoke or an existing one. An existing karaoke can be separated again and keeps its lyrics and timing. A limit of 40 GB replaces the 30-day clearing.
+Each new karaoke can be separated with the current model (still the default), Kim Mel-Band RoFormer or unwa's InstVoc Duality v2. When Modal is set up, the two better ones run there on a GPU; otherwise, and when Modal fails, they run on the server's processor. (Deferred: uploading vocals and an instrumental that I made with any tool.) An existing karaoke can be separated again and keeps its lyrics and timing. A limit of 40 GB replaces the 30-day clearing.
 
 ## User Stories
 
