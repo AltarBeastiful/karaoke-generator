@@ -4,13 +4,17 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The model is chosen from the list or the API
-- [ ] The video re-renders afterwards, and the timing document is unchanged
-- [ ] The earlier video and tracks stay until the new ones are ready, also after a failure or cancel
-- [ ] The details show the new model
-- [ ] Refused while the karaoke is queued or running
-- [ ] The preview and its editor play the new tracks
+- [x] The model is chosen from the list or the API
+- [x] The video re-renders afterwards, and the timing document is unchanged
+- [x] The earlier video and tracks stay until the new ones are ready, also after a failure or cancel
+- [x] The details show the new model
+- [x] Refused while the karaoke is queued or running
+- [x] The preview and its editor play the new tracks
 
 Spec: [better separation](../spec.md)
+
+## Answer
+
+Built: "Separate again" in the list and `POST /jobs/{id}/separate`. Not run with real models or ffmpeg.
