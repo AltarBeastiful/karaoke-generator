@@ -5,6 +5,8 @@
 const config = page => JSON.parse(page.getElementById('config').textContent);
 const C = config(document);
 const STEP = 0.05;  // one nudge
+const FINE = 0.01;  // one nudge with Alt held
+const ZOOMS = [8, 4, 2, 1];  // the seconds of the song the timeline can show
 const GAP = C.gap;  // nudged words stay this far apart
 const LEAD = 1;     // a replay starts this long before the line
 const CORRECTION = 'karaoke.correction';  // where the browser keeps the value set on the page
@@ -12,8 +14,7 @@ const $ = id => document.getElementById(id);
 // a phone, or a window as narrow as one; player.css has the same query
 const docked = matchMedia('(max-width:700px),(pointer:coarse)');
 // the buttons that then lie at the bottom of the screen, in this order
-const DOCK = ['tap', 'earlier', 'later', 'replay', 'shorter', 'longer', 'line-earlier', 'line-later',
-              'mark', 'next', 'undo', 'save'];
+const DOCK = ['tap', 'line-earlier', 'line-later', 'replay', 'mark', 'next', 'undo', 'save'];
 // The only player. Two, one per stem, cannot be kept in step: putting them back is heard as
 // stutter. So edit mode plays the two already mixed, and changes track to drop the vocals.
 const au = $('au');
@@ -31,6 +32,11 @@ let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental
 let correction = 0.1;  // reaction time: a tap counts as this much earlier, in the listener's seconds
 let saving = false, rendering = false, renderFailed = false;
 let stale = false;    // the last save could not bring the page's ends and bars up to date
+let zoom = docked.matches ? 2 : 4;  // seconds the timeline shows: fewer on a phone's short one
+let viewFrom = 0;     // the moment at its left edge
+let viewOf = null;    // the word it was last centred for
+let anchor = 'start';  // the edge of that word being worked on, kept in sight
+let drag = null;      // an edge of it being dragged
 
 const ms = x => Math.round(x * 1000) / 1000;
 
@@ -106,9 +112,11 @@ function show() {
     w.button.setAttribute('aria-pressed', w === selected);
   }
   if (selected) $('selected').textContent = selected.data.text + ': ' + selected.data.start.toFixed(2) + ' s';
-  for (const id of ['tap', 'earlier', 'later', 'shorter', 'longer', 'line-earlier', 'line-later', 'replay']) {
+  for (const id of ['tap', 'line-earlier', 'line-later', 'replay',
+                    'start-earlier', 'start-later', 'end-earlier', 'end-later']) {
     $(id).disabled = !selected;
   }
+  drawTimeline();
   const left = words.filter(isFlagged).length;
   $('flags').textContent = left ? left + ' flagged word' + (left > 1 ? 's' : '') + ' left' : 'No flagged words left';
   $('mark').disabled = !(selected && isFlagged(selected));
@@ -116,6 +124,114 @@ function show() {
   $('undo').disabled = !history.length;
   $('save').disabled = saving || rendering || !(dirty() || renderFailed);
   highlightSung();
+}
+
+// The latest a word's end may be, and the end it has on screen: no shorter than the shortest
+// highlight, and never past the next word's start.
+function endRange(w) {
+  const after = words[w.i + 1];
+  return [ms(w.data.start + GAP), after ? after.data.start : doc.duration];
+}
+const shownEnd = (w, end = w.data.end) => {
+  const [least, most] = endRange(w);
+  return ms(Math.max(w.data.start, Math.min(Math.max(end, least), most)));
+};
+
+// put an element over the stretch of the timeline from `start` to `end`
+function span(element, start, end) {
+  element.style.left = ms(100 * (start - viewFrom) / zoom) + '%';
+  element.style.width = ms(100 * (end - start) / zoom) + '%';
+}
+
+// The selected word and its neighbours as blocks. The view stays put while the word is edited, and
+// moves only for another word, another zoom or an edge about to leave it, never during a drag.
+function drawTimeline() {
+  const w = selected;
+  if (w !== viewOf) anchor = 'start';
+  $('zoom').textContent = zoom + ' s';
+  $('zoom-out').disabled = zoom === ZOOMS[0];
+  $('zoom-in').disabled = zoom === ZOOMS.at(-1);
+  $('block').hidden = !w;
+  $('start').textContent = w ? w.data.start.toFixed(2) : '–';
+  $('end').textContent = w ? shownEnd(w).toFixed(2) : '–';
+  if (!w) return;
+  const start = w.data.start, end = shownEnd(w), edge = anchor === 'end' ? end : start;
+  if (!drag && (w !== viewOf || edge < viewFrom + 0.1 * zoom || edge > viewFrom + 0.9 * zoom)) {
+    // on the whole word if it fits
+    viewFrom = (end - start <= 0.7 * zoom ? (start + end) / 2 : edge) - zoom / 2;
+    viewOf = w;
+  }
+  span($('block'), start, end);
+  $('block').firstChild.textContent = w.data.text;
+  $('others').replaceChildren(...words.filter(o =>
+    o !== w && o.data.start < viewFrom + zoom && shownEnd(o) > viewFrom).map(o => {
+    const block = document.createElement('div');
+    block.className = 'block' + (isFlagged(o) ? ' f' : '');
+    block.textContent = o.data.text;
+    block.onclick = () => { selected = o; show(); };
+    span(block, o.data.start, shownEnd(o));
+    return block;
+  }));
+}
+
+function drawPlayhead(t) {
+  const at = (t - viewFrom) / zoom;
+  $('playhead').hidden = !selected || at < 0 || at > 1;
+  $('playhead').style.left = ms(100 * at) + '%';
+}
+
+function zoomBy(steps) {
+  zoom = ZOOMS[ZOOMS.indexOf(zoom) + steps] ?? zoom;
+  viewOf = null;
+  show();
+}
+
+// Take an edge of the selected word. It follows the pointer, stopping where a nudge would.
+function grab(e, edge) {
+  if (e.button !== 0 || !selected || drag) return;
+  e.preventDefault();
+  e.target.setPointerCapture(e.pointerId);
+  const w = selected;
+  let from, least, most;
+  if (edge === 'start') {
+    const [before, after] = room([w]);
+    from = w.data.start;
+    [least, most] = [from - before, from + after];
+  } else {
+    from = shownEnd(w);
+    [least, most] = endRange(w);
+  }
+  anchor = edge;
+  drag = {w, edge, x: e.clientX, from, least, most: Math.max(least, most), value: from,
+          before: edge === 'start' ? editable(w) : editableWithEnd(w),
+          scale: $('track').getBoundingClientRect().width / zoom};  // px per second
+}
+
+function dragTo(e) {
+  if (!drag) return;
+  const {w, edge, x, from, least, most, before, scale} = drag;
+  const moved = Math.round((e.clientX - x) / scale / FINE) * FINE;
+  drag.value = moved ? ms(Math.max(least, Math.min(from + moved, most))) : from;
+  if (drag.value === from) {
+    restore(w, before);
+  } else {
+    Object.assign(w.data, edge === 'start' ? {start: drag.value} : {end: drag.value, end_set: true});
+    markChecked(w);
+  }
+  show();
+}
+
+// the whole drag is one edit
+function drop(cancelled) {
+  if (!drag) return;
+  const {w, from, value, before} = drag;
+  drag = null;
+  if (cancelled) restore(w, before);
+  else if (value !== from) {
+    history.push([[w, before]]);
+    replay();
+  }
+  show();
 }
 
 // How much of a word has been sung at time t, from 0 to 1: it fills from its start to its end as
@@ -132,6 +248,7 @@ const setFill = (element, part) => element.style.setProperty('--fill', ms(100 * 
 // words fill as they are sung, in the preview and in the list
 function highlightSung() {
   const t = au.currentTime;
+  drawPlayhead(t);
   for (const w of words) {
     const part = sungPart(w, t);
     w.button.classList.toggle('s', t >= w.data.start);
@@ -151,36 +268,39 @@ function mark() {
   show();
 }
 
-// Move a run of neighbouring words by one step, stopping GAP short of the words around it.
-// Words already closer than that are not brought closer still.
-function nudge(group, direction) {
+// How far a run of neighbouring words can move earlier and later: up to GAP short of the words
+// around it. Words already closer than that are not brought closer still.
+function room(group) {
   const first = group[0], last = group[group.length - 1];
   const before = words[first.i - 1], after = words[last.i + 1];
-  const room = direction < 0
-    ? first.data.start - (before ? before.data.start + GAP : 0)
-    : (after ? after.data.start - GAP : doc.duration) - last.data.start;
-  const delta = direction * ms(Math.min(STEP, Math.max(0, room)));
+  return [first.data.start - (before ? before.data.start + GAP : 0),
+          (after ? after.data.start - GAP : doc.duration) - last.data.start].map(r => Math.max(0, r));
+}
+
+// move the starts of such a run by one step
+function nudge(group, direction, step) {
+  const delta = direction * ms(Math.min(step, room(group)[direction < 0 ? 0 : 1]));
   if (!delta) return;
   history.push(group.map(w => [w, editable(w)]));
   for (const w of group) {
     w.data.start = ms(w.data.start + delta);
     markChecked(w);
   }
+  anchor = 'start';
   show();
   replay();
 }
 
 // Move the selected word's end by one step, between the shortest highlight and the next word's start.
-function nudgeEnd(direction) {
-  const w = selected, after = words[w.i + 1];
-  const least = ms(w.data.start + GAP), most = after ? after.data.start : doc.duration;
+function nudgeEnd(direction, step) {
+  const w = selected, [least, most] = endRange(w);
   if (most < least) return;
-  const within = t => ms(Math.max(least, Math.min(t, most)));
-  const shown = within(w.data.end), end = within(shown + direction * STEP);
+  const shown = shownEnd(w), end = shownEnd(w, shown + direction * step);
   if (end === shown) return;
   history.push([[w, editableWithEnd(w)]]);
   Object.assign(w.data, {end, end_set: true});
   markChecked(w);
+  anchor = 'end';
   show();
   replay();
 }
@@ -420,8 +540,8 @@ function scrollToSung() {
   if (i === sungLine) return;
   sungLine = i;
   const row = lines[i][0].button.parentElement, r = row.getBoundingClientRect();
-  // on a phone the tools lie above the list and the buttons under it; elsewhere the tools are beside it
-  const top = docked.matches ? $('tools').getBoundingClientRect().bottom : 0;
+  // the timeline lies above the list; on a phone it is one of the tools, and the buttons are under the list
+  const top = $(docked.matches ? 'tools' : 'timeline').getBoundingClientRect().bottom;
   const floor = (docked.matches ? $('actions') : au).getBoundingClientRect().top;
   if (r.top < top || r.bottom > floor) {
     row.scrollIntoView({block: 'center'});
@@ -457,12 +577,22 @@ $('correction').oninput = () => {
 // a tap counts from the press: waiting for the release would make it late
 $('tap').onpointerdown = e => { if (e.button === 0) tap(); };
 $('tap').onclick = e => { if (!e.detail) tap(); };  // pressed without a pointer, as screen readers do
-$('line-earlier').onclick = () => nudge(lines[selected.line], -1);
-$('line-later').onclick = () => nudge(lines[selected.line], 1);
-$('earlier').onclick = () => nudge([selected], -1);
-$('later').onclick = () => nudge([selected], 1);
-$('shorter').onclick = () => nudgeEnd(-1);
-$('longer').onclick = () => nudgeEnd(1);
+const step = e => e.altKey ? FINE : STEP;
+$('line-earlier').onclick = e => nudge(lines[selected.line], -1, step(e));
+$('line-later').onclick = e => nudge(lines[selected.line], 1, step(e));
+$('start-earlier').onclick = e => nudge([selected], -1, step(e));
+$('start-later').onclick = e => nudge([selected], 1, step(e));
+$('end-earlier').onclick = e => nudgeEnd(-1, step(e));
+$('end-later').onclick = e => nudgeEnd(1, step(e));
+$('zoom-out').onclick = () => zoomBy(-1);
+$('zoom-in').onclick = () => zoomBy(1);
+for (const edge of ['start', 'end']) {
+  const handle = $('edge-' + edge);
+  handle.onpointerdown = e => grab(e, edge);
+  handle.onpointermove = dragTo;
+  handle.onpointerup = () => drop();
+  handle.onpointercancel = handle.onlostpointercapture = () => drop(true);  // the latter comes after up too
+}
 $('next').onclick = nextFlagged;
 $('replay').onclick = replay;
 $('mark').onclick = mark;
@@ -477,16 +607,29 @@ const homes = DOCK.map(id => {
   return [button, home];
 });
 function arrange() {
-  if (docked.matches) $('actions').append(...homes.map(([button]) => button));
-  else for (const [button, home] of homes) home.after(button);
+  if (docked.matches) {
+    $('actions').append(...homes.map(([button]) => button));
+    $('tools').append($('timeline'));  // to stay at the top with them
+  } else {
+    for (const [button, home] of homes) home.after(button);
+    $('main').prepend($('timeline'));
+  }
 }
 docked.onchange = arrange;
 arrange();
 
 // capture, so the keys work and do not also seek when the audio control has focus
 addEventListener('keydown', e => {
-  // with the list of keys open, keys are for the list
-  if (!document.body.classList.contains('edit') || e.altKey || $('keys').open) return;
+  if (!document.body.classList.contains('edit')) return;
+  const arrow = e.key.startsWith('Arrow');
+  // Alt with left or right is Back and Forward in the browser: never while editing
+  if (e.altKey && arrow) e.preventDefault();
+  // with the list of keys open, keys are for the list; Alt is only for finer steps
+  if ($('keys').open || e.altKey && !arrow) return;
+  if (drag) {  // one edit at a time
+    e.preventDefault();
+    return;
+  }
   // in the correction field the arrows and Ctrl+Z edit its text
   if (e.target === $('correction') && e.key !== ' ' && e.key !== 'Enter') return;
   const command = e.ctrlKey || e.metaKey;  // Ctrl+Z is the only shortcut taken with one of these
@@ -495,10 +638,10 @@ addEventListener('keydown', e => {
   } else if (command) {
     return;
   } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-    if (selected) nudge(e.shiftKey ? lines[selected.line] : [selected], e.key === 'ArrowLeft' ? -1 : 1);
+    if (selected) nudge(e.shiftKey ? lines[selected.line] : [selected], e.key === 'ArrowLeft' ? -1 : 1, step(e));
   } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     if (!selected) return;  // the arrows still scroll the list
-    nudgeEnd(e.key === 'ArrowUp' ? 1 : -1);
+    nudgeEnd(e.key === 'ArrowUp' ? 1 : -1, step(e));
   } else if (e.key === ' ') {
     if (!e.repeat) tap();  // a held key is one tap
   } else if (e.key === 'Enter') {
