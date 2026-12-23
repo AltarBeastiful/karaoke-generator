@@ -16,6 +16,7 @@ from typing import Callable
 URL = "https://lrclib.net/api/search"
 TIMEOUT = 20
 MAX_MATCHES = 8
+SAME_RECORDING = 5  # seconds two copies of one recording may differ by
 
 # "(Official Video)", "[HD]", "(Remastered 2011)": about the upload, not the song
 _NOISE = re.compile(
@@ -42,16 +43,20 @@ def _key(s: str) -> str:
     return "".join(c for c in s.casefold() if c.isalnum())
 
 
+def _from_name(filename: str) -> str:
+    stem = Path(filename).stem
+    if " " not in stem:
+        stem = stem.replace("_", " ")
+    return _clean(_TRACK_NO.sub("", stem))
+
+
 def guess(tags: dict[str, str], filename: str) -> tuple[str, str]:
     """(artist, title) from the file's tags, else from its "Artist - Title" name."""
     artist = _CHANNEL.sub("", tags.get("artist", "")).strip()
     title = _clean(tags.get("title", ""))
     from_name = not title
     if from_name:
-        stem = Path(filename).stem
-        if " " not in stem:
-            stem = stem.replace("_", " ")
-        title = _clean(_TRACK_NO.sub("", stem))
+        title = _from_name(filename)
     parts = _DASH.split(title, maxsplit=1)
     if len(parts) == 2:
         left, right = parts
@@ -59,6 +64,11 @@ def guess(tags: dict[str, str], filename: str) -> tuple[str, str]:
         # a video title often repeats the artist; a file name leads with it
         if not a or from_name or a in b or b in a:
             artist, title = left, right
+    if not artist:
+        # a tagged title without an artist: the file name may give it, if it names this song
+        parts = _DASH.split(_from_name(filename), maxsplit=1)
+        if len(parts) == 2 and _key(parts[1]) == _key(title):
+            artist = parts[0]
     return artist, title
 
 
@@ -74,7 +84,8 @@ def _get(params: dict[str, str]) -> list[dict]:
 
 def search(artist: str, title: str, duration: float | None = None,
            fetch: Callable[[dict], list[dict]] | None = None) -> list[dict]:
-    """Lyrics that could be this song's, the one closest to the audio's duration first."""
+    """Lyrics that could be this song's: those under its name first, then by closeness to the
+    audio's duration. A match is "exact" when it can be used without being picked by hand."""
     artist, title = artist.strip(), title.strip()
     if not title:
         return []
@@ -87,8 +98,15 @@ def search(artist: str, title: str, duration: float | None = None,
         return [e for e in found if not e.get("instrumental") and (e.get("plainLyrics") or "").strip()]
 
     found = usable(fetch(params)) or usable(fetch({"q": f"{artist} {title}".strip()}))
-    if duration:
-        found.sort(key=lambda e: abs((e.get("duration") or 0) - duration))
+    def named(e):
+        ours, theirs = _key(artist), _key(e.get("artistName") or "")
+        return bool(ours and theirs and (ours in theirs or theirs in ours)
+                    and _key(_clean(e.get("trackName") or "")) == _key(title))
+
+    def off(e):
+        return abs((e.get("duration") or 0) - duration) if duration else 0
+
+    found.sort(key=lambda e: (not named(e), off(e)))
     matches, seen = [], set()
     for e in found:
         text = e["plainLyrics"].strip()
@@ -96,5 +114,6 @@ def search(artist: str, title: str, duration: float | None = None,
             continue
         seen.add(_key(text))
         matches.append({"title": e.get("trackName") or "", "artist": e.get("artistName") or "",
-                        "album": e.get("albumName") or "", "duration": e.get("duration"), "lyrics": text})
+                        "album": e.get("albumName") or "", "duration": e.get("duration"), "lyrics": text,
+                        "exact": named(e) and off(e) <= SAME_RECORDING})
     return matches[:MAX_MATCHES]
