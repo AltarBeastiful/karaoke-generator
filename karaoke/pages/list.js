@@ -289,6 +289,15 @@ function show(jobs) {
   if (focus) document.querySelector('[data-f="' + focus + '"]')?.focus({preventScroll: true});
 }
 
+async function showUsage() {
+  try {
+    const r = await fetch('storage', {headers: headers()});
+    if (!r.ok) return;
+    const {used, limit} = await r.json(), gb = n => +(n / 1e9).toFixed(1) + ' GB';
+    $('usage').textContent = gb(used) + ' of ' + gb(limit) + ' used';
+  } catch { /* the list itself says when the server cannot be reached */ }
+}
+
 // Only the latest load counts, and only it plans the next one.
 let asked = 0, timer, shown = '';
 async function load() {
@@ -314,7 +323,7 @@ async function load() {
   }
   // rebuilt only on a change, so a button is not swapped out from under a finger
   const now = JSON.stringify([query(), jobs.map(j => ({...j, fraction: 0, elapsed: 0}))]);
-  if (now !== shown) { shown = now; show(jobs); }
+  if (now !== shown) { shown = now; show(jobs); showUsage(); }
   const current = jobs.find(j => j.status === 'running');
   if (current) showProgress(current);
   $('empty').hidden = jobs.length > 0;

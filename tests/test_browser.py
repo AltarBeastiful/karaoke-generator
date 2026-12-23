@@ -20,6 +20,7 @@ from karaoke import subtitles
 from karaoke.api import create_app
 
 from .conftest import make_doc
+from .test_cleanup import run_out_of_room
 
 IN_CI = bool(os.environ.get("CI"))
 if not IN_CI:
@@ -1102,7 +1103,7 @@ def test_picking_a_match_gives_the_song_its_artist(page, serve):
 
 def test_a_cleared_karaoke_is_rebuilt_and_the_preview_carries_on(serve, page):
     app = serve()
-    app.store.clean_up(now=time.time() + 31 * 24 * 3600)
+    run_out_of_room(app.store)
     app.gate.clear()
     app.rebuild_error = "out of memory"
     page.goto(app.player)
@@ -1856,7 +1857,7 @@ def test_the_preview_says_a_render_was_cancelled_and_offers_save_again(serve, pa
 
 def test_the_preview_says_a_rebuild_was_cancelled(serve, page):
     app = serve()
-    app.store.clean_up(now=time.time() + 31 * 24 * 3600)
+    run_out_of_room(app.store)
     app.gate.clear()
     page.goto(app.player)
     info = page.locator("#info")
@@ -1870,7 +1871,7 @@ def test_the_preview_says_a_second_rebuild_was_cancelled(serve, page):
     app = serve()
     info = page.locator("#info")
     for cancelled in (False, True):
-        app.store.clean_up(now=time.time() + 31 * 24 * 3600)
+        run_out_of_room(app.store)
         app.gate.clear()
         page.goto(app.player)
         expect(info).to_contain_text("Rebuilding")
@@ -1895,3 +1896,12 @@ def test_the_preview_says_cancelled_after_an_earlier_render_that_failed(serve, p
     expect(status(page)).to_contain_text("Rendering")
     assert app.http.post(f"/jobs/{app.job}/cancel").status_code == 200
     expect(status(page)).to_contain_text("cancelled")
+
+
+def test_the_list_shows_how_much_of_the_storage_limit_is_used(serve, page):
+    app = serve()
+    app.store.max_bytes = 2.5e9
+    with open(app.store.dir(app.job) / "karaoke.mp4", "wb") as f:
+        f.truncate(1_200_000_000)  # sparse: the size without the disk space
+    page.goto(app.url + "/list")
+    expect(page.get_by_text("1.2 GB of 2.5 GB used")).to_be_visible()

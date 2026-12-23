@@ -56,6 +56,15 @@ def clean_up(client, days_later=0):
     client.app.state.store.clean_up(now=time.time() + days_later * DAY)
 
 
+def run_out_of_room(client_or_store):
+    """A clean-up with no room for any tracks."""
+    store = getattr(client_or_store, "app", None)
+    store = store.state.store if store else client_or_store
+    room, store.max_bytes = store.max_bytes, 0
+    store.clean_up()
+    store.max_bytes = room
+
+
 def test_clean_up_removes_a_decoded_copy_left_behind_earlier(client):
     job_id = made(client)
     (folder(client, job_id) / "song.wav").write_bytes(b"left over")
