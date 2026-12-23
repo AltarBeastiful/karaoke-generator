@@ -43,7 +43,8 @@ COUNT_STEP = 62  # px between dots
 COUNT_ABOVE = 84  # px from the centre of a line up to its dots
 RUNUP_TIME = 1.5  # seconds the run-up bar takes to grow
 RUNUP_MIN_SILENCE = RUNUP_TIME  # a line gets one after this much silence, so it never starts over singing
-RUNUP_LEN, RUNUP_H = 144, 36  # px: its full length, the same for every line, so it grows at one speed
+RUNUP_LEN = 144  # px: its full length, the same for every line, so it grows at one speed
+RUNUP_PER_CAP = 80 / 76  # its height next to the capitals, measured on a KaraFun video
 # a line with a run-up bar is kept narrow enough for the whole bar to be on screen
 RUNUP_TEXT_W = min(MAX_TEXT_W, W - 2 * (RUNUP_LEN + 8))
 BAR_DELAY = 0.3  # seconds between the last line clearing and the break bar
@@ -87,6 +88,23 @@ def resolve_font(name: str = "auto") -> tuple[str, str | None]:
         if r.returncode == 0 and got.strip().lower() == fam.lower():
             return fam, path or None
     return wanted[0], None
+
+
+def _capitals(size: int, font_file: str | None) -> tuple[float, float]:
+    """(height of a capital, how far its middle is below the line's) in px, for text of an ASS size.
+    An ASS size spans the font's ascent and descent; Inter's proportions when the font can't be read."""
+    ascent, descent, cap = 969, 242, 727
+    if font_file:
+        try:
+            from PIL import ImageFont
+
+            ref = ImageFont.truetype(font_file, 1000)
+            (ascent, descent), box = ref.getmetrics(), ref.getbbox("H", anchor="ls")
+            cap = -box[1]
+        except OSError:
+            pass
+    scale = size / (ascent + descent)
+    return cap * scale, (ascent - (ascent + descent) / 2 - cap / 2) * scale
 
 
 def _text_width(text: str, size: int, font_file: str | None, spacing: float = 1.0) -> float:
@@ -275,7 +293,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         words = ln["words"]
         plain = " ".join(w["text"] for w in words)
         width = _text_width(plain, LYRIC_SIZE, font_file)
-        size = ""
+        size, fs = "", LYRIC_SIZE
         run_up = _has_run_up(lines, i)
         max_w = RUNUP_TEXT_W if run_up else MAX_TEXT_W
         if width > max_w:  # the letter spacing (1 px each) does not shrink with the font
@@ -293,10 +311,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if run_up:
             # anchored at its left end, it grows until it touches the line exactly on the first word
             x = round(W / 2 - width / 2) - RUNUP_LEN
-            y = SLOT_Y[slot] - RUNUP_H // 2
+            cap, below = _capitals(fs, font_file)
+            h = round(cap * RUNUP_PER_CAP)
+            y = round(SLOT_Y[slot] + below - h / 2)
             t0 = first - RUNUP_TIME
             add(t0, first, "RunUp", r"{\an7\pos(%d,%d)\fscx0\t(0,%d,\fscx100)\p1}m 0 0 l %d 0 %d %d 0 %d{\p0}" % (
-                x, y, (_cs(first) - _cs(t0)) * 10, RUNUP_LEN, RUNUP_LEN, RUNUP_H, RUNUP_H), layer=2)
+                x, y, (_cs(first) - _cs(t0)) * 10, RUNUP_LEN, RUNUP_LEN, h, h), layer=2)
         text = r"{\an5\pos(960,%d)\fad(%d,%d)%s}" % (SLOT_Y[slot], FADE * 1000, FADE * 1000, size)
         text += r"{\k%d}" % _cs(words[0]["start"] - show)
         for j, w in enumerate(words):

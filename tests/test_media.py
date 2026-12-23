@@ -106,3 +106,18 @@ def test_run_up_arrives_touching_the_first_letter(tmp_path, doc, text):
     gap -= round(subtitles.RUNUP_LEN / 15)  # what is left to grow
     # measured to the letter's fill: the front edge arrives within its outline
     assert abs(gap) <= subtitles.LYRIC_OUTLINE + 2
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("rest", ["", " wonderful" * 10])  # full size, and shrunk
+def test_run_up_is_as_tall_as_karafuns_next_to_the_capitals(tmp_path, doc, rest):
+    doc["lines"][0]["words"][0]["text"] = "HHH" + rest
+    first = doc["lines"][0]["words"][0]["start"]
+    ass = subtitles.build_ass(doc)
+    text = _ink(tmp_path, ass, "Lyric", first - 0.1)[:270]
+    left = text.any(axis=0).nonzero()[0].min()
+    capital = text[:, left:left + 4].any(axis=1).nonzero()[0]  # the upright of the first H
+    bar = _ink(tmp_path, ass, "RunUp", first - 0.1).any(axis=1).nonzero()[0]
+    # KaraFun: an 80 px block beside 76 px capitals
+    assert len(bar) / len(capital) == pytest.approx(80 / 76, abs=0.06)
+    assert abs((bar.min() + bar.max()) - (capital.min() + capital.max())) <= 8  # level with them
