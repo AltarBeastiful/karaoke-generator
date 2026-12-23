@@ -25,10 +25,6 @@ __CSS__</style></head><body>
    <span id="selected">Select a word to fix its timing.</span>
    <div class="buttons">
     <button id="tap" aria-keyshortcuts="Space" disabled>Start word now <kbd aria-hidden="true">Space</kbd></button>
-    <button id="earlier" aria-keyshortcuts="ArrowLeft" disabled>Earlier <kbd aria-hidden="true">←</kbd></button>
-    <button id="later" aria-keyshortcuts="ArrowRight" disabled>Later <kbd aria-hidden="true">→</kbd></button>
-    <button id="shorter" aria-keyshortcuts="ArrowDown" disabled>Shorter <kbd aria-hidden="true">↓</kbd></button>
-    <button id="longer" aria-keyshortcuts="ArrowUp" disabled>Longer <kbd aria-hidden="true">↑</kbd></button>
     <button id="line-earlier" aria-keyshortcuts="Shift+ArrowLeft" disabled>Line earlier <kbd aria-hidden="true">Shift ←</kbd></button>
     <button id="line-later" aria-keyshortcuts="Shift+ArrowRight" disabled>Line later <kbd aria-hidden="true">Shift →</kbd></button>
    </div>
@@ -51,7 +47,7 @@ __CSS__</style></head><body>
     <button id="mark" disabled>Mark as right</button>
    </div>
   </section>
-  <section aria-labelledby="h-unsaved">
+  <section id="unsaved" aria-labelledby="h-unsaved">
    <h2 id="h-unsaved">Unsaved changes</h2>
    <span id="total"></span>
    <button id="count" aria-expanded="false" aria-controls="changes"></button>
@@ -64,16 +60,39 @@ __CSS__</style></head><body>
    <span id="status" role="status"></span>
   </section>
  </aside>
- <div id="lines"></div>
+ <div id="main">
+  <section id="timeline" aria-label="Timeline">
+   <div class="edge" data-edge="start" role="group" aria-label="Start">
+    <button id="start-earlier" aria-label="Start earlier" aria-keyshortcuts="ArrowLeft" disabled>◀ <kbd aria-hidden="true">←</kbd></button>
+    <span>Start <output id="start">–</output></span>
+    <button id="start-later" aria-label="Start later" aria-keyshortcuts="ArrowRight" disabled>▶ <kbd aria-hidden="true">→</kbd></button>
+   </div>
+   <div class="edge" data-edge="end" role="group" aria-label="End">
+    <button id="end-earlier" aria-label="End earlier" aria-keyshortcuts="ArrowDown" disabled>◀ <kbd aria-hidden="true">↓</kbd></button>
+    <span>End <output id="end">–</output></span>
+    <button id="end-later" aria-label="End later" aria-keyshortcuts="ArrowUp" disabled>▶ <kbd aria-hidden="true">↑</kbd></button>
+   </div>
+   <button id="zoom-out" aria-label="Zoom out">−</button>
+   <output id="zoom" aria-label="Seconds shown"></output>
+   <button id="zoom-in" aria-label="Zoom in">+</button>
+   <div id="track" aria-hidden="true">
+    <div id="others"></div>
+    <div id="block" hidden><span></span><i id="edge-start"></i><i id="edge-end"></i></div>
+    <div id="playhead" hidden></div>
+   </div>
+  </section>
+  <div id="lines"></div>
+ </div>
  <div id="actions"></div>
 </main>
 <dialog id="keys" aria-labelledby="h-keys">
  <h2 id="h-keys">Keyboard controls</h2>
  <dl>
   <dt><kbd>Space</kbd></dt><dd>While the song plays, start the selected word now and select the next</dd>
-  <dt><kbd>← →</kbd></dt><dd>Move the selected word 50 ms earlier or later</dd>
+  <dt><kbd>← →</kbd></dt><dd>Start the selected word 50 ms earlier or later</dd>
   <dt><kbd>Shift ← →</kbd></dt><dd>Move its whole line 50 ms earlier or later</dd>
   <dt><kbd>↑ ↓</kbd></dt><dd>End the selected word 50 ms later or earlier</dd>
+  <dt><kbd>Alt</kbd></dt><dd>Held with an arrow or a ◀ ▶ button, makes the step 10 ms</dd>
   <dt><kbd>Enter</kbd></dt><dd>Select the next flagged word</dd>
   <dt><kbd>Ctrl Z</kbd></dt><dd>Undo</dd>
   <dt><kbd>?</kbd></dt><dd>Show this list</dd>

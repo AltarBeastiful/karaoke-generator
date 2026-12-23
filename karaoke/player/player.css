@@ -20,7 +20,8 @@
  /* the lyrics, with the panel of controls on their right, staying in view above the audio control */
  .edit #editor{display:grid;grid-template-columns:minmax(0,1fr) 360px;align-items:start;gap:0 24px;
  padding:0 0 0 24px;box-sizing:border-box}
- #lines{grid-column:1;grid-row:1;padding:48px 0 100px}
+ #main{grid-column:1;grid-row:1}
+ #lines{padding:24px 0 100px}
  #tools{grid-column:2;grid-row:1;position:sticky;top:0;max-height:calc(100vh - 86px);overflow-y:auto;
  box-sizing:border-box;background:#1a1030;border-radius:0 0 0 10px;padding:44px 14px 6px;font:14px system-ui}
  #tools section{padding:6px 0 8px;border-top:1px solid #4a3a6e}
@@ -29,11 +30,11 @@
  #tools .buttons button{padding:6px 8px}
  #selected,#flags,#total{display:block;margin-bottom:6px;font-size:16px}
  /* the unsaved changes stay at the foot of the panel: how many there are is always on screen */
- #tools section:last-child{position:sticky;bottom:-6px;padding-bottom:14px;background:#1a1030}
+ #tools #unsaved{position:sticky;bottom:-6px;padding-bottom:14px;background:#1a1030}
  #count{display:none}
  #changes{list-style:none;margin:0 0 4px;padding:0;max-height:15vh;overflow-y:auto}
  #changes button{display:block;width:100%;text-align:left;font-weight:400;padding:4px 8px;margin-bottom:4px}
- #tools section:last-child .buttons{grid-template-columns:1.4fr 1fr 1fr}
+ #unsaved .buttons{grid-template-columns:1.4fr 1fr 1fr}
  .line button.c{box-shadow:inset 0 -3px 0 #5ad1ff}
  /* in the preview: what is unsaved, above the picture */
  #pending{position:fixed;top:8px;left:8px;right:130px;z-index:1;display:flex;flex-wrap:wrap;align-items:center;
@@ -56,6 +57,28 @@
  #keys h2{font-size:16px;margin:0 0 14px}
  #keys dl{display:grid;grid-template-columns:auto 1fr;gap:10px 14px;align-items:baseline;margin:0 0 16px}
  #keys dd{margin:0}
+ /* the timeline: the times of the selected word and their steps, then a few seconds of the song as blocks */
+ #timeline{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;
+ padding:8px 10px 10px;background:#1a1030;border-radius:0 0 10px 10px;font:14px system-ui}
+ .edge{display:flex;align-items:center;gap:6px;margin-right:14px}
+ .edge span{min-width:5.6em;text-align:center;font-variant-numeric:tabular-nums}
+ .edge output{font-weight:700;font-size:16px}
+ .edge button{justify-content:center;min-width:52px;padding:5px 8px}
+ #zoom-out{margin-left:auto} #zoom-out,#zoom-in{width:32px;padding:5px 0} #zoom{min-width:2.4em;text-align:center}
+ #track{order:1;width:100%;height:64px;position:relative;overflow:hidden;background:#0c0a1e;
+ border-radius:6px;touch-action:none;user-select:none;-webkit-user-select:none}
+ .block,#block{position:absolute;top:10px;bottom:10px;box-sizing:border-box;border-radius:4px;
+ font:600 13px system-ui;line-height:42px;white-space:pre;text-align:center}
+ .block{overflow:hidden;text-overflow:ellipsis;background:#2b2045cc;border:1px solid #4a3a6e;cursor:pointer;
+ padding:0 2px} .block.f{outline-offset:1px}
+ #block{background:color-mix(in srgb,var(--hi) 28%,transparent);border:1px solid var(--hi)}
+ #block[hidden],#playhead[hidden]{display:none}
+ #block span{display:block;overflow:hidden;text-overflow:ellipsis}
+ /* the edges to drag, outside the word so that they never cover each other however short it is */
+ #block i{position:absolute;top:-7px;bottom:-7px;width:14px;background:var(--hi);cursor:ew-resize;touch-action:none}
+ #block i::after{content:'';position:absolute;top:30%;bottom:30%;left:calc(50% - 1px);width:2px;background:#0c0a1e}
+ #edge-start{right:100%;border-radius:6px 0 0 6px} #edge-end{left:100%;border-radius:0 6px 6px 0}
+ #playhead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;pointer-events:none}
  #lines section{margin-bottom:28px} .line{display:flex;flex-wrap:wrap;gap:4px 6px;margin:6px 0}
  .line button{font:inherit;background:none;border-color:transparent;padding:2px 4px}
  .fill{background:linear-gradient(90deg,var(--hi) var(--fill,0%),#fff var(--fill,0%));
@@ -68,17 +91,16 @@
  /* a phone: the tools stay at the top, and the buttons are large and stay under the thumbs, above the audio
     control. player.js has the same query, to move them there. */
  @media (max-width:700px),(pointer:coarse){
-  .edit #editor{display:block;padding:0 12px 250px}
+  .edit #editor{display:block;padding:0 12px 190px}
   #lines{padding:0}
   #tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-height:none;overflow:visible;border-radius:0;
    margin:0 -12px 12px;padding:8px 12px}
-  #tools section,#tools .buttons{display:contents}
+  #tools section:not(#timeline),#tools .buttons{display:contents}
   #tools h2,#help,kbd{display:none}
   #selected,#flags{display:inline;margin:0;font-size:14px}
   /* the count opens the list, and Discard with it */
   #total,#changes,#discard{display:none}
   #tools #count{display:block}
-  #tools section:last-child{padding:0}
   /* after Discard, and short enough to end above the buttons */
   #tools.listing #changes{display:block;order:2;width:100%;margin:0;max-height:max(96px,100vh - 460px)}
   #changes button{padding:6px 10px}
@@ -91,6 +113,18 @@
   #tools label,#status:not(:empty){margin:0}
   #tools button{min-height:44px;min-width:44px}
   #speeds button{flex:none}
+  /* the timeline: the times, then the track between the two zooms */
+  #tools #timeline{position:static;display:grid;grid-template-columns:44px 1fr 1fr 44px;gap:6px;width:100%;
+   padding:0;border:0;background:none}
+  .edge{margin:0;justify-content:center;gap:2px}
+  .edge[data-edge=start]{grid-area:1/1/2/3} .edge[data-edge=end]{grid-area:1/3/2/5}
+  .edge span{min-width:3.2em;font-size:12px;line-height:1.2} .edge output{display:block}
+  .edge button{padding:0}
+  #zoom{display:none}
+  #zoom-out{grid-area:2/1;margin:0;width:auto} #zoom-in{grid-area:2/4;width:auto}
+  #track{grid-area:2/2/3/4;height:56px}
+  .block,#block{line-height:34px}
+  #block i{width:24px}
   #correction{font-size:16px;width:4em}
   #actions{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;position:fixed;left:0;right:0;bottom:0;
    padding:8px 8px 70px;background:#1a1030}
@@ -98,23 +132,40 @@
   .edit audio{bottom:8px;left:8px;width:calc(100% - 16px)}
   .line{gap:6px 4px;margin:8px 0} .line button{padding:5px 6px}
  }
- /* a very narrow phone: the count shares the row of the flagged words, and both leave their last words out */
+ /* a phone held upright: the count, without its last words, shares the row of the flagged words */
+ @media (max-width:500px){ #tools #flags{flex:1 1 0;min-width:5em;line-height:1.2} #count .long{display:none} }
+ /* a very narrow one: the flagged words leave theirs out too */
  @media (max-width:359px){
   #tools{padding:8px;margin:0 -12px 12px;column-gap:4px}
   #speeds{gap:4px}
-  #flags,#tools #count{font-size:13px}
+  #tools #speeds button{min-width:34px;padding:6px 4px}
+  #tools #vocals{padding:6px}
+  #tools #flags{min-width:min-content}
+  #tools #flags,#tools #count{font-size:12px}
   #tools #count{padding:6px 7px}
-  .long{display:none}
+  #flags .long{display:none}
  }
  /* held sideways, the preview's bar fits beside its button */
  @media (min-width:600px){ #pending{top:8px;right:130px} #as-saved{width:auto} }
  @media (max-height:600px) and (pointer:coarse){ #actions button{min-height:48px} }
+ /* a small phone held upright: a lower track, and the tap correction takes the place of the selected word's
+    name, which the timeline shows */
+ @media (max-width:500px) and (max-height:600px) and (pointer:coarse){
+  #tools #selected{display:none}
+  #tools label{order:-1;width:calc(100% - 165px);margin-right:165px;min-height:44px;font-size:13px}
+  #tools #timeline{row-gap:4px}
+  #tools #flags{flex:1;min-width:0;font-size:12px;line-height:1.2}
+  #track{height:44px} .block,#block{top:7px;bottom:7px;line-height:28px}
+ }
  /* held sideways: fewer rows of buttons, to leave room for the lyrics */
  @media (max-height:500px) and (pointer:coarse){
-  .edit #editor{padding-bottom:200px}
-  #actions{grid-template-columns:repeat(6,1fr)}
- }
- @media (max-height:500px) and (pointer:coarse) and (min-width:700px){
   .edit #editor{padding-bottom:140px}
-  #actions{grid-template-columns:repeat(12,1fr)}
+  #actions{grid-template-columns:repeat(8,1fr)}
+ }
+ /* and the timeline in one row */
+ @media (max-height:500px) and (pointer:coarse) and (min-width:600px){
+  #tools #timeline{grid-template-columns:auto auto 44px 1fr 44px}
+  .edge[data-edge=start]{grid-area:1/1} .edge[data-edge=end]{grid-area:1/2}
+  #zoom-out{grid-area:1/3} #track{grid-area:1/4;height:48px} #zoom-in{grid-area:1/5}
+  .block,#block{line-height:26px}
  }

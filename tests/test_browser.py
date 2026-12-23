@@ -960,10 +960,10 @@ def test_the_buttons_do_on_a_phone_what_the_keys_do(serve, phone):
     expect(selected(phone)).to_have_text("sing: 6.50 s")
 
     word(phone, "there").tap()
-    button(phone, "Later").tap()
-    button(phone, "Later").tap()
+    button(phone, "Start later").tap()
+    button(phone, "Start later").tap()
     expect(selected(phone)).to_have_text("there: 4.60 s")
-    button(phone, "Earlier").tap()
+    button(phone, "Start earlier").tap()
     expect(selected(phone)).to_have_text("there: 4.55 s")
     button(phone, "Undo").tap()
     expect(selected(phone)).to_have_text("there: 4.60 s")
@@ -999,8 +999,7 @@ def region(page, name):
 
 def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, page):
     edit(page, serve(long_doc()))
-    for name, controls in (("Selected word", ("Start word now", "Earlier", "Later", "Shorter", "Longer",
-                                              "Line earlier", "Line later")),
+    for name, controls in (("Selected word", ("Start word now", "Line earlier", "Line later")),
                            ("Playback", ("Replay line", "Vocals", "1×")),
                            ("To check", ("Next flagged", "Mark as right")),
                            ("Unsaved changes", ("Undo", "Save"))):
@@ -1014,7 +1013,7 @@ def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, p
     assert box(page.locator("#tools"))["top"] >= 0
 
 
-KEYCAPS = {"Start word now": "Space", "Earlier": "←", "Later": "→", "Shorter": "↓", "Longer": "↑",
+KEYCAPS = {"Start word now": "Space", "Start earlier": "←", "Start later": "→", "End earlier": "↓", "End later": "↑",
            "Line earlier": "Shift ←", "Line later": "Shift →", "Next flagged": "Enter", "Undo": "Ctrl Z"}
 
 
@@ -1027,7 +1026,7 @@ def test_each_button_with_a_key_shows_it_and_a_list_has_all_the_keys(serve, page
     keys = page.get_by_role("dialog", name="Keyboard controls")
     expect(keys).to_be_hidden()
     button(page, "?").click()
-    for text in ("Space", "← →", "Shift ← →", "↑ ↓", "Enter", "Ctrl Z"):
+    for text in ("Space", "← →", "Shift ← →", "↑ ↓", "Alt", "Enter", "Ctrl Z"):
         expect(keys.locator("dt", has_text=re.compile(f"^{text}$"))).to_be_visible()
     button(page, "Close").click()
     expect(keys).to_be_hidden()
@@ -1070,7 +1069,7 @@ def test_the_buttons_wait_for_something_to_work_on(serve, phone):
         expect(button(phone, name)).to_be_disabled()
 
 
-ACTIONS = ("Start word now", "Earlier", "Later", "Shorter", "Longer", "Line earlier", "Line later", "Replay line",
+ACTIONS = ("Start word now", "Line earlier", "Line later", "Replay line",
            "Mark as right", "Next flagged", "Undo", "Save")
 
 
@@ -1610,15 +1609,15 @@ def test_undoing_an_end_does_not_bring_back_one_the_server_has_since_replaced(se
     expect(save_button(page)).to_be_disabled()
 
 
-def test_longer_and_shorter_move_the_end_on_a_phone(serve, phone):
+def test_the_end_buttons_move_the_end_on_a_phone(serve, phone):
     app = serve()
     edit(phone, app)
-    expect(button(phone, "Longer")).to_be_disabled()
-    expect(button(phone, "Shorter")).to_be_disabled()
+    expect(button(phone, "End later")).to_be_disabled()
+    expect(button(phone, "End earlier")).to_be_disabled()
     word(phone, "there").tap()
-    button(phone, "Longer").tap()
-    button(phone, "Longer").tap()
-    button(phone, "Shorter").tap()
+    button(phone, "End later").tap()
+    button(phone, "End later").tap()
+    button(phone, "End earlier").tap()
     button(phone, "Save").tap()
     expect(status(phone)).to_contain_text("New video ready")
     assert app.words()[0][1] == (4.5, 4.95)
@@ -2203,7 +2202,7 @@ def test_on_a_phone_the_count_opens_the_list(serve, phone):
     edit(phone, serve(long_doc()))
     count = phone.get_by_role("button", name=re.compile("unsaved change"))
     word(phone, "word2").tap()
-    button(phone, "Later").tap()
+    button(phone, "Start later").tap()
     expect(count).to_have_text("1 unsaved change")
     expect(unsaved(phone)).to_have_count(0)  # closed
     expect(discard_button(phone)).to_be_hidden()
@@ -2233,3 +2232,192 @@ def test_discard_after_a_failed_render_goes_back_to_the_times_from_before_the_sa
     app.render_error = None
     save(page)  # the failed save had stored the discarded time: this puts the earlier one back
     assert app.words()[0][1][0] == 4.5
+
+
+def drag(page, edge, seconds):
+    """Drag the "start" or "end" edge of the selected word on the timeline by about that much of the song."""
+    block = box(page.locator("#block"))
+    length = float(page.locator("#end").inner_text()) - float(page.locator("#start").inner_text())
+    handle = box(page.locator(f"#edge-{edge}"))
+    x, y = handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + seconds * block["width"] / length, y, steps=4)
+    page.mouse.up()
+
+
+def times(page):
+    """The selected word's start and end as the timeline writes them."""
+    return page.locator("#start").inner_text(), page.locator("#end").inner_text()
+
+
+def test_dragging_the_left_edge_sets_the_start_and_the_right_edge_the_end(serve, page):
+    app = serve()
+    edit(page, app)
+    word(page, "there").click()  # 4.5 to 4.9 s
+    assert times(page) == ("4.50", "4.90")
+    drag(page, "start", -0.2)
+    drag(page, "end", 0.05)
+    assert times(page) == ("4.30", "4.95")
+    save(page)
+    assert app.words()[0][1] == (4.3, 4.95)
+
+
+def test_a_dragged_edge_stops_at_the_neighbouring_words_without_pushing_them(serve, page):
+    app = serve()
+    edit(page, app)
+    word(page, "there").click()  # between "hello" at 4.0 s and "my" at 5.0 s
+    drag(page, "start", -1.5)
+    expect(page.locator("#start")).to_have_text("4.12")
+    drag(page, "start", 1.5)
+    expect(page.locator("#start")).to_have_text("4.88")
+    drag(page, "end", 1.5)
+    expect(page.locator("#end")).to_have_text("5.00")
+    drag(page, "end", -1.5)
+    expect(page.locator("#end")).to_have_text("5.00")
+    save(page)
+    assert starts(app)[:3] == [4.0, 4.88, 5.0]
+
+
+def test_a_whole_drag_is_one_undo_step_checks_the_word_and_replays_the_line(serve, page):
+    edit(page, serve(flagged_doc()))
+    press(page, "Enter")  # the first flagged word, "there"
+    stop_at(page, 16.0)
+    drag(page, "start", -0.2)
+    expect_playing_from(page, 3.0)
+    expect(word(page, "there")).to_have_css("outline-style", "none")
+    page.get_by_role("button", name="Undo").click()
+    assert times(page) == ("4.50", "4.90")
+    expect(word(page, "there")).to_have_css("outline-style", "dashed")
+    expect(page.get_by_role("button", name="Undo")).to_be_disabled()
+
+
+def test_a_click_on_an_edge_changes_nothing(serve, page):
+    edit(page, serve(flagged_doc()))
+    press(page, "Enter")
+    drag(page, "end", 0)
+    expect(word(page, "there")).to_have_css("outline-style", "dashed")
+    expect(page.get_by_role("button", name="Undo")).to_be_disabled()
+
+
+def test_the_step_buttons_and_the_arrows_move_by_50_ms_and_by_10_with_alt(serve, page):
+    edit(page, serve())
+    word(page, "there").click()  # 4.5 to 4.9 s
+    for name, modifiers, expected in (("Start later", [], ("4.55", "4.90")),
+                                      ("Start later", ["Alt"], ("4.56", "4.90")),
+                                      ("Start earlier", [], ("4.51", "4.90")),
+                                      ("End later", [], ("4.51", "4.95")),
+                                      ("End earlier", ["Alt"], ("4.51", "4.94"))):
+        button(page, name).click(modifiers=modifiers)
+        assert times(page) == expected, name
+    for key, expected in (("Alt+ArrowLeft", ("4.50", "4.94")), ("Alt+ArrowUp", ("4.50", "4.95")),
+                          ("Alt+ArrowDown", ("4.50", "4.94")), ("Alt+Shift+ArrowRight", ("4.51", "4.94"))):
+        press(page, key)
+        assert times(page) == expected, key
+
+
+def test_alt_with_left_or_right_is_kept_from_the_browser_only_while_editing(serve, page):
+    page.goto(serve().player)
+    expect(page.get_by_role("button", name="Edit timing")).to_be_enabled()
+    page.evaluate("addEventListener('keydown', e => window.stopped = e.defaultPrevented, true)")
+    press(page, "Alt+ArrowLeft")
+    assert not page.evaluate("stopped")
+    page.get_by_role("button", name="Edit timing").click()
+    for key in ("Alt+ArrowLeft", "Alt+ArrowRight"):
+        press(page, key)  # with no word selected, too
+        assert page.evaluate("stopped"), key
+    for focus in (correction(page), page.locator("#au")):
+        focus.focus()
+        press(page, "Alt+ArrowLeft")
+        assert page.evaluate("stopped")
+    button(page, "?").click()
+    press(page, "Alt+ArrowLeft")
+    assert page.evaluate("stopped")
+
+
+def test_the_timeline_shows_the_neighbours_and_zooms_from_8_seconds_to_1(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    blocks = page.locator("#track .block")
+    expect(page.locator("#zoom")).to_have_text("4 s")
+    expect(blocks.filter(has_text="hello")).to_be_visible()
+    button(page, "Zoom out").click()
+    expect(page.locator("#zoom")).to_have_text("8 s")
+    expect(button(page, "Zoom out")).to_be_disabled()
+    expect(blocks.filter(has_text="sing")).to_be_visible()
+    wide = box(page.locator("#block"))["width"]
+    button(page, "Zoom in").click(click_count=3)
+    expect(page.locator("#zoom")).to_have_text("1 s")
+    expect(button(page, "Zoom in")).to_be_disabled()
+    assert box(page.locator("#block"))["width"] == pytest.approx(8 * wide, rel=0.02)
+    expect(blocks.filter(has_text="sing")).to_have_count(0)
+    blocks.filter(has_text="my").click()  # a neighbour is selected by clicking it
+    expect(selected(page)).to_have_text("my: 5.00 s")
+
+
+def test_a_playhead_moves_across_the_timeline(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    seek(page, 4.0)
+    playhead = page.locator("#playhead")
+    expect(playhead).to_be_visible()
+    before = box(playhead)["left"]
+    seek(page, 5.0)
+    page.wait_for_function("x => document.getElementById('playhead').getBoundingClientRect().left > x",
+                           arg=before + 50)
+    seek(page, 12.0)
+    expect(playhead).to_be_hidden()
+
+
+def test_the_timeline_lies_above_the_lyrics_and_stays_there(serve, page):
+    edit(page, serve(long_doc()))
+    timeline, lyrics = box(page.locator("#timeline")), box(page.locator("#lines"))
+    assert timeline["bottom"] <= lyrics["top"] + 1 and timeline["width"] == pytest.approx(lyrics["width"])
+    assert box(page.locator("#track"))["width"] >= 700  # wide enough to drag precisely
+    page.evaluate("scrollTo(0, document.body.scrollHeight)")
+    assert box(page.locator("#timeline"))["top"] >= 0
+    seek(page, 25.5)  # the line being sung is brought out from under it
+    page.wait_for_function("""() => {
+        const b = [...document.querySelectorAll('#lines button')].find(b => b.textContent === 'word10');
+        const r = b.getBoundingClientRect();
+        return r.top >= document.getElementById('timeline').getBoundingClientRect().bottom
+            && r.bottom <= document.getElementById('au').getBoundingClientRect().top;
+    }""")
+
+
+@pytest.mark.parametrize("size", [(390, 844), (320, 568), (844, 390)], ids=["upright", "small", "sideways"])
+def test_a_finger_drags_an_edge_on_a_phone_without_scrolling_the_page(serve, phone, size):
+    app = serve(long_doc())
+    phone.set_viewport_size({"width": size[0], "height": size[1]})
+    edit(phone, app)
+    word(phone, "word2").tap()  # 9 to 9.4 s
+    assert box(page_timeline := phone.locator("#timeline"))["bottom"] <= box(word(phone, "word2"))["top"]
+    for name in ("Start earlier", "Start later", "End earlier", "End later", "Zoom out", "Zoom in"):
+        b = box(button(phone, name))
+        assert b["height"] >= 44 and b["width"] >= 44 and b["right"] <= size[0], name
+    assert phone.evaluate("document.documentElement.scrollWidth") <= size[0]
+    per_second = box(phone.locator("#block"))["width"] / 0.4
+    handle = box(phone.locator("#edge-end"))
+    x, y = handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2
+    scrolled = phone.evaluate("scrollY")
+    touch = phone.context.new_cdp_session(phone)  # a real finger: it would scroll the page if the page let it
+
+    def finger(kind, *points):
+        touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y} for x, y in points]})
+
+    finger("touchStart", (x, y))
+    for i in range(1, 6):  # not quite level, as a finger goes
+        finger("touchMove", (x + i * per_second / 10, y - i * 12))
+    finger("touchEnd")
+    expect(phone.locator("#end")).to_have_text("9.90")
+    assert phone.evaluate("scrollY") == scrolled
+    assert box(page_timeline)["top"] >= 0
+
+
+def test_an_edge_dragged_on_the_timeline_is_an_unsaved_change(serve, page):
+    edit(page, serve())
+    word(page, "friend").click()
+    drag(page, "end", 0.3)  # from 5.90 s
+    expect(unsaved(page)).to_have_text([re.compile(r"^friend end 5\.90 → 6\.\d\d s$")])
+    page.keyboard.press("Control+z")
+    expect(total(page)).to_have_text("No unsaved changes")
