@@ -16,9 +16,9 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Callable, ContextManager
 
-from . import media, subtitles, timing
+from . import media, record, subtitles, timing
 from . import lyrics as lyr
-from .jobs import STEM_KEY
+from .jobs import STEM_KEY, STEMS
 
 MAX_SECONDS = float(os.environ.get("KARAOKE_MAX_SECONDS", str(12 * 60)))
 
@@ -77,8 +77,10 @@ def find_input(job_dir: Path) -> Path:
 
 
 def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None,
-                  lock: ContextManager | None = None) -> float:
-    """Put instrumental.wav and vocals.wav in job_dir, from the uploaded song. Returns its duration.
+                  lock: ContextManager | None = None) -> tuple[float, bool]:
+    """Put instrumental.wav and vocals.wav in job_dir, from the uploaded song.
+
+    Returns its duration and whether the stems came from the cache.
 
     `lock` is the one deletion holds, so that the cache entry is claimed either before it looks or after it is done.
     """
@@ -90,12 +92,14 @@ def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = lambda s:
 
     progress("separating")
     with lock or nullcontext():
-        (job_dir / STEM_KEY).write_text(separate.cache_key(song))
+        key = separate.cache_key(song)
+        (job_dir / STEM_KEY).write_text(key)
+    cached = all((cache_dir / key / n).exists() for n in STEMS)
     inst, voc = separate.separate(song, cache_dir)
     _link(inst, job_dir / "instrumental.wav")
     _link(voc, job_dir / "vocals.wav")
     song.unlink(missing_ok=True)
-    return duration
+    return duration, cached
 
 
 def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm=None,
@@ -103,28 +107,33 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm
     """Run the whole pipeline in job_dir (which holds input.*, lyrics.txt, options.json)."""
     import soundfile as sf
 
-    from . import align, vad
+    from . import align, separate, vad
 
+    making = record.Record(job_dir)
     opts = Options.load(job_dir)
     raw_lyrics = (job_dir / "lyrics.txt").read_text(encoding="utf-8")
     changes: list[dict] = []
 
-    duration = separate_song(job_dir, cache_dir, progress, lock)
+    with making.step("separate", separate.MODEL) as step:
+        duration, step["cached"] = separate_song(job_dir, cache_dir, progress, lock)
 
     if opts.llm_review:
         from . import review
 
         progress("reviewing lyrics")
         llm = llm or review.CommandLLM()
-        raw_lyrics, ch = review.review_lyrics(raw_lyrics, llm)
+        with making.step("review_lyrics", ai=True) as step:
+            raw_lyrics, ch = review.review_lyrics(raw_lyrics, llm)
+            step.update(getattr(llm, "usage", {}))
         changes += ch
     lines = lyr.parse(raw_lyrics)
     (job_dir / "lyrics_used.txt").write_text(lyr.to_text(lines), encoding="utf-8")
 
     progress("aligning")
-    vocals, sr = sf.read(job_dir / "vocals.wav", dtype="float32")
-    pauses = vad.pauses(vocals, sr)
-    aligned = align.align(vocals, sr, lines, pauses)
+    with making.step("align", align.MODEL):
+        vocals, sr = sf.read(job_dir / "vocals.wav", dtype="float32")
+        pauses = vad.pauses(vocals, sr)
+        aligned = align.align(vocals, sr, lines, pauses)
     doc = timing.build(lines, aligned, pauses, duration, opts.title, opts.artist)
     doc["changes"] += changes
 
@@ -132,12 +141,15 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm
         from . import review
 
         progress("reviewing timing")
-        review.review_timing(doc, llm)
+        with making.step("review_timing", ai=True) as step:
+            review.review_timing(doc, llm)
+            step.update(getattr(llm, "usage", {}))
         doc = timing.validate(doc)
     write_timing(job_dir, doc)
 
     progress("rendering")
-    render(job_dir, doc, opts)
+    with making.step("render"):
+        render(job_dir, doc, opts)
     return doc
 
 

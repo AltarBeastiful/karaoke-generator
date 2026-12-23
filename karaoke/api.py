@@ -5,6 +5,7 @@ POST   /jobs                    upload audio + lyrics -> 202 {id, ...}
 GET    /jobs                    list jobs
 GET    /jobs/{id}               status, stage, error, review list, file links
 GET    /jobs/{id}/timing        the timing document (JSON)
+GET    /jobs/{id}/details       how it was made, what the AI review did, what is left to check
 PUT    /jobs/{id}/timing        corrected timing -> re-render only (no AI)
 GET    /jobs/{id}/files/{name}  karaoke.mp4, karaoke.ass, timing.json, instrumental.wav, vocals.wav, mix.wav, lyrics_used.txt
 GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from timing.json;
@@ -34,7 +35,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import finder, media, pipeline, review, subtitles, timing, web
+from . import details, finder, media, pipeline, review, subtitles, timing, web
 from .jobs import ACTIVE, MIX, REBUILD, STEMS, JobStore
 from .lyrics import LyricsError, parse
 
@@ -247,6 +248,11 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             raise HTTPException(409, "timing is not ready yet")
         return json.loads(p.read_text(encoding="utf-8"))
 
+    @app.get("/jobs/{job_id}/details", dependencies=[Depends(auth)])
+    def get_details(job_id: str):
+        job_or_404(job_id)
+        return details.details(store.dir(job_id))
+
     def save_timing(job_id: str, doc) -> None:
         # one step under the lock: neither a clean-up, a deletion nor a rebuild can come in between
         with store.lock:
@@ -263,7 +269,11 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             except (ValueError, timing.TimingError) as e:
                 raise HTTPException(400, f"invalid timing: {e}") from None
             doc["pauses"] = old.get("pauses", [])
-            doc["changes"] = old.get("changes", []) + [{"by": "user", "field": "timing", "at": time.time()}]
+            saved = {"by": "user", "field": "timing", "at": time.time()}
+            moved = timing.moved_words(doc, old)
+            if moved is not None:
+                saved["words"] = moved
+            doc["changes"] = old.get("changes", []) + [saved]
             pipeline.write_timing(d, doc)
             store.update(job_id, review=doc["review"], changes=doc["changes"])
             store.submit(job_id, "render", actions["render"])

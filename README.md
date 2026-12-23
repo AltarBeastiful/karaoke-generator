@@ -63,9 +63,10 @@ The image includes the Claude Code CLI for the optional AI review. To let it use
 | `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`), `stage`, `error`, `review` (flagged words), `changes`, `review_skipped` (why the AI review could not run, else `null`), `files`, `player` |
 | `GET` | `/jobs/{id}/timing` | the timing document |
 | `PUT` | `/jobs/{id}/timing` | corrected timing document → validated, then **re-render only** (no AI, ~1 min) |
+| `GET` | `/jobs/{id}/details` | how it was made (`making`: each step's time, model, and the AI review's cost and tokens), what the review changed, the song's numbers, flagged words by reason, the lowest-confidence word and how many words you retimed. `null` where nothing was saved |
 | `GET` | `/jobs/{id}/files/{name}` | `karaoke.mp4`, `karaoke.ass`, `timing.json`, `instrumental.wav`, `vocals.wav`, `mix.wav` (the two together), `lyrics_used.txt` |
 | `GET` | `/jobs/{id}/player` | instant browser preview: instrumental + live lyrics from `timing.json`, flagged words outlined, the break bar at the same times as in the video. **Edit timing** lists every line so you can move word starts and re-render |
-| `GET` | `/list` | a page of every karaoke, newest first, saying when its AI review was skipped: download its video, open its preview or delete it. Takes `?key=` |
+| `GET` | `/list` | a page of every karaoke, newest first, saying when its AI review was skipped: download its video, open its preview or delete it, and open its **Details** (what `/jobs/{id}/details` returns). Takes `?key=` |
 | `GET` | `/jobs` · `DELETE /jobs/{id}` · `GET /health` | |
 
 ```bash
@@ -88,8 +89,11 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_LLM_CMD` | `claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence` | command used when a karaoke asks for `llm_review` |
 | `KARAOKE_LLM_TIMEOUT` | `180` | seconds |
 | `KARAOKE_DEMUCS_MODEL` | `htdemucs` | any Demucs model name |
+| `KARAOKE_VERSION` | the checkout's git commit | the app version shown in a karaoke's details; set when the Docker image is built (`--build-arg KARAOKE_VERSION=...`) |
 
 Stems are cached by a hash of the decoded audio, so re-timing or re-styling a song never runs Demucs again.
+
+Each full run also writes `making.json` beside the timing document: the app version and, per step, its duration and model. Re-rendering and rebuilding leave it alone.
 
 ## The timing document and the review list
 

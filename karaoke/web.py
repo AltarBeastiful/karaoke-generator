@@ -104,6 +104,13 @@ LIST_HTML = """<!DOCTYPE html>
  .acts{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-top:8px} button{margin-left:auto;background:none;
  color:#eee;border:1px solid #3a2d55;border-radius:6px;padding:6px 14px;font:inherit;cursor:pointer}
  ul{list-style:none;padding:0} li{border-top:1px solid #3a2d55;padding:14px 0} p{margin:4px 0}
+ summary{cursor:pointer;margin-top:8px} .more{font-size:.9em} h3{font-size:1em;margin:0}
+ .block{border-top:1px solid #3a2d55;margin-top:10px;padding-top:10px} .label{text-transform:uppercase;margin-right:4px}
+ h3 .value{font-weight:400;text-transform:none}
+ .steps{display:grid;grid-template-columns:max-content max-content minmax(0,1fr) max-content;column-gap:12px}
+ .steps>div{display:grid;grid-column:1/-1;grid-template-columns:subgrid} .time{text-align:right;
+ font-variant-numeric:tabular-nums} .ai{color:#ffc840} .fix{display:flex;flex-wrap:wrap;column-gap:12px;
+ padding-left:1em}
 </style></head><body>
 <h1>Your karaoke</h1>
 <p><a id="new" href="./">Make a karaoke</a></p>
@@ -118,9 +125,80 @@ const query=()=>key.value?'?key='+encodeURIComponent(key.value):'';
 const headers=()=>key.value?{'X-API-Key':key.value}:{};
 const add=(to,tag,text)=>{const e=document.createElement(tag);if(text)e.textContent=text;to.append(e);return e};
 const busy=j=>['queued','running'].includes(j.status);
+// A karaoke's details: fetched when opened, and again once it has changed since.
+const opened=new Set(),known=new Map();
+const count=(n,one)=>n+' '+one+(n===1?'':'s');
+const took=s=>s<1?'<1 s':(s=Math.round(s))<60?s+' s':Math.floor(s/60)+' min '+s%60+' s';
+// minutes:seconds, to `places` decimals of a second
+const clock=(s,places)=>{const u=10**places,n=Math.floor(Math.round(s*u*1000)/1000),m=Math.floor(n/(60*u));
+ return m+':'+((n-m*60*u)/u).toFixed(places).padStart(places?places+3:2,'0')};
+const num=n=>n.toLocaleString('en-US');
+const STEPS={separate:'Separate vocals',review_lyrics:'Review lyrics',align:'Align words',
+ review_timing:'Review timing',render:'Render'};
+const video=o=>[o.resolution,'guide vocal '+(o.guide_vocal||'off'),o.break_bar?'break bar':'no break bar'].join(' · ');
+function block(to,title,value){const b=add(to,'div');b.className='block';if(!title)return b;
+ const h=add(b,'h3');add(h,'span',title).className='label';
+ if(value){h.append(' ');add(h,'span',value).className='value'}return b}
+function madeBlock(box,j,m){
+ if(!m){add(block(box,'Made in','not recorded'),'p',video(j.options));return}
+ if(!m.steps.length){add(block(box,'Steps finished'),'p','No step has finished yet');return}
+ const total=took(m.steps.reduce((s,x)=>s+x.seconds,0));
+ const made=m.steps.some(s=>s.name==='render');
+ const rows=add(block(box,made?'Made in':'Steps finished',total),'div');rows.className='steps';
+ for(const s of m.steps){const row=add(rows,'div');
+  add(row,'span',STEPS[s.name]||s.name);add(row,'span',took(s.seconds)).className='time';
+  add(row,'span',s.name==='render'?video(j.options):[s.model,s.cached&&'stems from cache',
+   s.cost!=null&&'$'+s.cost.toFixed(3)].filter(Boolean).join(' · ')||' ');
+  if(s.ai)add(row,'span','AI').className='ai'}}
+function reviewBlock(box,j,d){
+ const changes=d.review?d.review.changes:[],skipped=d.review&&d.review.skipped;
+ if(!j.options.llm_review&&!changes.length&&!skipped){add(block(box,'AI review'),'p','Made without the AI review');return}
+ const steps=(d.making?d.making.steps:[]).filter(s=>s.name.startsWith('review_'));
+ const sum=k=>steps.some(s=>s[k]!=null)?steps.reduce((t,s)=>t+(s[k]||0),0):null;
+ const cost=sum('cost'),tokens=sum('tokens_in');
+ const b=block(box,'AI review',d.making?[cost!=null&&'$'+cost.toFixed(3)+' (API price)',
+  tokens!=null&&num(tokens)+' tokens in, '+num(sum('tokens_out'))+' out'].filter(Boolean).join(' · '):'cost not recorded');
+ if(!d.review){add(b,'p',busy(j)?'No result saved yet':'No result was saved');return}
+ if(skipped)add(b,'p','Skipped: '+skipped);
+ for(const c of changes)if(c.field==='lyrics')add(b,'p',c.rejected?'Lyrics split rejected: '+c.rejected:
+  'Lyrics re-split: '+c.old_lines+' → '+c.new_lines+' lines');
+  else if(c.field==='timing')add(b,'p','Timing review rejected: '+c.rejected);
+ const fixes=changes.filter(c=>c.field==='start'),no=fixes.filter(c=>c.rejected).length;
+ if(fixes.length)add(b,'p',(fixes.length-no)+' timing fix'+(fixes.length-no===1?'':'es')+(no?', '+no+' rejected':''));
+ for(const c of fixes){const row=add(b,'div');row.className='fix';
+  if(c.text!=null)add(row,'span','“'+c.text+'”');
+  if(c.rejected)add(row,'span','rejected: '+c.rejected);
+  else{add(row,'span',clock(c.old,2)+' → '+clock(c.new,2)).className='time';add(row,'span',c.why)}}
+ if(!changes.length&&!skipped)add(b,'p','No changes')}
+function checkBlock(box,d){
+ if(!d.flagged)return;
+ const b=block(box,'To check'),why=Object.entries(d.flagged.reasons).map(([r,n])=>n+' '+r.replaceAll('_',' '));
+ add(b,'p',d.flagged.words?d.flagged.words+' flagged: '+why.join(', '):'Nothing flagged');
+ const w=d.lowest;
+ if(w)add(b,'p','Lowest aligner confidence: “'+w.text+'” at '+clock(w.start,0)+' ('+w.confidence.toFixed(2)+')');
+ add(b,'p','Retimed by you: '+(d.retimed==null?'not recorded':count(d.retimed,'word')))}
+function draw(box,j,d){
+ box.replaceChildren();const s=d.song;
+ if(s)add(box,'p',[clock(s.seconds,0)+' song',count(s.words,'word'),count(s.lines,'line'),
+  count(s.sections,'section')].join(' · '));
+ madeBlock(box,j,d.making);reviewBlock(box,j,d);checkBlock(box,d);
+ add(block(box),'p','Version '+(d.making?d.making.version:'not recorded'))}
+async function fill(box,j){
+ const stamp=JSON.stringify([query(),j.updated]),had=known.get(j.id);
+ if(had){draw(box,j,had.d);if(had.stamp===stamp)return}
+ try{const r=await fetch('jobs/'+j.id+'/details',{headers:headers()}),d=await r.json();
+  if(!r.ok)throw new Error(d.detail||r.status);
+  known.set(j.id,{stamp,d});draw(box,j,d)}
+ catch(e){box.replaceChildren();add(box,'p','Could not load the details: '+e.message)}}
+function details(li,j){
+ const all=add(li,'details');add(all,'summary','Details');
+ const box=add(all,'div');box.className='more';
+ all.open=opened.has(j.id);
+ if(all.open&&known.has(j.id))draw(box,j,known.get(j.id).d); // at once, so the page does not jump
+ all.ontoggle=()=>{if(all.open){opened.add(j.id);fill(box,j)}else opened.delete(j.id)}}
 function entry(j){
  const li=add(list,'li'),o=j.options,n=(j.review||[]).length,name=o.title||j.filename||'untitled';
- add(li,'h2',name);
+ li.dataset.id=j.id;add(li,'h2',name);
  add(li,'p',[o.artist,new Date(j.created*1000).toLocaleDateString()].filter(Boolean).join(' · '));
  const status=j.status==='running'&&j.stage?'running: '+j.stage:j.status==='failed'?'failed: '+j.error:j.status;
  add(li,'p',status+(n?' · '+n+' flagged word'+(n>1?'s':''):''));
@@ -134,6 +212,7 @@ function entry(j){
   const r=await fetch('jobs/'+j.id,{method:'DELETE',headers:headers()});
   await load();
   if(!r.ok&&r.status!==404)msg.textContent='Could not delete: '+(await r.json()).detail};
+ details(li,j);
 }
 // Only the latest load counts, and only it plans the next one.
 let asked=0,timer,shown='';
@@ -147,7 +226,10 @@ async function load(){
   timer=setTimeout(load,30000);return}
  // rebuilt only on a change, so a link is not swapped out from under a finger
  const now=JSON.stringify([query(),jobs]);
- if(now!==shown){shown=now;list.replaceChildren();jobs.forEach(entry)}
+ if(now!==shown){shown=now;
+  const at=document.activeElement.tagName==='SUMMARY'&&document.activeElement.closest('li').dataset.id;
+  list.replaceChildren();jobs.forEach(entry);
+  if(at)list.querySelector('li[data-id="'+at+'"] summary')?.focus({preventScroll:true})}
  msg.textContent=jobs.length?'':'No karaoke yet.';
  // slowly when nothing is going on: a rebuild or an upload may be started elsewhere
  timer=setTimeout(load,jobs.some(busy)?2000:30000)}

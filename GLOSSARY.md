@@ -8,6 +8,10 @@ Turns a song and its lyrics into a karaoke video. These are the words for what t
 One song and everything made from it, ending in its video. It exists from the moment the song is uploaded, even before there is a video or if making it fails.
 _Avoid_: Job (that is one run of processing), project
 
+**Making record**:
+How one karaoke was made: the app version and each step's time, model and cost. Only a full run writes it, so re-rendering leaves it as it was.
+_Avoid_: Log, history
+
 **Section**:
 A run of lyric lines sung together, set apart by a block in the lyrics or a long silence.
 _Avoid_: Block (that is the grouping in the uploaded lyrics), verse

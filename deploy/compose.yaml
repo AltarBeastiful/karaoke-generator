@@ -9,6 +9,8 @@ services:
   app:
     build:
       context: ..
+      args:
+        KARAOKE_VERSION: ${KARAOKE_VERSION:-unknown}
     image: karaoke-generator:main
     container_name: karaoke-generator
     restart: unless-stopped

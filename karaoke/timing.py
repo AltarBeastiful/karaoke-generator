@@ -50,6 +50,17 @@ def _word_ends(words: list[dict], pauses: list, duration: float) -> None:
         w["end"] = word_end(w["start"], nxt, pauses, duration)
 
 
+def moved_words(doc: dict, stored: dict) -> list[int] | None:
+    """Which words, counted through the song, start elsewhere than stored.
+
+    None when the two do not have the same number of words, so there is no telling.
+    """
+    words, old = _flat_words(doc["lines"]), _flat_words(stored["lines"])
+    if len(words) != len(old):
+        return None
+    return [i for i, (w, o) in enumerate(zip(words, old)) if w["start"] != o["start"]]
+
+
 def recompute_ends(doc, stored: dict) -> None:
     """Bring end times up to date after an edit that moved word starts, in place.
 

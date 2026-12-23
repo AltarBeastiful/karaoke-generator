@@ -16,6 +16,7 @@ import numpy as np
 from . import vad
 from .lyrics import Line
 
+MODEL = "MMS_FA"  # the torchaudio bundle of that name
 FRAME = vad.HOP  # 20 ms per emission frame
 SR = 16000
 CHUNK_S = 30.0  # emissions are computed in windows to bound memory on long songs
@@ -37,7 +38,7 @@ def _load():
         if _model is None:
             import torchaudio
 
-            bundle = torchaudio.pipelines.MMS_FA
+            bundle = getattr(torchaudio.pipelines, MODEL)
             model = bundle.get_model(with_star=False).eval()
             _model = (bundle, model, bundle.get_dict())
     return _model

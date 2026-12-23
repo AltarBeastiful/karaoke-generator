@@ -1164,3 +1164,104 @@ def test_form_has_the_ai_review_ticked_and_it_can_be_unticked(serve, page, untic
     page.get_by_role("button", name="Make karaoke").click()
     expect(page.locator("#status")).to_contain_text("Done.")
     assert app.http.get("/jobs").json()[0]["options"]["llm_review"] is not untick
+
+
+# --------------------------------------------------------------- a karaoke's details
+
+
+def disclosure(entry):
+    return entry.locator("summary", has_text="Details")
+
+
+def record_making(app, *steps, job=None):
+    """Save a making record, as a full run of the pipeline does."""
+    path = app.store.dir(job or app.job) / "making.json"
+    path.write_text(json.dumps({"version": "abc1234", "steps": list(steps)}))
+
+
+def reviewed_doc():
+    doc = make_doc()
+    doc["review"] = [{"line": 0, "word": 0, "reasons": ["long_word", "split_across_pause"]}]
+    doc["changes"] = [
+        {"by": "llm", "field": "lyrics", "old_lines": 3, "new_lines": 4},
+        {"by": "llm", "line": 0, "word": 1, "field": "start", "old": 64.2, "new": 64.85, "why": "<b>after</b> the pause"},
+        {"by": "llm", "line": 1, "word": 0, "field": "start", "rejected": "inside a pause", "proposed": 9.0,
+         "why": "guess"},
+    ]
+    return doc
+
+
+MADE = [
+    {"name": "separate", "ai": True, "model": "htdemucs", "seconds": 47.2, "cached": True},
+    {"name": "review_lyrics", "ai": True, "model": "claude-sonnet-5-6", "seconds": 9.0, "cost": 0.021,
+     "tokens_in": 8000, "tokens_out": 900},
+    {"name": "align", "ai": True, "model": "MMS_FA", "seconds": 21.0},
+    {"name": "review_timing", "ai": True, "model": "claude-sonnet-5-6", "seconds": 14.0, "cost": 0.034,
+     "tokens_in": 412, "tokens_out": 3},
+    {"name": "render", "ai": False, "seconds": 39.0},
+]
+
+
+def test_details_are_closed_until_opened_and_say_how_it_was_made(serve, page):
+    app = serve(reviewed_doc())
+    app.store.update(app.job, options={"llm_review": True, "resolution": "720p", "guide_vocal": 0.12})
+    record_making(app, *MADE)
+    asked = []
+    page.on("request", lambda r: "/details" in r.url and asked.append(r.url))
+    page.goto(app.url + "/list")
+    entry = entries(page)
+    expect(entry.get_by_text("Version abc1234")).to_be_hidden()
+    assert not asked
+    disclosure(entry).click()
+    for text in ("0:20 song · 15 words · 4 lines · 2 sections", "Made in 2 min 10 s", "Separate vocals", "47 s",
+                 "htdemucs · stems from cache", "claude-sonnet-5-6 · $0.021", "720p · guide vocal 0.12 · break bar",
+                 "$0.055 (API price) · 8,412 tokens in, 903 out", "Lyrics re-split: 3 → 4 lines",
+                 "1 timing fix, 1 rejected", "“there”", "1:04.20 → 1:04.85", "<b>after</b> the pause",
+                 "rejected: inside a pause", "1 flagged: 1 long word, 1 split across pause",
+                 "Lowest aligner confidence: “hello” at 0:04 (0.50)", "Retimed by you: 0 words", "Version abc1234"):
+        expect(entry).to_contain_text(text)
+    expect(entry.get_by_text("AI", exact=True)).to_have_count(4)
+    assert len(asked) == 1
+
+
+def test_details_of_an_older_karaoke_say_what_was_not_recorded(serve, page):
+    app = serve()
+    page.goto(app.url + "/list")
+    disclosure(entries(page)).click()
+    for text in ("0:20 song", "Made in not recorded", "1080p · guide vocal off · break bar",
+                 "Made without the AI review", "Version not recorded"):
+        expect(entries(page)).to_contain_text(text)
+
+
+def test_details_stay_open_and_keep_up_while_the_list_changes(serve, page):
+    app = serve()
+    app.making.clear()
+    slow = app.upload(title="Slow")
+    record_making(app, job=slow)
+    page.goto(app.url + "/list")
+    entry = entries(page).filter(has_text="Slow")
+    disclosure(entry).click()
+    expect(entry).to_contain_text("No step has finished yet")
+    record_making(app, MADE[0], job=slow)
+    app.store.update(slow, stage="reviewing lyrics")  # as the pipeline does after a step
+    expect(entry).to_contain_text("Steps finished 47 s")
+    expect(entry.locator("details")).to_have_attribute("open", "")
+    expect(disclosure(entry)).to_be_focused()  # opened from there, and the entry was rebuilt around it
+    app.add(title="From elsewhere")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(entries(page)).to_have_count(3)
+    expect(entry.locator("details")).to_have_attribute("open", "")
+    expect(entries(page).filter(has_text="From elsewhere").locator("details")).not_to_have_attribute("open", "")
+
+
+def test_details_fit_a_phone(serve, phone):
+    doc = reviewed_doc()
+    doc["changes"][1]["why"] += "x" * 150
+    app = serve(doc)
+    app.store.update(app.job, options={"llm_review": True})
+    record_making(app, *MADE, {"name": "review_timing", "ai": True, "model": "m" * 90, "seconds": 3600})
+    phone.set_viewport_size({"width": 320, "height": 640})
+    phone.goto(app.url + "/list")
+    disclosure(entries(phone)).tap()
+    expect(entries(phone)).to_contain_text("<b>after</b> the pause")  # as text, not markup
+    assert phone.evaluate("document.documentElement.scrollWidth") <= 320

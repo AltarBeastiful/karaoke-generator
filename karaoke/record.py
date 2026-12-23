@@ -1,0 +1,68 @@
+"""The making record: how one karaoke was made, in making.json beside its timing document.
+
+Only a full run of the pipeline writes it, and rewrites it after each step, so a failed
+karaoke keeps the steps that finished. Re-rendering and rebuilding the stems leave it alone.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+FILE = "making.json"
+
+
+def app_version() -> str:
+    """The git commit: passed in when a Docker image is built, else read from the checkout."""
+    given = os.environ.get("KARAOKE_VERSION")
+    if given:
+        return given
+    root = Path(__file__).resolve().parents[1]
+    if (root / ".git").exists():  # not some other repository around an installed package
+        try:
+            r = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+                               capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return "unknown"
+        if r.returncode == 0:
+            return r.stdout.strip()
+    return "unknown"
+
+
+VERSION = app_version()  # of the code that is running, whatever is checked out later
+
+
+class Record:
+    def __init__(self, job_dir: Path):
+        """Start afresh: what an earlier run of this karaoke recorded no longer describes it."""
+        self.path = job_dir / FILE
+        self.steps: list[dict] = []
+        self._write()
+
+    @contextmanager
+    def step(self, name: str, model: str | None = None, ai: bool = False):
+        """Time one step, and record it if it finishes. The block may add to the entry it is given."""
+        entry = {"name": name, "ai": ai or model is not None}
+        if model is not None:
+            entry["model"] = model
+        t0 = time.monotonic()
+        yield entry
+        entry["seconds"] = round(time.monotonic() - t0, 3)
+        self.steps.append(entry)
+        self._write()
+
+    def _write(self) -> None:
+        tmp = self.path.with_name(FILE + ".tmp")
+        tmp.write_text(json.dumps({"version": VERSION, "steps": self.steps}, indent=1), encoding="utf-8")
+        tmp.replace(self.path)
+
+
+def load(job_dir: Path) -> dict | None:
+    """The record, or None for a karaoke made before there was one."""
+    try:
+        return json.loads((job_dir / FILE).read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None

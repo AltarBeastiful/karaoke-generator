@@ -34,6 +34,10 @@ RUN pip install --no-cache-dir torch torchaudio --index-url https://download.pyt
 # Bake the model weights into the image so jobs never download anything.
 RUN python -m karaoke fetch-models
 
+# The commit the image was built from, shown in a karaoke's details (deploy/deploy.sh passes it).
+ARG KARAOKE_VERSION=unknown
+ENV KARAOKE_VERSION=$KARAOKE_VERSION
+
 ENV KARAOKE_DATA=/data
 VOLUME /data
 EXPOSE 8000

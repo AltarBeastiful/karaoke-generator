@@ -12,6 +12,8 @@ BUILD=1
 [[ "${1:-}" == "--no-build" ]] && BUILD=0
 
 cd "$(dirname "$0")/.."
+# the server gets no .git, so the image is told which commit it is built from
+VERSION=$(git rev-parse --short HEAD)
 
 echo "== syncing sources to $HOST:$REMOTE_DIR"
 # only what the image build and compose need
@@ -19,7 +21,7 @@ rsync -azR --delete --exclude '__pycache__' \
   Dockerfile .dockerignore pyproject.toml README.md karaoke deploy "$HOST:$REMOTE_DIR/"
 
 echo "== building and starting on $HOST"
-ssh "$HOST" bash -s "$REMOTE_DIR" "$BUILD" <<'REMOTE'
+ssh "$HOST" bash -s "$REMOTE_DIR" "$BUILD" "$VERSION" <<'REMOTE'
 set -euo pipefail
 cd "$1"
 if [[ ! -s ~/karaoke-generator.env ]]; then
@@ -27,7 +29,7 @@ if [[ ! -s ~/karaoke-generator.env ]]; then
   echo "API key created in ~/karaoke-generator.env"
 fi
 if [[ "$2" == "1" ]]; then
-  docker compose -f deploy/compose.yaml build
+  KARAOKE_VERSION="$3" docker compose -f deploy/compose.yaml build
 fi
 docker compose -f deploy/compose.yaml up -d
 docker compose -f deploy/compose.yaml exec -T caddy caddy reload --config /etc/caddy/Caddyfile

@@ -55,12 +55,43 @@ def skipped(changes: list[dict]) -> str | None:
     return next((c["skipped"] for c in changes if "skipped" in c), None)
 
 
+def _usage(answer: dict) -> dict:
+    """What Claude Code's JSON answer says about model, cost (at API prices) and tokens. All of it is optional."""
+    def number(x) -> float:
+        return x if isinstance(x, (int, float)) else 0
+
+    out = {}
+    models = answer.get("modelUsage")
+    models = {k: v for k, v in models.items() if isinstance(v, dict)} if isinstance(models, dict) else {}
+    if models:  # it may name a small one used on the side: the dearest did the review
+        out["model"] = max(models, key=lambda m: number(models[m].get("costUSD")))
+    if isinstance(answer.get("total_cost_usd"), (int, float)):
+        out["cost"] = answer["total_cost_usd"]
+    # tokens in include those written to and read from the prompt cache
+    used = answer.get("usage")
+    if models:
+        counts, ins, outs = list(models.values()), ("inputTokens", "cacheCreationInputTokens",
+                                                    "cacheReadInputTokens"), "outputTokens"
+    elif isinstance(used, dict):
+        counts, ins, outs = [used], ("input_tokens", "cache_creation_input_tokens",
+                                     "cache_read_input_tokens"), "output_tokens"
+    else:
+        return out
+    out["tokens_in"] = int(sum(number(c.get(k)) for c in counts for k in ins))
+    out["tokens_out"] = int(sum(number(c.get(outs)) for c in counts))
+    return out
+
+
 class CommandLLM:
+    """Ask the command. `usage` then holds what its last answer reported about model, cost and tokens."""
+
     def __init__(self, cmd: str | None = None, timeout: float | None = None):
         self.argv = shlex.split(cmd or os.environ.get("KARAOKE_LLM_CMD") or DEFAULT_CMD)
         self.timeout = TIMEOUT if timeout is None else timeout
+        self.usage: dict = {}
 
     def __call__(self, prompt: str) -> str:
+        self.usage = {}
         try:
             r = subprocess.run(self.argv, input=prompt, capture_output=True, text=True, timeout=self.timeout)
         except FileNotFoundError:
@@ -77,6 +108,7 @@ class CommandLLM:
             wrapped = None
         if not isinstance(wrapped, dict):
             wrapped = {}
+        self.usage = _usage(wrapped)  # before the checks: an error answer may have cost something too
         result = wrapped.get("result")
         if wrapped.get("is_error"):  # a login or usage limit error; its subtype can still be "success"
             errors = "; ".join(map(str, wrapped.get("errors") or []))
