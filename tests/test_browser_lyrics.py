@@ -269,3 +269,60 @@ def test_new_lyrics_on_a_phone(serve, phone):
     button(phone, "Apply").tap()
     expect(status(phone)).to_contain_text("Aligned again")
     expect(word(phone, "now")).to_be_visible()
+
+
+def test_a_revert_that_would_take_a_word_just_added_is_disabled(serve, page):
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    aligned(serve, page)
+    word(page, "friend").click()
+    press(page, "ArrowDown", 5)
+    word(page, "sing").click()
+    press(page, "ArrowLeft", 18)
+    save(page)
+    word(page, "sing").click()
+    press(page, "ArrowRight", 10)
+    press(page, "ArrowDown", 8)
+    apply(page, "sing along", "oh sing along")
+    assert not errors
+    neighbour = page.locator("#changes li").filter(has_text="Too close to the new lyrics")
+    expect(neighbour.get_by_role("button", name="Revert")).to_be_disabled()
+
+
+def failed_apply(serve, page):
+    """An editor whose Apply of "fiend" for "friend" has failed, with the aligner working again."""
+    app = aligned(serve, page)
+    app.aligner.error = align.AlignmentError("the words do not fit")
+    retype(page, "friend", "fiend")
+    expect(status(page)).to_contain_text("the words do not fit")
+    app.aligner.error = None
+    return app
+
+
+def box_is_fresh(page):
+    open_box(page)
+    expect(box(page)).to_have_value(LYRICS)
+
+
+def test_save_drops_the_text_of_a_failed_apply(serve, page):
+    failed_apply(serve, page)
+    word(page, "there").click()
+    press(page, "ArrowRight")
+    save(page)
+    box_is_fresh(page)
+
+
+def test_discard_drops_the_text_of_a_failed_apply(serve, page):
+    failed_apply(serve, page)
+    word(page, "there").click()
+    press(page, "ArrowRight")
+    page.on("dialog", lambda d: d.accept())
+    button(page, "Discard").click()
+    box_is_fresh(page)
+
+
+def test_aligning_again_drops_the_text_of_a_failed_apply(serve, page):
+    failed_apply(serve, page)
+    button(page, "Align again").click()
+    expect(status(page)).to_contain_text("Aligned again")
+    box_is_fresh(page)

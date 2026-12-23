@@ -237,11 +237,11 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
     from . import vad
 
     progress("aligning")
-    lines = lyr.parse(lyrics if lyrics is not None else _lyrics_of(job_dir, page))
+    lines = lyr.parse(lyrics if lyrics is not None else _lyrics_of(job_dir, page, stored))
     texts = [{"text": text} for text in lyr.words_of(lines)]
     pins, keep = {}, {}
-    was = {id(w): i for i, w in enumerate(w for ln in page["lines"] for w in ln["words"])}
-    was_saved = {id(w): i for i, w in enumerate(w for ln in stored["lines"] for w in ln["words"])}
+    was = {id(w): i for i, w in enumerate(timing.flat_words(page["lines"]))}
+    was_saved = {id(w): i for i, w in enumerate(timing.flat_words(stored["lines"]))}
     for i, (old, saved) in enumerate(zip(timing.earlier_selves(texts, page), timing.earlier_selves(texts, stored))):
         keep[i] = {} if old is None else {"was": was[id(old)]}
         if saved is not None:
@@ -268,14 +268,20 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
     return doc
 
 
-def _lyrics_of(job_dir: Path, doc: dict) -> str:
-    """The lyrics of a timing document: as recorded, with their blocks, if those are still its words."""
+def _lyrics_of(job_dir: Path, page: dict, stored: dict) -> str:
+    """The lyrics of the editor's document: as recorded, with their blocks, if those are still its words and it
+    divides them into lines and sections as the stored one does. Else as it has them, to keep what is not saved."""
     recorded = job_dir / "lyrics_used.txt"
-    if recorded.exists():
+    if recorded.exists() and _division(page) == _division(stored):
         text = recorded.read_text(encoding="utf-8")
-        if text.split() == [w["text"] for ln in doc["lines"] for w in ln["words"]]:
+        if text.split() == [w["text"] for w in timing.flat_words(page["lines"])]:
             return text
-    return timing.recorded_lyrics(doc)
+    return timing.recorded_lyrics(page)
+
+
+def _division(doc: dict) -> list:
+    """How a document's words make lines and sections."""
+    return [(ln["section"], len(ln["words"])) for ln in doc["lines"]]
 
 
 def write_timing(job_dir: Path, doc: dict) -> None:

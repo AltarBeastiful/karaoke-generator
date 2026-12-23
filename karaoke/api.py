@@ -379,14 +379,17 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     def save_timing(job_id: str, doc) -> None:
         # one step under the lock: neither a clean-up, a deletion nor a rebuild can come in between
         with store.lock:
+            realigned = isinstance(doc, dict) and bool(doc.get("realigned"))  # taken off by the check
             d, old, doc = editable_timing(job_id, doc)
             differ = timing.words_differ(doc, old)
             doc["pauses"] = old.get("pauses", [])
-            saved = {"by": "user", "field": "timing", "at": time.time()}
-            moved = timing.moved_words(doc, old)
-            if moved is not None:
-                saved["words"] = moved
-            doc["changes"] = old.get("changes", []) + [saved]
+            proposal = None
+            if realigned:  # a later alignment that failed or was cancelled leaves none
+                p = d / ALIGNMENT
+                proposal = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"lines": []}
+            saved = {"by": "user", "field": "timing", "at": time.time(),
+                     "words": timing.retimed_words(doc, old, proposal)}
+            doc["changes"] = timing.follow_words(old.get("changes", []), doc, old) + [saved]
             if differ:  # the uploaded lyrics.txt stays as it was
                 (d / "lyrics_used.txt").write_text(timing.recorded_lyrics(doc), encoding="utf-8")
             pipeline.write_timing(d, doc)

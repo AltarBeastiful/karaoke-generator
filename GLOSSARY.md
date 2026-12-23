@@ -35,7 +35,7 @@ A bar that fills during a long break, alone on screen, and is full as the lyrics
 _Avoid_: Progress bar (that was the removed full-song bar)
 
 **Flagged word**:
-A word whose timing a person should check. It stops being flagged once someone has retimed it or confirmed it is right.
+A word whose timing a person should check. It stops being flagged once someone has retimed it or confirmed it is right. Moving a whole line retimes all its words but only its first stops being flagged.
 _Avoid_: Error, wrong word (it may well be right)
 
 **Pinned word**:
@@ -43,7 +43,7 @@ A word whose start a person has set or confirmed as right. Aligning the lyrics a
 _Avoid_: Anchor, locked word, checked word
 
 **Unsaved change**:
-A word that was added or removed, or whose text, timing, or whether it was confirmed as right differs from what was last saved. A word counts once, however many times it was edited.
+A word that was added or removed, or whose text, timing, or whether it was confirmed as right differs from what was last saved. A word counts once, however many times it was edited. When no word has changed, the same words divided otherwise into lines or sections count as one.
 _Avoid_: Edit (that is one action, the thing undo takes back), pending save
 
 **Instrumental label**:

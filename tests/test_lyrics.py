@@ -29,3 +29,19 @@ def test_rejects_empty_and_non_latin():
 def test_to_text_round_trip():
     lines = lyrics.parse("a b\nc\n\nd")
     assert lyrics.to_text(lines) == "a b\nc\n\nd\n"
+
+
+@pytest.mark.parametrize("line", [
+    "hook me up tonight", "chorus of angels", "(chorus of angels)", "Verse after verse I wrote",
+    "bridge over troubled water", "outro the door we go",
+])
+def test_a_sung_line_that_starts_like_a_label_is_kept(line):
+    assert [ln.text for ln in lyrics.parse(f"la\n{line}")] == ["la", line]
+
+
+@pytest.mark.parametrize("label", [
+    "[Chorus]", "[Verse 1: Some Singer]", "(Verse 2)", "Chorus:", "chorus", "[x2]", "(x2)", "x 2", "2x",
+    "Chorus x2", "Chorus (x2)", "[Chorus] x2", "Pre-Chorus", "Verse II:", "Instrumental break",
+])
+def test_section_labels_are_dropped(label):
+    assert [ln.text for ln in lyrics.parse(f"la\n{label}\nla la")] == ["la", "la la"]

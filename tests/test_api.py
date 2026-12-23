@@ -508,13 +508,12 @@ def test_a_stale_line_text_gives_way_to_the_words(client):
     assert recorded_lyrics(client, job_id).startswith("hallo there my friend\n")
 
 
-def test_a_save_of_changed_words_is_one_user_edit_that_does_not_say_which_words_moved(client):
+def test_a_save_of_changed_words_is_one_user_edit_that_counts_no_word_left_where_it_was(client):
     job_id, doc = finished_job(client)
     doc["lines"][0]["words"][0]["text"] = "hallo"  # as many words as before
     saved = save(client, job_id, doc)
     assert [(c["by"], c["field"]) for c in saved["changes"]] == [("user", "timing")]
-    assert "words" not in saved["changes"][0]
-    assert client.get(f"/jobs/{job_id}/details").json()["retimed"] is None
+    assert client.get(f"/jobs/{job_id}/details").json()["retimed"] == 0
 
 
 @pytest.mark.parametrize("break_it", [

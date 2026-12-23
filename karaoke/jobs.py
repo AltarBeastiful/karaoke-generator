@@ -259,9 +259,11 @@ class JobStore:
             outcome = job.get("outcome_before_rebuild")
             if action not in (REBUILD, ALIGN):
                 outcome = None
-            elif action == REBUILD and job["status"] == "cancelled" or action == REBUILD and job["status"] == "failed" and job.get("action") != REBUILD:
-                # a rebuild says nothing about the video: keep what went wrong with it
-                outcome = _outcome(job)
+            elif action == REBUILD:
+                failed = job["status"] == "failed" and job.get("action") != REBUILD
+                if job["status"] == "cancelled" or failed:
+                    # a rebuild says nothing about the video: keep what went wrong with it
+                    outcome = _outcome(job)
             # what cancelling puts back; a first run has nothing before it
             before = job.get("before_cancel")
             if action == RUN:

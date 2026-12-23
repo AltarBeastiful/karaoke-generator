@@ -204,12 +204,12 @@ def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
     last = np.full(n, -1)
     post_sum = np.zeros(n)
     post_cnt = np.zeros(n)
-    aligned = []  # per stretch: whether its tokens were placed
+    placed = []  # per stretch: whether its tokens were placed
     for a, b in stretches:
         t0, t1 = spans[a][2], spans[b - 1][3]
         # nothing to place around a pinned word that stands alone, however close the next pin is
-        aligned.append(t1 > t0 and not (a in pins and b == a + 1))
-        if not aligned[-1]:
+        placed.append(t1 > t0 and not (a in pins and b == a + 1))
+        if not placed[-1]:
             continue
         lo = _frame(pins[a], np.ceil) if a in pins else 0
         hi = min(_frame(pins[b], np.floor) if b in pins else len(logp), len(logp))
@@ -231,7 +231,7 @@ def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
 
     out: list[list[TimedWord]] = [[] for _ in lines]
     prev_end = 0.0
-    for (a, b), placed in zip(stretches, aligned):
+    for (a, b), is_placed in zip(stretches, placed):
         pending = []  # unalignable words waiting for the next aligned word
         if a in pins:
             prev_end = pins[a]
@@ -239,7 +239,7 @@ def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
             li, wi, t0, t1 = spans[i]
             text = lines[li].words[wi].text
             pin = pins.get(i)
-            if t1 == t0 or not placed:
+            if t1 == t0 or not is_placed:
                 if pin is None:
                     pending.append((li, text))
                 else:

@@ -43,7 +43,7 @@ def word_end(start: float, nxt: float | None, pauses: list, duration: float) -> 
     return round(min(end, duration), 3)
 
 
-def _flat_words(lines: list[dict]) -> list[dict]:
+def flat_words(lines: list[dict]) -> list[dict]:
     return [w for ln in lines for w in ln["words"]]
 
 
@@ -76,15 +76,37 @@ def recorded_lyrics(doc: dict) -> str:
     return to_text([Line(ln["text"], ln["section"]) for ln in doc["lines"]])
 
 
-def moved_words(doc: dict, stored: dict) -> list[int] | None:
-    """Which words, counted through the song, start elsewhere than stored.
+def retimed_words(doc: dict, stored: dict, proposal: dict | None = None) -> list[int]:
+    """Which words of `doc`, counted through the song, a person has given another start than stored.
 
-    None when the two do not have the same words, so there is no telling.
+    `proposal` is the last alignment's, when `doc` has been aligned again. A word that starts where that put it,
+    and was not pinned there beforehand, was moved by the aligner. Of a word the proposal does not have, only a
+    pin says that a person placed it.
     """
-    words, old = _flat_words(doc["lines"]), _flat_words(stored["lines"])
-    if [w["text"] for w in words] != [w["text"] for w in old]:
-        return None
-    return [i for i, (w, o) in enumerate(zip(words, old)) if w["start"] != o["start"]]
+    words = flat_words(doc["lines"])
+    before = earlier_selves(words, stored)
+    proposed = earlier_selves(words, proposal) if proposal else [None] * len(words)
+    out = []
+    for i, (w, old, new) in enumerate(zip(words, before, proposed)):
+        if old is not None and w["start"] == old["start"]:
+            continue
+        if new is not None:
+            retimed = w["start"] != new["start"] or new.get("checked")
+        else:
+            retimed = w.get("checked") or (proposal is None and old is not None)
+        if retimed:
+            out.append(i)
+    return out
+
+
+def follow_words(changes: list[dict], doc: dict, stored: dict) -> list[dict]:
+    """The change records of `stored`, with the words they count through the song where `doc` has them."""
+    words = flat_words(doc["lines"])
+    now = {id(old): i for i, old in enumerate(earlier_selves(words, stored)) if old is not None}
+    old_words = flat_words(stored["lines"])
+    return [c if c.get("words") is None else
+            {**c, "words": [now[id(old_words[i])] for i in c["words"] if id(old_words[i]) in now]}
+            for c in changes]
 
 
 def settle_ends(doc, stored: dict, realigned: bool = False) -> None:
@@ -106,7 +128,7 @@ def settle_ends(doc, stored: dict, realigned: bool = False) -> None:
     """
     try:
         differ = realigned or words_differ(doc, stored)
-        words = _flat_words(doc["lines"])
+        words = flat_words(doc["lines"])
         old = earlier_selves(words, stored)
         starts = [round(float(w["start"]), 3) for w in words]
         moved = [o is None or s != o["start"] for s, o in zip(starts, old)] + [False]
@@ -135,7 +157,7 @@ def settle_ends(doc, stored: dict, realigned: bool = False) -> None:
 
 def earlier_selves(words: list[dict], doc: dict) -> list[dict | None]:
     """For each word, the word of `doc` it was, found by comparing the two sequences of words; None for a new one."""
-    old = _flat_words(doc["lines"])
+    old = flat_words(doc["lines"])
     out: list[dict | None] = [None] * len(words)
     matcher = SequenceMatcher(None, [w["text"] for w in old], [w["text"] for w in words], autojunk=False)
     for i, j, n in matcher.get_matching_blocks():
@@ -214,7 +236,7 @@ def build(
             for t in tws
         ]
         out_lines.append({"text": ln.text, "words": words})
-    words = _flat_words(out_lines)
+    words = flat_words(out_lines)
     _word_ends(words, pauses, duration)
     for i, kept in (keep or {}).items():
         words[i].update(kept)

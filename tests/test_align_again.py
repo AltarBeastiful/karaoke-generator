@@ -263,3 +263,52 @@ def test_saving_a_result_does_not_take_the_aligners_ends_for_set_by_hand(client)
     assert flat(saved)[0]["end"] == 4.5
     assert not any(w.get("end_set") for w in flat(saved))
     assert "realigned" not in saved
+
+
+def test_without_new_lyrics_the_line_breaks_of_the_page_are_kept(client):
+    job_id, doc = made(client)
+    d = client.data / "jobs" / job_id
+    (d / "lyrics_used.txt").write_text("\n".join(" ".join(w["text"] for w in ln["words"]) for ln in doc["lines"]))
+    words = doc["lines"][0]["words"]  # broken in two on the page, and not saved
+    doc["lines"][:1] = [{**doc["lines"][0], "words": words[:2]}, {**doc["lines"][0], "words": words[2:]}]
+    for ln in doc["lines"]:
+        del ln["text"]
+    aligned(client, job_id, doc)
+    assert [len(line) for line in client.aligner.asked[-1][0]] == [2, 2, 4, 3, 4]
+
+
+def retimed(client, job_id):
+    return client.get(f"/jobs/{job_id}/details").json()["retimed"]
+
+
+def save(client, job_id, doc):
+    r = client.put(f"/jobs/{job_id}/timing", json=doc)
+    assert r.status_code == 202, r.text
+    wait(client, job_id)
+    return client.get(f"/jobs/{job_id}/timing").json()
+
+
+def test_saving_a_result_counts_only_the_words_the_person_retimed(client):
+    job_id, doc = made(client)
+    pin(flat(doc)[1], 4.7)  # retimed, then aligned around
+    proposal = aligned(client, job_id, doc)  # every other word moves
+    pin(flat(proposal)[4], flat(proposal)[4]["start"] + 0.05)  # retimed after
+    flat(proposal)[6]["start"] += 0.05  # and moved along with its line
+    pin(flat(proposal)[8])  # marked as right where the aligner put it
+    save(client, job_id, proposal)
+    assert retimed(client, job_id) == 3
+
+
+def test_the_count_of_retimed_words_follows_them_through_new_lyrics(client):
+    job_id, doc = made(client)
+    client.aligner.shift = 0
+    flat(doc)[2]["start"] = 5.1  # "my"
+    doc = save(client, job_id, doc)
+    text = "well hello there my friend\nsing along with me\n\nsecond part begins\nand then it ends"
+    proposal = aligned(client, job_id, doc, lyrics=text)
+    save(client, job_id, proposal)
+    assert retimed(client, job_id) == 1
+    proposal = save(client, job_id, proposal)
+    pin(flat(proposal)[3], 5.15)  # "my" again, now one place later
+    save(client, job_id, proposal)
+    assert retimed(client, job_id) == 1

@@ -13,10 +13,15 @@ from dataclasses import dataclass, field
 # The MMS forced-alignment model's vocabulary (minus its blank/star symbols).
 ALIGN_CHARS = set("abcdefghijklmnopqrstuvwxyz'")
 
-# "[Chorus]", "(Verse 2)", "Chorus:", "[x2]" ... on a line of their own.
+# "[Chorus]", "(Verse 2)", "Chorus:", "[x2]" ... on a line of their own. Sung words may start the same way
+# ("hook me up tonight"), so outside square brackets only a number or a repeat count may follow the name.
+_NAME = r"(?:intro|verse|chorus|pre-?chorus|bridge|outro|hook|refrain|interlude|instrumental)"
+_COUNT = r"(?:x\s*\d+|\d+\s*x|\d+|[ivx]+)"
+_COUNTS = rf"(?:\s*\(?\b{_COUNT}\b\)?)*"
 _LABEL = re.compile(
-    r"^\s*[\[(]?\s*(intro|verse|chorus|pre-?chorus|bridge|outro|hook|refrain|interlude|instrumental|x\s*\d+|\d+\s*x)"
-    r"[^\])]*[\])]?\s*:?\s*$",
+    rf"^\s*(?:\[\s*(?:{_NAME}|x\s*\d+|\d+\s*x)[^\]]*\]?{_COUNTS}"
+    rf"|\(?\s*(?:(?:{_NAME})(?:\s+(?:break|solo))?{_COUNTS}|x\s*\d+|\d+\s*x)\s*\)?{_COUNTS})"
+    r"\s*:?\s*$",
     re.IGNORECASE,
 )
 
