@@ -215,8 +215,8 @@ def test_upload_form_break_bar_checkbox(client, checked):
 def long_breaks_doc(second_section=30.0):
     """A 12 s intro, then two sections with a long break between them."""
     def line(start, section):
-        words = [{"text": "la", "start": start, "end": start + 0.4},
-                 {"text": "lo", "start": start + 0.5, "end": start + 0.9}]
+        words = [{"text": "la", "start": start, "end": start + 0.4, "end_set": True},
+                 {"text": "lo", "start": start + 0.5, "end": start + 0.9, "end_set": True}]
         return {"text": "la lo", "section": section, "words": words}
 
     lines = [line(12.0, 0), line(15.5, 0), line(second_section, 1)]
@@ -418,17 +418,122 @@ def test_an_end_set_in_the_same_save_that_moves_the_start_past_it_is_pushed(clie
     assert times(save(client, job_id, doc), 0)[1] == (4.8, 4.92)
 
 
-@pytest.mark.parametrize("change", ["text", "word removed", "line removed"])
-def test_no_ends_recalculated_when_the_words_differ(client, change):
+def new_word(text, start, end):
+    return {"text": text, "start": start, "end": end, "confidence": 0.5, "flags": ["added"]}
+
+
+def change_words(doc):
+    """"there" and the last line go, "oh" comes after "me", and a new line is sung before the second part."""
+    del doc["lines"][0]["words"][1]
+    del doc["lines"][3]
+    doc["lines"][1]["words"].append(new_word("oh", 9.0, 9.1))
+    doc["lines"].insert(2, {"section": 1, "words": [new_word("new", 10.0, 10.1), new_word("line", 10.5, 10.6)]})
+    return doc
+
+
+def test_added_and_removed_words_and_lines_are_saved_and_rendered(client):
     job_id, doc = finished_job(client)
-    doc["lines"][0]["words"][1]["start"] = 4.6
-    if change == "text":
-        doc["lines"][0]["words"][0]["text"] = "hallo"
-    elif change == "word removed":
-        del doc["lines"][1]["words"][3]
-    else:
-        del doc["lines"][3]
-    assert times(save(client, job_id, doc), 0)[:2] == [(4.0, 4.4), (4.6, 4.9)]
+    client.gate.clear()
+    r = client.put(f"/jobs/{job_id}/timing", json=change_words(doc))
+    assert r.status_code == 202 and r.json()["status"] in ("queued", "running")
+    client.gate.set()
+    assert wait(client, job_id)["status"] == "done"
+    saved = client.get(f"/jobs/{job_id}/timing").json()
+    assert [ln["text"] for ln in saved["lines"]] == [
+        "hello my friend", "sing along with me oh", "new line", "second part begins"]
+
+
+def test_every_end_is_recalculated_when_the_words_differ(client):
+    job_id, doc = finished_job(client)
+    saved = save(client, job_id, change_words(doc))
+    # each word lasts to the next word or pause, moved or not and whatever end it was sent with
+    assert times(saved, 0) == [(4.0, 5.0), (5.0, 5.5), (5.5, 6.5)]
+    assert times(saved, 1)[3:] == [(8.0, 8.5), (9.0, 10.0)]
+    assert times(saved, 2) == [(10.0, 10.5), (10.5, 13.0)]
+    assert not any(w.get("end_set") for ln in saved["lines"] for w in ln["words"])
+
+
+def test_ends_set_by_hand_are_kept_when_the_words_differ(client):
+    job_id, doc = set_end(client)  # "there" ends at 4.7
+    doc["lines"][0]["words"][3].update(end=5.6, end_set=True)  # "friend", set since that save
+    del doc["lines"][0]["words"][1]["end_set"]  # a client that drops the record of an end it left alone
+    del doc["lines"][0]["words"][0]
+    saved = save(client, job_id, doc)
+    assert times(saved, 0) == [(4.5, 4.7), (5.0, 5.5), (5.5, 5.6)]
+    assert [w.get("end_set", False) for w in saved["lines"][0]["words"]] == [True, False, True]
+
+
+@pytest.mark.parametrize("start,end,expected", [
+    (4.8, 4.7, (4.8, 4.92)),  # its start has passed it: pushed
+    (4.5, 5.6, (4.5, 5.0)),   # past the next word: stops there
+])
+def test_a_hand_set_end_stays_within_its_word_when_the_words_differ(client, start, end, expected):
+    job_id, doc = finished_job(client)
+    doc["lines"][0]["words"][1].update(start=start, end=end, end_set=True)
+    del doc["lines"][3]
+    assert times(save(client, job_id, doc), 0)[1] == expected
+
+
+def test_a_moved_word_does_not_take_back_a_hand_set_end_its_client_dropped(client):
+    job_id, doc = set_end(client)
+    word = doc["lines"][0]["words"][1]
+    del word["end_set"]
+    word.update(start=4.6, end=4.9)  # as a fresh alignment places it
+    del doc["lines"][3]
+    saved = save(client, job_id, doc)
+    assert times(saved, 0)[1] == (4.6, 5.0) and not saved["lines"][0]["words"][1].get("end_set")
+
+
+def recorded_lyrics(client, job_id):
+    return client.get(f"/jobs/{job_id}/files/lyrics_used.txt").text
+
+
+def test_the_recorded_lyrics_and_review_list_follow_the_new_words(client):
+    job_id, doc = finished_job(client)
+    uploaded = client.app.state.store.dir(job_id) / "lyrics.txt"
+    before = uploaded.read_text(encoding="utf-8")
+    saved = save(client, job_id, change_words(doc))
+    assert recorded_lyrics(client, job_id) == (
+        "hello my friend\nsing along with me oh\n\nnew line\nsecond part begins\n")
+    assert uploaded.read_text(encoding="utf-8") == before
+    listed = [(r["line"], r["word"], r["text"]) for r in saved["review"]]
+    assert listed == [(1, 4, "oh"), (2, 0, "new"), (2, 1, "line")]
+    assert client.get(f"/jobs/{job_id}").json()["review"] == saved["review"]
+
+
+def test_a_stale_line_text_gives_way_to_the_words(client):
+    job_id, doc = finished_job(client)
+    doc["lines"][0]["words"][0]["text"] = "hallo"  # the line still says "hello there my friend"
+    assert save(client, job_id, doc)["lines"][0]["text"] == "hallo there my friend"
+    assert recorded_lyrics(client, job_id).startswith("hallo there my friend\n")
+
+
+def test_a_save_of_changed_words_is_one_user_edit_that_does_not_say_which_words_moved(client):
+    job_id, doc = finished_job(client)
+    doc["lines"][0]["words"][0]["text"] = "hallo"  # as many words as before
+    saved = save(client, job_id, doc)
+    assert [(c["by"], c["field"]) for c in saved["changes"]] == [("user", "timing")]
+    assert "words" not in saved["changes"][0]
+    assert client.get(f"/jobs/{job_id}/details").json()["retimed"] is None
+
+
+@pytest.mark.parametrize("break_it", [
+    lambda d: d["lines"].insert(1, {"words": []}),
+    lambda d: d["lines"][0]["words"].append(new_word("", 5.9, 6.0)),
+    lambda d: d["lines"][0]["words"].append(new_word("two words", 5.9, 6.0)),
+    lambda d: d["lines"][0]["words"].append(new_word("early", 1.0, 1.1)),
+    lambda d: d["lines"][0]["words"].append(new_word("late", 25.0, 25.1)),
+])
+def test_an_invalid_document_with_changed_words_is_refused_and_nothing_changes(client, break_it):
+    job_id, doc = finished_job(client)
+    stored = json.dumps(doc)
+    recorded = client.app.state.store.dir(job_id) / "lyrics_used.txt"
+    lyrics = recorded.read_text(encoding="utf-8") if recorded.exists() else None
+    break_it(doc)
+    assert client.put(f"/jobs/{job_id}/timing", json=doc).status_code == 400
+    assert client.get(f"/jobs/{job_id}/timing").json() == json.loads(stored)
+    assert (recorded.read_text(encoding="utf-8") if recorded.exists() else None) == lyrics
+    assert client.calls["render"] == 0
 
 
 @pytest.mark.parametrize("body", [

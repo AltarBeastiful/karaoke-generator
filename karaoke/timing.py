@@ -18,8 +18,10 @@ the word's end, which later saves then keep (see settle_ends).
 """
 from __future__ import annotations
 
+from difflib import SequenceMatcher
+
 from .align import TimedWord
-from .lyrics import Line
+from .lyrics import Line, to_text
 
 VERSION = 1
 SECTION_GAP = 4.0  # seconds of no singing that start a new on-screen section
@@ -51,13 +53,29 @@ def _word_ends(words: list[dict], pauses: list, duration: float) -> None:
         w["end"] = word_end(w["start"], nxt, pauses, duration)
 
 
+def words_differ(doc: dict, stored: dict) -> bool:
+    """Whether the two do not have the same lines of the same words."""
+    return [[w["text"] for w in ln["words"]] for ln in doc["lines"]] != \
+        [[w["text"] for w in ln["words"]] for ln in stored["lines"]]
+
+
+def recorded_lyrics(doc: dict) -> str:
+    """The lyrics as text, from the words: what a karaoke records as used once a person has changed them.
+
+    A blank line separates the sections. Each line's "text" is brought back in step with its words on the way.
+    """
+    for ln in doc["lines"]:
+        ln["text"] = " ".join(w["text"] for w in ln["words"])
+    return to_text([Line(ln["text"], ln["section"]) for ln in doc["lines"]])
+
+
 def moved_words(doc: dict, stored: dict) -> list[int] | None:
     """Which words, counted through the song, start elsewhere than stored.
 
-    None when the two do not have the same number of words, so there is no telling.
+    None when the two do not have the same words, so there is no telling.
     """
     words, old = _flat_words(doc["lines"]), _flat_words(stored["lines"])
-    if len(words) != len(old):
+    if [w["text"] for w in words] != [w["text"] for w in old]:
         return None
     return [i for i, (w, o) in enumerate(zip(words, old)) if w["start"] != o["start"]]
 
@@ -66,24 +84,32 @@ def settle_ends(doc, stored: dict) -> None:
     """Settle every word's end after an edit, in place: recalculate the ones the edit made stale, keep the ones
     set by hand.
 
-    An end that differs from the stored one was set by hand: its word records that
-    ("end_set") and the end is kept by later saves. It never runs past the next word's start
-    (the end of the song for the last word), and is pushed along when the word's own start reaches it. Any other
-    end is recomputed when its word, or the word after it, got a new start. Nothing
-    happens unless `doc` has the same lines and words as `stored`. `doc` is not
+    With the same lines and words as `stored`, an end that differs from the stored one was set
+    by hand: its word records that ("end_set") and the end is kept by later saves. Any other
+    end is recomputed when its word, or the word after it, got a new start.
+
+    When the lines or words differ, the document has been aligned again and its ends are new,
+    so only a word marked "end_set" has an end set by hand: every other end is recomputed.
+
+    An end set by hand never runs past the next word's start (the end of the song for the
+    last word), and is pushed along when the word's own start reaches it. `doc` is not
     validated yet, and anything malformed is left for validate() to reject.
     """
     try:
-        if [[w["text"] for w in ln["words"]] for ln in doc["lines"]] != \
-                [[w["text"] for w in ln["words"]] for ln in stored["lines"]]:
-            return
-        words, old = _flat_words(doc["lines"]), _flat_words(stored["lines"])
+        differ = words_differ(doc, stored)
+        words = _flat_words(doc["lines"])
+        old = _earlier_selves(words, _flat_words(stored["lines"]))
         starts = [round(float(w["start"]), 3) for w in words]
-        moved = [s != o["start"] for s, o in zip(starts, old)] + [False]
+        moved = [o is None or s != o["start"] for s, o in zip(starts, old)] + [False]
         for i, (w, o) in enumerate(zip(words, old)):
             nxt = starts[i + 1] if i + 1 < len(words) else None
             end = round(float(w["end"]), 3)
-            if end != o["end"] or o.get("end_set") or w.get("end_set"):
+            if differ:
+                # the client may have dropped the record: it still holds for a word left where it was
+                by_hand = w.get("end_set") or bool(o and o.get("end_set") and (not moved[i] or end == o["end"]))
+            else:
+                by_hand = end != o["end"] or o.get("end_set") or w.get("end_set")
+            if by_hand:
                 w["end_set"] = True
                 limit = stored["duration"] if nxt is None else nxt
                 if moved[i] and end <= starts[i]:  # its own start has reached it
@@ -91,11 +117,20 @@ def settle_ends(doc, stored: dict) -> None:
                 elif end > limit:  # two words never fill at once
                     end = max(limit, starts[i])
                 w["end"] = end
-            elif moved[i] or moved[i + 1]:
+            elif differ or moved[i] or moved[i + 1]:
                 recomputed = word_end(starts[i], nxt, stored.get("pauses", []), stored["duration"])
                 w["end"] = max(recomputed, starts[i])
     except (KeyError, TypeError, ValueError):
         return
+
+
+def _earlier_selves(words: list[dict], old: list[dict]) -> list[dict | None]:
+    """For each word, the stored word it was, found by comparing the two sequences of words; None for a new one."""
+    out: list[dict | None] = [None] * len(words)
+    matcher = SequenceMatcher(None, [w["text"] for w in old], [w["text"] for w in words], autojunk=False)
+    for i, j, n in matcher.get_matching_blocks():
+        out[j:j + n] = old[i:i + n]
+    return out
 
 
 def split_long_lines(lines: list[dict], blocks: list[int], max_chars: int = MAX_LINE_CHARS):
@@ -204,6 +239,8 @@ def validate(doc: dict, duration: float | None = None) -> dict:
                 raise TimingError(f"line {li} word {wi} ({text!r}): times out of range")
             if s < prev - 0.05:
                 raise TimingError(f"line {li} word {wi} ({text!r}) starts before the previous word")
+            if text.split() != [text]:
+                raise TimingError(f"line {li} word {wi} ({text!r}): a word cannot be empty or hold a space")
             prev = s
             w["start"], w["end"], w["text"] = round(s, 3), round(e, 3), text
             w.setdefault("flags", [])

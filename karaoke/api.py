@@ -361,6 +361,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             try:
                 timing.settle_ends(doc, old)  # before validating: a start may have passed its old end
                 doc = timing.validate(doc, duration=old["duration"])
+                differ = timing.words_differ(doc, old)
             except (ValueError, timing.TimingError) as e:
                 raise HTTPException(400, f"invalid timing: {e}") from None
             doc["pauses"] = old.get("pauses", [])
@@ -369,6 +370,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             if moved is not None:
                 saved["words"] = moved
             doc["changes"] = old.get("changes", []) + [saved]
+            if differ:  # the uploaded lyrics.txt stays as it was
+                (d / "lyrics_used.txt").write_text(timing.recorded_lyrics(doc), encoding="utf-8")
             pipeline.write_timing(d, doc)
             store.update(job_id, review=doc["review"], changes=doc["changes"])
             store.submit(job_id, RENDER, actions[RENDER])
