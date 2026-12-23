@@ -20,4 +20,4 @@ Spec: [better separation](../spec.md)
 
 ## Answer
 
-Built, and `karaoke-separator` is published on the owner's Modal account. Measured times and costs are in the spec. Not yet run end to end through the deployed web app.
+Built, and `karaoke-separator` is published on the owner's Modal account. Measured times and costs are in the spec. Run end to end through the deployed app on 2026-12-23: both models on Modal, no fallback.
