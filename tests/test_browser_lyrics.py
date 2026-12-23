@@ -125,8 +125,8 @@ def test_unchanged_words_keep_pin_and_end(serve, page):
     app = serve()
     edit(page, app)
     word(page, "there").click()
-    press(page, "ArrowRight")  # pinned at 4.55
-    press(page, "ArrowDown")  # and its end, set by hand
+    press(page, "Control+ArrowRight")  # pinned at 4.55
+    press(page, "Control+ArrowDown")  # and its end, set by hand
     apply(page, "hello there", "well hello there")
     assert app.aligner.asked[-1][1] == {2: 4.55}
     shows(page, "there", 4.55)
@@ -232,7 +232,7 @@ def test_discard_brings_back_the_saved_lyrics(serve, page):
     aligned(serve, page)
     apply(page, "my friend", "your friend")
     word(page, "your").click()
-    press(page, "ArrowRight")
+    press(page, "Control+ArrowRight")
     page.on("dialog", lambda d: d.accept())
     button(page, "Discard").click()
     expect(total(page)).to_have_text("No unsaved changes")
@@ -276,13 +276,13 @@ def test_a_revert_that_would_take_a_word_just_added_is_disabled(serve, page):
     page.on("pageerror", lambda e: errors.append(str(e)))
     aligned(serve, page)
     word(page, "friend").click()
-    press(page, "ArrowDown", 5)
+    press(page, "Control+ArrowDown", 5)
     word(page, "sing").click()
-    press(page, "ArrowLeft", 18)
+    press(page, "Control+ArrowLeft", 18)
     save(page)
     word(page, "sing").click()
-    press(page, "ArrowRight", 10)
-    press(page, "ArrowDown", 8)
+    press(page, "Control+ArrowRight", 10)
+    press(page, "Control+ArrowDown", 8)
     apply(page, "sing along", "oh sing along")
     assert not errors
     neighbour = page.locator("#changes li").filter(has_text="Too close to the new lyrics")
@@ -307,7 +307,7 @@ def box_is_fresh(page):
 def test_save_drops_the_text_of_a_failed_apply(serve, page):
     failed_apply(serve, page)
     word(page, "there").click()
-    press(page, "ArrowRight")
+    press(page, "Control+ArrowRight")
     save(page)
     box_is_fresh(page)
 
@@ -315,7 +315,7 @@ def test_save_drops_the_text_of_a_failed_apply(serve, page):
 def test_discard_drops_the_text_of_a_failed_apply(serve, page):
     failed_apply(serve, page)
     word(page, "there").click()
-    press(page, "ArrowRight")
+    press(page, "Control+ArrowRight")
     page.on("dialog", lambda d: d.accept())
     button(page, "Discard").click()
     box_is_fresh(page)

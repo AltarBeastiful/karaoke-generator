@@ -76,14 +76,14 @@ __CSS__</style></head><body>
   <section id="timeline" aria-label="Timeline">
    <button id="play" aria-keyshortcuts="Space"><span>Play</span> <kbd aria-hidden="true">Space</kbd></button>
    <div class="edge" data-edge="start" role="group" aria-label="Start">
-    <button id="start-earlier" aria-label="Start earlier" aria-keyshortcuts="ArrowLeft" disabled>◀ <kbd aria-hidden="true">←</kbd></button>
+    <button id="start-earlier" aria-label="Start earlier" aria-keyshortcuts="Control+ArrowLeft Meta+ArrowLeft" disabled>◀ <kbd aria-hidden="true">Ctrl ←</kbd></button>
     <span>Start <output id="start">–</output></span>
-    <button id="start-later" aria-label="Start later" aria-keyshortcuts="ArrowRight" disabled>▶ <kbd aria-hidden="true">→</kbd></button>
+    <button id="start-later" aria-label="Start later" aria-keyshortcuts="Control+ArrowRight Meta+ArrowRight" disabled>▶ <kbd aria-hidden="true">Ctrl →</kbd></button>
    </div>
    <div class="edge" data-edge="end" role="group" aria-label="End">
-    <button id="end-earlier" aria-label="End earlier" aria-keyshortcuts="ArrowDown" disabled>◀ <kbd aria-hidden="true">↓</kbd></button>
+    <button id="end-earlier" aria-label="End earlier" aria-keyshortcuts="Control+ArrowDown Meta+ArrowDown" disabled>◀ <kbd aria-hidden="true">Ctrl ↓</kbd></button>
     <span>End <output id="end">–</output></span>
-    <button id="end-later" aria-label="End later" aria-keyshortcuts="ArrowUp" disabled>▶ <kbd aria-hidden="true">↑</kbd></button>
+    <button id="end-later" aria-label="End later" aria-keyshortcuts="Control+ArrowUp Meta+ArrowUp" disabled>▶ <kbd aria-hidden="true">Ctrl ↑</kbd></button>
    </div>
    <button id="zoom-out" aria-label="Zoom out">−</button>
    <output id="zoom" aria-label="Seconds shown"></output>
@@ -105,9 +105,10 @@ __CSS__</style></head><body>
   <dt><kbd>Space</kbd></dt><dd>Play or pause</dd>
   <dt><kbd>S</kbd></dt><dd>While the song plays, start the selected word now and select the next</dd>
   <dt><kbd>L</kbd></dt><dd>While the song plays, start the selected word's line now and select the next line</dd>
-  <dt><kbd>← →</kbd></dt><dd>Start the selected word 50 ms earlier or later</dd>
+  <dt><kbd>← →</kbd></dt><dd>Go back or forward 2 s in the song</dd>
+  <dt><kbd>Ctrl ← →</kbd></dt><dd>Start the selected word 50 ms earlier or later</dd>
   <dt><kbd>Shift ← →</kbd></dt><dd>Move its whole line 50 ms earlier or later</dd>
-  <dt><kbd>↑ ↓</kbd></dt><dd>End the selected word 50 ms later or earlier</dd>
+  <dt><kbd>Ctrl ↑ ↓</kbd></dt><dd>End the selected word 50 ms later or earlier</dd>
   <dt><kbd>Alt</kbd></dt><dd>Held with an arrow or a ◀ ▶ button, makes the step 10 ms</dd>
   <dt><kbd>Enter</kbd></dt><dd>Select the next flagged word</dd>
   <dt><kbd>Ctrl Z</kbd></dt><dd>Undo</dd>

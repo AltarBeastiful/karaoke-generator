@@ -208,14 +208,14 @@ def test_select_nudge_undo_and_save_twice(serve, page):
 
     word(page, "there").click()
     expect(selected(page)).to_have_text("there: 4.50 s")
-    press(page, "ArrowRight", 3)
+    press(page, "Control+ArrowRight", 3)
     expect(selected(page)).to_have_text("there: 4.65 s")
     page.get_by_role("button", name="Undo").click()
     expect(selected(page)).to_have_text("there: 4.60 s")
     save(page)
     assert app.words()[0] == [(4.0, 4.6), (4.6, 5.0), (5.0, 5.4), (5.5, 5.9)]
 
-    press(page, "ArrowLeft")
+    press(page, "Control+ArrowLeft")
     save(page)
     assert app.words()[0] == [(4.0, 4.55), (4.55, 5.0), (5.0, 5.4), (5.5, 5.9)]
     # the second save was sent with the ends the server worked out after the first
@@ -239,18 +239,18 @@ def nudge(page, text, key, times=40):
 
 def test_nudge_stops_short_of_the_neighbouring_words(serve, page):
     edit(page, serve())
-    expect(nudge(page, "there", "ArrowRight")).to_have_text("there: 4.88 s")
-    expect(nudge(page, "there", "ArrowLeft")).to_have_text("there: 4.12 s")
-    expect(nudge(page, "hello", "ArrowLeft", 90)).to_have_text("hello: 0.00 s")
-    expect(nudge(page, "ends", "ArrowRight", 90)).to_have_text("ends: 20.00 s")
+    expect(nudge(page, "there", "Control+ArrowRight")).to_have_text("there: 4.88 s")
+    expect(nudge(page, "there", "Control+ArrowLeft")).to_have_text("there: 4.12 s")
+    expect(nudge(page, "hello", "Control+ArrowLeft", 90)).to_have_text("hello: 0.00 s")
+    expect(nudge(page, "ends", "Control+ArrowRight", 90)).to_have_text("ends: 20.00 s")
 
 
 def test_nudge_does_not_bring_words_already_too_close_any_closer(serve, page):
     doc = make_doc()
     doc["lines"][0]["words"][1].update(start=4.05, end=4.4)  # 0.05 s after "hello"
     edit(page, serve(doc))
-    expect(nudge(page, "there", "ArrowLeft", 3)).to_have_text("there: 4.05 s")
-    expect(nudge(page, "there", "ArrowRight", 1)).to_have_text("there: 4.10 s")
+    expect(nudge(page, "there", "Control+ArrowLeft", 3)).to_have_text("there: 4.05 s")
+    expect(nudge(page, "there", "Control+ArrowRight", 1)).to_have_text("there: 4.10 s")
 
 
 def test_shift_arrow_moves_the_line_up_to_the_neighbouring_lines(serve, page):
@@ -285,13 +285,13 @@ def test_undo_steps_back_one_change_at_a_time(serve, page):
     undo = page.get_by_role("button", name="Undo")
     expect(undo).to_be_disabled()
     expect(save_button(page)).to_be_disabled()
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     nudge(page, "sing", "Shift+ArrowRight", 1)
     undo.click()
-    expect(nudge(page, "sing", "ArrowLeft", 0)).to_have_text("sing: 6.50 s")
+    expect(nudge(page, "sing", "Control+ArrowLeft", 0)).to_have_text("sing: 6.50 s")
     expect(save_button(page)).to_be_enabled()
     press(page, "Control+z")
-    expect(nudge(page, "there", "ArrowLeft", 0)).to_have_text("there: 4.50 s")
+    expect(nudge(page, "there", "Control+ArrowLeft", 0)).to_have_text("there: 4.50 s")
     expect(undo).to_be_disabled()
     expect(save_button(page)).to_be_disabled()
 
@@ -299,11 +299,11 @@ def test_undo_steps_back_one_change_at_a_time(serve, page):
 def test_editing_goes_on_while_the_video_renders(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     app.gate.clear()
     save_button(page).click()
     expect(status(page)).to_contain_text("Rendering")
-    nudge(page, "friend", "ArrowRight", 1)
+    nudge(page, "friend", "Control+ArrowRight", 1)
     expect(selected(page)).to_have_text("friend: 5.55 s")
     expect(save_button(page)).to_be_disabled()
     app.gate.set()
@@ -319,7 +319,7 @@ def test_page_opened_during_a_render_waits_for_it(serve, page):
     app.gate.clear()
     assert app.http.put(f"/jobs/{app.job}/timing", json=make_doc()).status_code == 202
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     expect(save_button(page)).to_be_disabled()
     app.gate.set()
     expect(save_button(page)).to_be_enabled()
@@ -328,7 +328,7 @@ def test_page_opened_during_a_render_waits_for_it(serve, page):
 def test_failed_save_says_why_and_keeps_the_changes(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     page.route(re.compile(r"/timing$"), lambda route: route.fulfill(status=400, json={"detail": "disk is full"})
                if route.request.method == "PUT" else route.continue_())
     save_button(page).click()
@@ -343,7 +343,7 @@ def test_failed_save_says_why_and_keeps_the_changes(serve, page):
 def test_a_save_refused_during_another_render_stays_unsaved_until_saved_again(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     app.gate.clear()  # a render started from somewhere else
     assert app.http.put(f"/jobs/{app.job}/timing", json=make_doc()).status_code == 202
     save_button(page).click()
@@ -359,7 +359,7 @@ def test_a_save_refused_during_another_render_stays_unsaved_until_saved_again(se
 def test_failed_render_says_why_and_can_be_saved_again(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     app.render_error = "ffmpeg fell over"
     save_button(page).click()
     expect(status(page)).to_contain_text("ffmpeg fell over")
@@ -378,7 +378,7 @@ def warns_before_leaving(page):
 def test_leaving_with_unsaved_changes_warns(serve, page):
     edit(page, serve())
     assert not warns_before_leaving(page)
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     assert warns_before_leaving(page)
     save(page)
     assert not warns_before_leaving(page)
@@ -388,7 +388,7 @@ def test_edit_and_save_from_a_link_with_the_access_key(serve, page, monkeypatch)
     monkeypatch.setenv("KARAOKE_API_KEY", "s3 cr&t+#")
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     save(page)
     assert app.words()[0][1][0] == 4.55
     link = page.get_by_role("link", name="Download video")
@@ -434,7 +434,7 @@ def test_the_fill_follows_unsaved_edits_and_stops_at_the_next_word(serve, page):
     seek(page, 4.75)
     expect_filled(word(page, "there"), 50)  # of 4.5 s to 5.0 s, not to 5.4 s
     word(page, "there").click()
-    press(page, "ArrowRight", 2)  # now from 4.6 s, not saved
+    press(page, "Control+ArrowRight", 2)  # now from 4.6 s, not saved
     page.evaluate("document.getElementById('au').pause()")
     seek(page, 4.7)
     expect_filled(word(page, "there"), 25)
@@ -474,7 +474,7 @@ def test_arrows_nudge_instead_of_seeking_when_the_audio_has_focus(serve, page):
     word(page, "there").click()
     seek(page, 4.0)
     page.locator("#au").focus()
-    press(page, "ArrowRight")
+    press(page, "Control+ArrowRight")
     expect(selected(page)).to_have_text("there: 4.55 s")
     expect_playing_from(page, 3.0)  # the line's replay, not a seek of a few seconds from 4 s
 
@@ -602,7 +602,7 @@ def test_marked_and_retimed_words_stay_off_the_review_list_after_saving(serve, p
     expect(flags_left(page)).to_have_text("1 flagged word left")
 
     press(page, "Enter")  # the long word
-    press(page, "ArrowRight")
+    press(page, "Control+ArrowRight")
     expect(word(page, "sing")).to_have_css("outline-style", "none")
     expect(flags_left(page)).to_have_text("No flagged words left")
     save(page)
@@ -634,7 +634,7 @@ def test_undo_restores_a_cleared_flag(serve, page):
 
     press(page, "Shift+ArrowRight")  # moving the line confirms its first word only
     expect(flags_left(page)).to_have_text("2 flagged words left")
-    press(page, "ArrowRight")
+    press(page, "Control+ArrowRight")
     expect(flags_left(page)).to_have_text("1 flagged word left")
     press(page, "Control+z")
     expect(word(page, "there")).to_have_css("outline-style", "dashed")
@@ -735,7 +735,7 @@ def test_a_nudge_replays_the_line_from_a_second_before(serve, page):
     edit(page, serve())
     word(page, "me").click()
     stop_at(page, 16.0)
-    press(page, "ArrowRight")
+    press(page, "Control+ArrowRight")
     expect_playing_from(page, 5.5)
     stop_at(page, 16.0)
     press(page, "Shift+ArrowLeft")  # the line now starts at 6.45 s
@@ -1173,8 +1173,24 @@ def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, p
     assert box(page.locator("#tools"))["top"] >= 0
 
 
-KEYCAPS = {"Play": "Space", "Start word now": "S", "Start line now": "L", "Start earlier": "←", "Start later": "→", "End earlier": "↓", "End later": "↑",
+KEYCAPS = {"Play": "Space", "Start word now": "S", "Start line now": "L", "Start earlier": "Ctrl ←", "Start later": "Ctrl →", "End earlier": "Ctrl ↓", "End later": "Ctrl ↑",
            "Line earlier": "Shift ←", "Line later": "Shift →", "Next flagged": "Enter", "Undo": "Ctrl Z"}
+
+
+def test_left_and_right_go_back_and_forward_in_the_song_and_change_no_word(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    page.wait_for_function("document.querySelector('#au').readyState > 0")
+    now = "document.querySelector('#au').currentTime"
+    page.evaluate("const au = document.querySelector('#au'); au.pause(); au.currentTime = 10")
+    press(page, "ArrowLeft", 2)
+    assert page.evaluate(now) == pytest.approx(6)
+    press(page, "ArrowRight")
+    assert page.evaluate(now) == pytest.approx(8)
+    press(page, "ArrowLeft", 9)
+    assert page.evaluate(now) == 0
+    expect(selected(page)).to_have_text("there: 4.50 s")
+    expect(unsaved(page)).to_have_count(0)
 
 
 def test_each_button_with_a_key_shows_it_and_a_list_has_all_the_keys(serve, page):
@@ -1186,7 +1202,7 @@ def test_each_button_with_a_key_shows_it_and_a_list_has_all_the_keys(serve, page
     keys = page.get_by_role("dialog", name="Keyboard controls")
     expect(keys).to_be_hidden()
     button(page, "?").click()
-    for text in ("Space", "S", "L", "← →", "Shift ← →", "↑ ↓", "Alt", "Enter", "Ctrl Z"):
+    for text in ("Space", "S", "L", "← →", "Ctrl ← →", "Shift ← →", "Ctrl ↑ ↓", "Alt", "Enter", "Ctrl Z"):
         expect(keys.locator("dt", has_text=re.compile(f"^{text}$"))).to_be_visible()
     button(page, "Close").click()
     expect(keys).to_be_hidden()
@@ -1198,7 +1214,7 @@ def test_the_key_list_opens_from_the_keyboard_and_holds_back_the_editing_keys(se
     press(page, "?")
     keys = page.get_by_role("dialog", name="Keyboard controls")
     expect(keys).to_be_visible()
-    press(page, "ArrowRight")
+    press(page, "Control+ArrowRight")
     press(page, "Enter")  # on the focused Close button
     expect(keys).to_be_hidden()
     expect(selected(page)).to_have_text("friend: 5.50 s")
@@ -1283,7 +1299,7 @@ def test_the_line_being_sung_stays_clear_of_the_buttons_on_a_phone(serve, phone)
 
 def test_a_save_that_cannot_bring_the_preview_up_to_date_says_so(serve, page):
     edit(page, serve())
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     # the page read again for its times no longer carries them
     page.route(re.compile(r"/player$"), lambda route: route.fulfill(content_type="text/html", body="<p>moved</p>"))
     save(page)
@@ -1519,7 +1535,7 @@ def test_the_top_right_button_says_where_it_goes(serve, page):
     back = page.get_by_role("button", name="← Back to preview", exact=True)
     expect(back).to_be_visible()
     word(page, "there").click()
-    press(page, "ArrowRight")
+    press(page, "Control+ArrowRight")
     expect(selected(page)).to_have_text("there: 4.55 s")
     back.click()
     expect(word(page, "there")).to_be_hidden()
@@ -1747,15 +1763,15 @@ def test_up_and_down_move_the_end_of_the_selected_word_and_replay_the_line(serve
     edit(page, app)
     word(page, "there").click()  # 4.5 to 4.9 s
     stop_at(page, 16.0)
-    press(page, "ArrowUp")
+    press(page, "Control+ArrowUp")
     expect_playing_from(page, 3.0)
     expect(selected(page)).to_have_text("there: 4.50 s")  # the start stays
     save(page)
     assert app.words()[0][1] == (4.5, 4.95)
-    press(page, "ArrowDown", 3)
+    press(page, "Control+ArrowDown", 3)
     save(page)
     assert app.words()[0][1] == (4.5, 4.8)
-    press(page, "ArrowRight")  # a later save that moves the word keeps the end
+    press(page, "Control+ArrowRight")  # a later save that moves the word keeps the end
     save(page)
     assert app.words()[0][:2] == [(4.0, 4.55), (4.55, 4.8)]
 
@@ -1763,11 +1779,11 @@ def test_up_and_down_move_the_end_of_the_selected_word_and_replay_the_line(serve
 def test_an_end_stops_at_the_shortest_highlight_and_at_the_next_word(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "hello", "ArrowDown", 12)
-    nudge(page, "there", "ArrowUp", 12)
-    nudge(page, "ends", "ArrowUp", 100)  # the last word of the song
-    nudge(page, "friend", "ArrowUp", 30)  # up to "sing" at 6.5 s
-    press(page, "ArrowDown")
+    nudge(page, "hello", "Control+ArrowDown", 12)
+    nudge(page, "there", "Control+ArrowUp", 12)
+    nudge(page, "ends", "Control+ArrowUp", 100)  # the last word of the song
+    nudge(page, "friend", "Control+ArrowUp", 30)  # up to "sing" at 6.5 s
+    press(page, "Control+ArrowDown")
     save(page)
     assert ends(app) == [4.12, 5.0, 5.4, 6.45]
     assert app.words()[3][-1][1] == 20.0
@@ -1777,7 +1793,7 @@ def test_a_change_of_end_checks_the_word_and_can_be_undone(serve, page):
     app = serve(flagged_doc())
     edit(page, app)
     press(page, "Enter")  # the first flagged word, "there"
-    press(page, "ArrowUp")
+    press(page, "Control+ArrowUp")
     expect(word(page, "there")).to_have_css("outline-style", "none")
     expect(flags_left(page)).to_have_text("1 flagged word left")
     assert warns_before_leaving(page)
@@ -1790,11 +1806,11 @@ def test_a_change_of_end_checks_the_word_and_can_be_undone(serve, page):
 def test_undoing_an_end_does_not_bring_back_one_the_server_has_since_replaced(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 2)  # "hello" now runs to 4.6 s
+    nudge(page, "there", "Control+ArrowRight", 2)  # "hello" now runs to 4.6 s
     app.gate.clear()
     save_button(page).click()
     expect(status(page)).to_contain_text("Rendering")
-    nudge(page, "hello", "ArrowDown", 1)
+    nudge(page, "hello", "Control+ArrowDown", 1)
     press(page, "Control+z")
     app.gate.set()
     expect(status(page)).to_contain_text("New video ready")
@@ -1818,7 +1834,7 @@ def test_the_end_buttons_move_the_end_on_a_phone(serve, phone):
 def test_a_change_of_end_shows_in_the_fill_at_once(serve, page):
     edit(page, serve())
     word(page, "there").click()  # 4.5 to 4.9 s
-    press(page, "ArrowUp", 2)  # now to 5.0 s
+    press(page, "Control+ArrowUp", 2)  # now to 5.0 s
     page.evaluate("document.getElementById('au').pause()")
     seek(page, 4.75)
     expect_filled(word(page, "there"), 50)
@@ -1886,7 +1902,7 @@ def test_words_in_the_preview_have_the_job_text_colour(serve, page):
 
 def test_the_run_up_bar_in_the_preview_follows_a_saved_edit(serve, page):
     edit(page, serve())
-    nudge(page, "hello", "ArrowLeft", 10)  # from 4.0 s to 3.5 s
+    nudge(page, "hello", "Control+ArrowLeft", 10)  # from 4.0 s to 3.5 s
     save(page)
     page.get_by_role("button", name="Back to preview").click()
     page.evaluate("document.getElementById('au').pause()")  # the nudge's replay is still playing
@@ -2187,7 +2203,7 @@ def test_the_pages_ask_nothing_of_a_third_party(serve, page, path):
 def test_the_preview_says_a_render_was_cancelled_and_offers_save_again(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     app.gate.clear()
     save_button(page).click()
     expect(status(page)).to_contain_text("Rendering")
@@ -2200,7 +2216,7 @@ def test_the_preview_says_a_render_was_cancelled_and_offers_save_again(serve, pa
 def test_a_cancel_that_lands_before_the_page_first_asks_about_the_render_is_still_told(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     app.gate.clear()
 
     def cancelled_at_once(route):
@@ -2270,7 +2286,7 @@ def test_the_preview_says_cancelled_after_an_earlier_render_that_failed(serve, p
     app = serve()
     app.render_error = "out of disk"
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     save_button(page).click()
     expect(status(page)).to_contain_text("out of disk")
     app.render_error = None
@@ -2294,9 +2310,9 @@ def test_the_unsaved_changes_are_counted_by_word_and_listed_with_old_and_new_tim
     edit(page, serve())
     expect(total(page)).to_have_text("No unsaved changes")
     expect(unsaved(page)).to_have_count(0)
-    nudge(page, "there", "ArrowRight", 3)
+    nudge(page, "there", "Control+ArrowRight", 3)
     expect(total(page)).to_have_text("1 unsaved change")  # one word, however many nudges
-    nudge(page, "friend", "ArrowUp", 1)
+    nudge(page, "friend", "Control+ArrowUp", 1)
     expect(total(page)).to_have_text("2 unsaved changes")
     expect(unsaved(page)).to_have_text(["there start 4.50 → 4.65 s", "friend end 5.90 → 5.95 s"])
 
@@ -2307,17 +2323,17 @@ def test_a_word_put_back_as_it_was_saved_leaves_the_list(serve, page):
         w["checked"] = True  # pinned already: nudging it changes nothing but its times
     app = serve(doc)
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 2)
-    press(page, "ArrowLeft", 2)  # by hand, not by undo
+    nudge(page, "there", "Control+ArrowRight", 2)
+    press(page, "Control+ArrowLeft", 2)  # by hand, not by undo
     expect(total(page)).to_have_text("No unsaved changes")
     expect(unsaved(page)).to_have_count(0)
     expect(save_button(page)).to_be_disabled()
     assert not warns_before_leaving(page)
-    nudge(page, "friend", "ArrowUp", 1)
-    press(page, "ArrowDown")
+    nudge(page, "friend", "Control+ArrowUp", 1)
+    press(page, "Control+ArrowDown")
     expect(total(page)).to_have_text("No unsaved changes")
-    nudge(page, "sing", "ArrowRight", 1)
-    press(page, "ArrowLeft")  # back in place, but pinned by hand now
+    nudge(page, "sing", "Control+ArrowRight", 1)
+    press(page, "Control+ArrowLeft")  # back in place, but pinned by hand now
     expect(unsaved(page)).to_have_text(["sing 6.50 s, confirmed as right"])
 
 
@@ -2335,7 +2351,7 @@ def test_pushed_words_and_words_confirmed_as_right_are_counted(serve, page):
 
 def test_clicking_an_entry_selects_the_word_and_brings_it_into_view(serve, page):
     edit(page, serve(long_doc()))
-    nudge(page, "word2", "ArrowRight", 1)
+    nudge(page, "word2", "Control+ArrowRight", 1)
     word(page, "word30").click()
     page.evaluate("document.getElementById('au').pause(); scrollTo(0, document.body.scrollHeight)")
     expect(word(page, "word2")).not_to_be_in_viewport()
@@ -2346,7 +2362,7 @@ def test_clicking_an_entry_selects_the_word_and_brings_it_into_view(serve, page)
 
 def test_changed_words_are_marked_in_the_lyrics_apart_from_flagged_ones(serve, page):
     edit(page, serve(flagged_doc()))
-    nudge(page, "friend", "ArrowRight", 1)
+    nudge(page, "friend", "Control+ArrowRight", 1)
     expect(word(page, "friend")).not_to_have_css("box-shadow", "none")
     expect(word(page, "friend")).not_to_have_css("outline-style", "dashed")
     expect(word(page, "friend")).to_have_attribute("aria-description", "pinned, unsaved change")
@@ -2359,12 +2375,12 @@ def test_changed_words_are_marked_in_the_lyrics_apart_from_flagged_ones(serve, p
 def test_a_save_empties_the_list_but_for_changes_made_while_it_was_on_its_way(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     app.gate.clear()
     save_button(page).click()
     expect(status(page)).to_contain_text("Rendering")
     expect(unsaved(page)).to_have_count(0)
-    nudge(page, "friend", "ArrowRight", 1)
+    nudge(page, "friend", "Control+ArrowRight", 1)
     expect(unsaved(page)).to_have_text(["friend start 5.50 → 5.55 s"])
     app.gate.set()
     expect(status(page)).to_contain_text("New video ready")
@@ -2374,8 +2390,8 @@ def test_a_save_empties_the_list_but_for_changes_made_while_it_was_on_its_way(se
 def test_a_failed_render_keeps_the_changes_listed_to_save_again(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)
-    nudge(page, "friend", "ArrowUp", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
+    nudge(page, "friend", "Control+ArrowUp", 1)
     app.render_error = "ffmpeg fell over"
     save_button(page).click()
     expect(status(page)).to_contain_text("ffmpeg fell over")
@@ -2405,7 +2421,7 @@ def answer(page, accept):
 def test_discard_asks_first_then_reverts_everything_and_empties_the_history(serve, page):
     edit(page, serve(flagged_doc()))
     expect(discard_button(page)).to_be_disabled()
-    nudge(page, "friend", "ArrowUp", 1)
+    nudge(page, "friend", "Control+ArrowUp", 1)
     word(page, "there").click()
     tap_at(page, 5.2)
     answer(page, False)
@@ -2433,7 +2449,7 @@ def test_the_preview_shows_the_count_with_save_and_discard(serve, page):
     expect(note).to_be_hidden()
     expect(save_button(page)).to_be_hidden()
     toggle.click()
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     toggle.click()  # no question asked, nothing lost
     expect(page.locator("#pending")).to_contain_text("1 unsaved change")
     expect(note).to_be_visible()
@@ -2442,7 +2458,7 @@ def test_the_preview_shows_the_count_with_save_and_discard(serve, page):
     expect(note).to_be_hidden()
     toggle.click()
     expect(selected(page)).to_have_text("there: 4.50 s")
-    press(page, "ArrowRight")
+    press(page, "Control+ArrowRight")
     toggle.click()
     app.gate.clear()
     save_button(page).click()
@@ -2475,7 +2491,7 @@ def test_on_a_phone_the_count_opens_the_list(serve, phone):
 def test_discard_after_a_failed_render_goes_back_to_the_times_from_before_the_save(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     app.render_error = "ffmpeg fell over"
     save_button(page).click()
     expect(status(page)).to_contain_text("ffmpeg fell over")
@@ -2777,8 +2793,8 @@ def revert(page, entry):
 def test_one_change_can_be_reverted_keeping_the_others_and_the_revert_undone(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 3)
-    nudge(page, "friend", "ArrowUp", 1)
+    nudge(page, "there", "Control+ArrowRight", 3)
+    nudge(page, "friend", "Control+ArrowUp", 1)
     revert(page, "there").click()
     expect(unsaved(page)).to_have_text(["friend end 5.90 → 5.95 s"])
     expect(word(page, "there")).to_have_attribute("title", "4.50s")
@@ -2786,7 +2802,7 @@ def test_one_change_can_be_reverted_keeping_the_others_and_the_revert_undone(ser
     expect(unsaved(page)).to_have_text(["there start 4.50 → 4.65 s", "friend end 5.90 → 5.95 s"])
     press(page, "Control+z")  # still one action at a time: the end, not the nudges before it
     expect(unsaved(page)).to_have_text(["there start 4.50 → 4.65 s"])
-    nudge(page, "friend", "ArrowUp", 1)
+    nudge(page, "friend", "Control+ArrowUp", 1)
     revert(page, "there").click()
     save(page)
     assert app.words()[0][1:] == [(4.5, 4.9), (5.0, 5.4), (5.5, 5.95)]
@@ -2799,7 +2815,7 @@ def entries_listed(page):
 def test_a_tap_and_the_words_it_pushed_are_one_entry_that_reverts_together(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "hello", "ArrowRight", 1)
+    nudge(page, "hello", "Control+ArrowRight", 1)
     word(page, "there").click()
     tap_at(page, 6.7)  # pushes "my", "friend", "sing" and "along"
     expect(entries_listed(page)).to_have_count(2)
@@ -2819,9 +2835,9 @@ def test_a_tap_and_the_words_it_pushed_are_one_entry_that_reverts_together(serve
 def test_an_entry_names_the_words_that_must_revert_with_it_before_the_click(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "friend", "ArrowRight", 10)  # 5.5 to 6.0 s
-    nudge(page, "my", "ArrowRight", 14)      # 5.0 to 5.7 s, past where "friend" was
-    nudge(page, "there", "ArrowRight", 18)   # 4.5 to 5.4 s, past where "my" was
+    nudge(page, "friend", "Control+ArrowRight", 10)  # 5.5 to 6.0 s
+    nudge(page, "my", "Control+ArrowRight", 14)      # 5.0 to 5.7 s, past where "friend" was
+    nudge(page, "there", "Control+ArrowRight", 18)   # 4.5 to 5.4 s, past where "my" was
     expect(entries_listed(page)).to_have_text([re.compile("^there"), re.compile("^my"), re.compile("^friend")])
     there, my, friend = entries_listed(page).all()
     expect(there).not_to_contain_text("Also reverts")  # nothing is in the way of its going back
@@ -2845,8 +2861,8 @@ def test_words_put_back_are_no_longer_one_entry_with_those_changed_along_with_th
     word(page, "there").click()
     press(page, "Shift+ArrowRight")
     press(page, "Shift+ArrowLeft")
-    nudge(page, "there", "ArrowRight", 1)
-    nudge(page, "friend", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
+    nudge(page, "friend", "Control+ArrowRight", 1)
     expect(entries_listed(page)).to_have_count(3)  # "hello" too: the line moves pinned it
     expect(revert(page, "there")).to_be_visible()
 
@@ -2860,7 +2876,7 @@ def test_an_entry_stays_whole_when_the_render_of_its_save_fails(serve, page):
     app.render_error = "ffmpeg fell over"
     save_button(page).click()
     expect(status(page)).to_contain_text("Rendering")
-    nudge(page, "my", "ArrowRight", 1)
+    nudge(page, "my", "Control+ArrowRight", 1)
     app.gate.set()
     expect(status(page)).to_contain_text("ffmpeg fell over")
     expect(entries_listed(page)).to_have_count(1)
@@ -2902,8 +2918,8 @@ def test_a_failed_render_keeps_the_confirmation_of_a_long_word_listed(serve, pag
 def test_an_entry_names_the_word_whose_end_was_set_up_to_its_new_start(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "my", "ArrowRight", 4)     # 5.0 to 5.2 s
-    nudge(page, "there", "ArrowUp", 10)    # ends at "my", past where "my" was
+    nudge(page, "my", "Control+ArrowRight", 4)     # 5.0 to 5.2 s
+    nudge(page, "there", "Control+ArrowUp", 10)    # ends at "my", past where "my" was
     there, my = entries_listed(page).all()
     expect(there).not_to_contain_text("Also reverts")
     expect(my).to_contain_text("Also reverts there")
@@ -2914,10 +2930,10 @@ def test_an_entry_names_the_word_whose_end_was_set_up_to_its_new_start(serve, pa
 def test_an_entry_names_the_word_that_a_restored_end_would_run_into(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowUp", 1)     # ends at 4.95 s, set by hand
+    nudge(page, "there", "Control+ArrowUp", 1)     # ends at 4.95 s, set by hand
     save(page)
-    nudge(page, "there", "ArrowDown", 6)   # 4.65 s
-    nudge(page, "my", "ArrowLeft", 4)      # 4.8 s, before where "there" ended
+    nudge(page, "there", "Control+ArrowDown", 6)   # 4.65 s
+    nudge(page, "my", "Control+ArrowLeft", 4)      # 4.8 s, before where "there" ended
     there, my = entries_listed(page).all()
     expect(there).to_contain_text("Also reverts my")
     expect(my).not_to_contain_text("Also reverts")
@@ -3054,7 +3070,7 @@ def test_pinned_words_are_marked_in_the_lyrics_and_on_the_timeline(serve, page):
     assert not marked_pinned(word(page, "there"))  # flagged
     assert not marked_pinned(word(page, "my"))
 
-    nudge(page, "my", "ArrowRight")
+    nudge(page, "my", "Control+ArrowRight")
     expect(word(page, "my")).to_have_attribute("aria-description", "pinned, unsaved change")
     assert marked_pinned(word(page, "my")) and marked_pinned(page.locator("#block"))
     others = page.locator("#others .block")
@@ -3070,7 +3086,7 @@ def test_the_view_stays_on_the_word_when_it_is_nudged_twice_before_the_replay_st
     # both in one task: the second finds the replay of the first asked for, and not yet started
     page.evaluate("""() => {
         for (let i = 0; i < 2; i++) document.body.dispatchEvent(
-            new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}));
+            new KeyboardEvent('keydown', {key: 'ArrowRight', ctrlKey: true, bubbles: true}));
     }""")
     before = box(page.locator("#others .block").filter(has_text="hello"))
     page.wait_for_function("document.querySelector('audio').currentTime > 3.2")

@@ -6,6 +6,7 @@ const config = page => JSON.parse(page.getElementById('config').textContent);
 const C = config(document);
 const STEP = 0.05;  // one nudge
 const FINE = 0.01;  // one nudge with Alt held
+const SKIP = 2;     // seconds the left and right arrows go back or forward
 const ZOOMS = [30, 16, 8, 4, 2, 1];  // the seconds of the song the timeline can show
 const SLOP = 6;     // a press on the timeline that moves no further than this many px is a click
 const EDGE = 24;    // a word dragged to within this many px of the timeline's end scrolls it
@@ -947,6 +948,12 @@ function playPause() {
   else au.pause();
 }
 
+// Go back or forward in the song; the view follows to where it lands.
+function skip(by) {
+  follow = true;
+  au.currentTime = Math.max(0, Math.min(au.currentTime + by, doc.duration));
+}
+
 // Play the selected word's line, to hear it in context. After an edit the view stays on the word.
 function replay(followIt = true) {
   if (!selected) return;
@@ -1458,15 +1465,18 @@ addEventListener('keydown', e => {
   }
   // in the correction field the arrows and Ctrl+Z edit its text
   if (e.target === $('correction') && e.key !== ' ' && e.key !== 'Enter') return;
-  const command = e.ctrlKey || e.metaKey;  // Ctrl+Z is the only shortcut taken with one of these
+  // with Ctrl or ⌘ the arrows change the selected word's times, as they do with Alt or Shift
+  const command = e.ctrlKey || e.metaKey;
   if (command && e.key.toLowerCase() === 'z' && !e.shiftKey) {
     undo();
-  } else if (command) {
+  } else if (command && !arrow) {
     return;
   } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-    if (selected) nudge(e.shiftKey ? lines[selected.line] : [selected], e.key === 'ArrowLeft' ? -1 : 1, step(e));
+    const by = e.key === 'ArrowLeft' ? -1 : 1;
+    if (!command && !e.altKey && !e.shiftKey) skip(by * SKIP);
+    else if (selected) nudge(e.shiftKey ? lines[selected.line] : [selected], by, step(e));
   } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-    if (!selected) return;  // the arrows still scroll the list
+    if (!selected || !command && !e.altKey) return;  // the arrows alone scroll the list
     nudgeEnd(e.key === 'ArrowUp' ? 1 : -1, step(e));
   } else if (e.key === ' ') {
     if (!e.repeat) playPause();  // a held key is one press

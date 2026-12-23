@@ -28,7 +28,7 @@ def shows(page, text, start):
 def test_the_result_is_unsaved_one_entry_and_one_undo_takes_it_back(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)  # pinned at 4.55, not saved
+    nudge(page, "there", "Control+ArrowRight", 1)  # pinned at 4.55, not saved
     align_again(page)
     assert app.aligner.asked[-1][1] == {1: 4.55}
     shows(page, "there", 4.55)
@@ -53,7 +53,7 @@ def test_saving_the_result_stores_it_with_hand_set_ends_of_pinned_words(serve, p
     app = serve()
     edit(page, app)
     word(page, "there").click()
-    press(page, "ArrowDown", 2)  # its end, set by hand and not saved
+    press(page, "Control+ArrowDown", 2)  # its end, set by hand and not saved
     align_again(page)
     save(page)
     assert app.words()[0][:3] == [(4.1, 4.5), (4.5, 4.8), (5.1, 5.6)]
@@ -68,7 +68,7 @@ def test_saving_the_result_stores_it_with_hand_set_ends_of_pinned_words(serve, p
 def test_edits_on_top_of_the_result_undo_back_to_it(serve, page):
     edit(page, serve())
     align_again(page)
-    nudge(page, "my", "ArrowRight", 1)
+    nudge(page, "my", "Control+ArrowRight", 1)
     button(page, "Undo").click()
     shows(page, "my", 5.10)
     word(page, "hello").click()
@@ -92,9 +92,9 @@ def test_editing_is_locked_while_it_runs_and_playback_is_not(serve, page):
     expect(save_button(page)).to_be_disabled()
     tap_at(page, 9.0)
     press(page, "l")
-    press(page, "ArrowRight")
+    press(page, "Control+ArrowRight")
     press(page, "Shift+ArrowRight")
-    press(page, "ArrowUp")
+    press(page, "Control+ArrowUp")
     expect(selected(page)).to_have_text("there: 4.50 s")
     expect(page.locator("#end")).to_have_text("4.90")
     expect(button(page, "Replay line")).to_be_enabled()
@@ -125,7 +125,7 @@ def test_no_word_is_moved_far_while_it_runs(serve, page):
 def test_cancel_gives_the_editor_back_as_it_was(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "ArrowRight", 1)
+    nudge(page, "there", "Control+ArrowRight", 1)
     app.aligner.gate.clear()
     align_button(page).click()
     cancel_button(page).click()
