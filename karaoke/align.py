@@ -48,7 +48,7 @@ def vocab() -> dict[str, int]:
     return _load()[2]
 
 
-def emissions(audio: np.ndarray, sr: int) -> np.ndarray:
+def emissions(audio: np.ndarray, sr: int, report=None) -> np.ndarray:
     """Log-probabilities (frames x vocab) at 50 frames/s for the whole track."""
     import torch
     import torchaudio
@@ -74,6 +74,8 @@ def emissions(audio: np.ndarray, sr: int) -> np.ndarray:
         keep = (times >= s / SR) & (times < (s + hop) / SR)
         idx = np.clip((times[keep] / FRAME).astype(int), 0, n_total - 1)
         out[idx] = lp[keep]
+        if report:
+            report(min(1.0, (s + hop) / wav.shape[0]))
     return out
 
 
@@ -166,10 +168,13 @@ def _split_fix(first, last, t0, t1, pause_list, letters):
     return start, int(last[k]) + 1, False
 
 
-def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None) -> list[list[TimedWord]]:
-    """Time every word of every line over the whole song in one pass."""
+def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
+          report=None) -> list[list[TimedWord]]:
+    """Time every word of every line over the whole song in one pass.
+
+    `report` is called with the fraction done after each chunk the model hears."""
     voc = vocab()
-    logp = emissions(vocals, sr)
+    logp = emissions(vocals, sr, report)
     raw = logp
     if pause_list:
         mask = vad.quiet_mask(logp.shape[0], pause_list)

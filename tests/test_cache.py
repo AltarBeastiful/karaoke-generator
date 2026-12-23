@@ -262,7 +262,7 @@ def test_the_rebuild_separates_the_uploaded_song_again_and_nothing_else(tmp_path
 
     monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
 
-    def from_cache(song, cache_dir):
+    def from_cache(song, cache_dir, report=None):
         entry = cache_dir / "model-abc"
         entry.mkdir(exist_ok=True)
         for name in STEMS:
@@ -316,7 +316,7 @@ def separating(tmp_path, monkeypatch):
     linking, found = threading.Event(), threading.Event()
     linking.set()
 
-    def from_cache(song, cache_dir):
+    def from_cache(song, cache_dir, report=None):
         entry = cache_dir / separation.cache_key(song)
         entry.mkdir(exist_ok=True)
         for name in STEMS:

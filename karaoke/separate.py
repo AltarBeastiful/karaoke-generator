@@ -49,8 +49,16 @@ def is_cached(entry: Path) -> bool:
     return (entry / "instrumental.wav").exists() and (entry / "vocals.wav").exists()
 
 
-def separate(song_wav: Path, cache_dir: Path) -> tuple[Path, Path]:
-    """Return (instrumental.wav, vocals.wav), from the cache when possible."""
+def done_fraction(event: dict, length: int) -> float:
+    """How much of the song is separated, from what Demucs tells its callback before a segment."""
+    within = min(1.0, event["segment_offset"] / length)
+    return (event["model_idx_in_bag"] + within) / event["models"]  # some models are several in turn
+
+
+def separate(song_wav: Path, cache_dir: Path, report=None) -> tuple[Path, Path]:
+    """Return (instrumental.wav, vocals.wav), from the cache when possible.
+
+    `report` is called with the fraction done before each segment, and may raise to stop."""
     key = cache_key(song_wav)
     d = cache_dir / key
     inst, voc = d / "instrumental.wav", d / "vocals.wav"
@@ -68,8 +76,14 @@ def separate(song_wav: Path, cache_dir: Path) -> tuple[Path, Path]:
     wav = torch.from_numpy(audio.T.copy())
     ref = wav.mean(0)
     mean, std = ref.mean(), ref.std() + 1e-8
+
+    def segment(event: dict) -> None:
+        if report and event["state"] == "start":
+            report(done_fraction(event, wav.shape[-1]))
+
     with torch.inference_mode():
-        out = apply_model(model, ((wav - mean) / std)[None].to(dev), split=True, overlap=0.25, progress=False)[0]
+        out = apply_model(model, ((wav - mean) / std)[None].to(dev), split=True, overlap=0.25, progress=False,
+                          callback=segment)[0]
     out = (out * std + mean).cpu().numpy()
     vi = model.sources.index("vocals")
     vocals = out[vi]

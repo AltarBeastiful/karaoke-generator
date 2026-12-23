@@ -60,7 +60,8 @@ The image includes the Claude Code CLI for the optional AI review. To let it use
 |---|---|---|
 | `POST` | `/lyrics/search` | multipart form, all optional: `audio` (file), `title`, `artist`. Returns the `artist` and `title` searched for (yours, else from the file's tags, else from its `Artist - Title` name) and up to 8 `matches` with their `lyrics`: those under that artist and title first, then by closeness to the audio's duration. A match is `exact` when the names agree and the duration is within 5 s; the upload form fills in only an exact one and otherwise lists them to pick from. Only the artist and title are sent to LRCLIB |
 | `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `background` (image file). Returns `202` with the job. |
-| `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`), `stage`, `error`, `review` (flagged words), `changes`, `review_skipped` (why the AI review could not run, else `null`), `files`, `player` |
+| `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`/`cancelled`), `stage`, `fraction` (of the current step, where it can be measured), `started` and `elapsed` while running, `position` in the queue, `cancelling`, `error`, `review` (flagged words), `changes`, `review_skipped` (why the AI review could not run, else `null`), `files`, `player` |
+| `POST` | `/jobs/{id}/cancel` | stops a queued or running job (`409` for any other). A new karaoke ends as `cancelled`; a re-render or rebuild puts back the outcome it had, and saved timing edits stay. A step that reports rarely takes a moment to stop, with `cancelling` true meanwhile |
 | `GET` | `/jobs/{id}/timing` | the timing document |
 | `PUT` | `/jobs/{id}/timing` | corrected timing document → validated, then **re-render only** (no AI, ~1 min) |
 | `GET` | `/jobs/{id}/details` | how it was made (`making`: each step's time, model, and the AI review's cost and tokens), what the review changed, the video options as saved, the song's numbers, flagged words by reason, the lowest-confidence word and how many words you retimed. `null` where nothing was saved |
@@ -81,7 +82,6 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 |---|---|---|
 | `KARAOKE_DATA` | `./data` | jobs and the stem cache |
 | `KARAOKE_API_KEY` | unset | when set, required as `X-API-Key` header (or `?key=` for browser links) |
-| `KARAOKE_WORKERS` | `1` | jobs processed in parallel |
 | `KARAOKE_FAILED_DAYS` | `7` | days after which a failed karaoke with no video is removed |
 | `KARAOKE_CACHE_DAYS` | `30` | days unused after which vocals and instrumental are cleared; opening the preview rebuilds them |
 | `KARAOKE_MAX_SECONDS` | `720` | longest accepted song |
@@ -136,7 +136,7 @@ A GPU brings separation down to a few seconds. Re-rendering after a timing edit 
 ## Limits
 
 - Lyrics must be in Latin script (accents are fine); romanise other scripts first.
-- One machine: jobs run in a thread pool and are stored as folders. Swap `karaoke/jobs.py` for Redis/RQ or Celery to spread work over several workers.
+- One machine, one job at a time (two would not fit in memory): jobs wait in a queue, re-renders ahead of new songs, and are stored as folders. Swap `karaoke/jobs.py` for Redis/RQ or Celery to spread work over several machines.
 - Only upload music and lyrics you have the rights to; the API requires `rights_confirmed=true`.
 
 ## Development

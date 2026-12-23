@@ -36,7 +36,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
 
 from . import details, finder, media, pipeline, review, subtitles, timing, web
-from .jobs import ACTIVE, MIX, REBUILD, STEMS, JobStore
+from .jobs import ACTIVE, MIX, REBUILD, RENDER, RUN, STEMS, JobStore
 from .lyrics import LyricsError, parse
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif"}
@@ -58,11 +58,10 @@ Runner = Callable[[str, Path, Callable[[str], None]], None]
 
 
 def create_app(data_dir: str | Path | None = None, run: Runner | None = None, rerender: Runner | None = None,
-               workers: int | None = None, fetch_lyrics: Callable | None = None,
+               fetch_lyrics: Callable | None = None,
                clean_every: float = 3600, rebuild: Runner | None = None) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
-    store = JobStore(data, workers=workers or int(os.environ.get("KARAOKE_WORKERS", "1")),
-                     failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")),
+    store = JobStore(data, failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")),
                      cache_days=float(os.environ.get("KARAOKE_CACHE_DAYS", "30")))
 
     def default_run(job_id, d, progress):
@@ -77,7 +76,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     def default_rebuild(job_id, d, progress):
         pipeline.separate_song(d, store.cache_dir, progress, lock=store.lock)
 
-    actions = {"run": run or default_run, "render": rerender or default_rerender,
+    actions = {RUN: run or default_run, RENDER: rerender or default_rerender,
                REBUILD: rebuild or default_rebuild}
 
     def clean_up_until(stop: threading.Event) -> None:
@@ -123,6 +122,13 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         keep = ("id", "status", "stage", "error", "action", "created", "updated", "finished", "options", "review",
                 "changes", "review_skipped", "filename")
         out = {k: job.get(k) for k in keep}
+        out["position"] = store.position(job["id"])
+        running = job["status"] == "running"
+        out["started"] = job.get("started") if running else None
+        # counted here, so that a browser with its clock wrong still shows the right time
+        out["elapsed"] = max(0.0, time.time() - job["started"]) if running and job.get("started") else None
+        out["fraction"] = store.fraction(job["id"])
+        out["cancelling"] = bool(job.get("cancelling"))
         # jobs saved before an option existed report its default
         out["options"] = {**pipeline.Options().to_dict(), **(job.get("options") or {})}
         out["files"] = {n: f"{base}/files/{n}" for n in FILES if (d / n).exists()}
@@ -229,7 +235,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         now = time.time()
         store.save({"id": job_id, "status": "queued", "created": now, "updated": now, "options": opts.to_dict(),
                     "filename": Path(audio.filename).name})
-        store.submit(job_id, "run", actions["run"])
+        store.submit(job_id, RUN, actions[RUN])
         return public(store.get(job_id), request)
 
     @app.get("/jobs", dependencies=[Depends(auth)])
@@ -276,7 +282,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             doc["changes"] = old.get("changes", []) + [saved]
             pipeline.write_timing(d, doc)
             store.update(job_id, review=doc["review"], changes=doc["changes"])
-            store.submit(job_id, "render", actions["render"])
+            store.submit(job_id, RENDER, actions[RENDER])
 
     @app.put("/jobs/{job_id}/timing", status_code=202, dependencies=[Depends(auth)])
     async def put_timing(job_id: str, request: Request):
@@ -315,6 +321,15 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         key = request.query_params.get("key", "")
         bars = subtitles.break_bars(doc) if opts.break_bar else []
         return web.player_html(job_id, key, bars, opts.highlight)
+
+    @app.post("/jobs/{job_id}/cancel", dependencies=[Depends(auth)])
+    def cancel_job(job_id: str, request: Request):
+        job_or_404(job_id)
+        try:
+            store.cancel(job_id)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from None
+        return public(store.get(job_id), request)
 
     @app.delete("/jobs/{job_id}", status_code=204, dependencies=[Depends(auth)])
     def delete_job(job_id: str):

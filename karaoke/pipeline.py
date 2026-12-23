@@ -22,7 +22,7 @@ from .jobs import STEM_KEY
 
 MAX_SECONDS = float(os.environ.get("KARAOKE_MAX_SECONDS", str(12 * 60)))
 
-Progress = Callable[[str], None]
+Progress = Callable[..., None]  # progress(stage, fraction=None)
 
 
 @dataclass
@@ -76,7 +76,11 @@ def find_input(job_dir: Path) -> Path:
     raise FileNotFoundError("no input audio in job")
 
 
-def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None,
+def _silent(stage: str, fraction: float | None = None) -> None:
+    pass
+
+
+def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = _silent,
                   lock: ContextManager | None = None) -> tuple[float, bool]:
     """Put instrumental.wav and vocals.wav in job_dir, from the uploaded song.
 
@@ -95,14 +99,14 @@ def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = lambda s:
         key = separate.cache_key(song)
         (job_dir / STEM_KEY).write_text(key)
     cached = separate.is_cached(cache_dir / key)
-    inst, voc = separate.separate(song, cache_dir)
+    inst, voc = separate.separate(song, cache_dir, report=lambda f: progress("separating", f))
     _link(inst, job_dir / "instrumental.wav")
     _link(voc, job_dir / "vocals.wav")
     song.unlink(missing_ok=True)
     return duration, cached
 
 
-def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm=None,
+def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
         lock: ContextManager | None = None) -> dict:
     """Run the whole pipeline in job_dir (which holds input.*, lyrics.txt, options.json)."""
     import soundfile as sf
@@ -134,7 +138,7 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm
     with making.step("align", align.MODEL):
         vocals, sr = sf.read(job_dir / "vocals.wav", dtype="float32")
         pauses = vad.pauses(vocals, sr)
-        aligned = align.align(vocals, sr, lines, pauses)
+        aligned = align.align(vocals, sr, lines, pauses, report=lambda f: progress("aligning", f))
     doc = timing.build(lines, aligned, pauses, duration, opts.title, opts.artist)
     doc["changes"] += changes
 
@@ -161,7 +165,7 @@ def write_timing(job_dir: Path, doc: dict) -> None:
     tmp.replace(job_dir / "timing.json")
 
 
-def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Progress = lambda s: None) -> None:
+def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Progress = _silent) -> None:
     """Subtitles + background + video from a timing document. No AI; safe to repeat after edits."""
     if opts is None:
         opts = Options.load(job_dir)
@@ -171,6 +175,11 @@ def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Prog
     media.make_background(job_dir / "background.png", size, bg_src)
     style = subtitles.Style(font=opts.font, highlight=opts.highlight, text=opts.text_color)
     (job_dir / "karaoke.ass").write_text(subtitles.build_ass(doc, style, break_bar=opts.break_bar), encoding="utf-8")
-    media.render_video(job_dir, "background.png", "karaoke.ass", "instrumental.wav", "vocals.wav",
-                       "karaoke.tmp.mp4", float(doc["duration"]), guide_vocal=opts.guide_vocal)
-    (job_dir / "karaoke.tmp.mp4").replace(job_dir / "karaoke.mp4")
+    tmp = job_dir / "karaoke.tmp.mp4"
+    try:
+        media.render_video(job_dir, "background.png", "karaoke.ass", "instrumental.wav", "vocals.wav",
+                           tmp.name, float(doc["duration"]), guide_vocal=opts.guide_vocal,
+                           report=lambda f: progress("rendering", f))
+        tmp.replace(job_dir / "karaoke.mp4")
+    finally:  # nothing half-written is left behind by a cancel or a failure
+        tmp.unlink(missing_ok=True)

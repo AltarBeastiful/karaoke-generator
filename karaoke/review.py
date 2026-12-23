@@ -30,6 +30,7 @@ import re
 import shlex
 import subprocess
 
+from . import cancel
 from . import lyrics as lyr
 from .timing import word_end
 
@@ -97,7 +98,7 @@ class CommandLLM:
     def __call__(self, prompt: str) -> str:
         self.usage = {}
         try:
-            r = subprocess.run(self.argv, input=prompt, capture_output=True, text=True, timeout=self.timeout)
+            r = cancel.run_program(self.argv, input=prompt, timeout=self.timeout, group=True)
         except FileNotFoundError:
             raise Unavailable(f"AI review command not found: {self.argv[0]}") from None
         except subprocess.TimeoutExpired:

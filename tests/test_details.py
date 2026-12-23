@@ -44,7 +44,7 @@ def test_song_numbers_and_the_steps_it_was_made_with(client):
 
 
 def test_says_when_the_stems_came_from_the_cache(client, monkeypatch):
-    def cached_separation(song, cache):
+    def cached_separation(song, cache, report=None):
         entry = cache / separate.cache_key(song)
         entry.mkdir(exist_ok=True)
         for name in ("instrumental.wav", "vocals.wav"):
@@ -135,7 +135,7 @@ def test_made_without_the_ai_review(client):
 
 
 def test_flagged_words_by_reason_and_the_least_sure_word(client, monkeypatch):
-    def aligned(vocals, sr, lines, pauses):
+    def aligned(vocals, sr, lines, pauses, report=None):
         t = iter([(1.0, 0.8, []), (2.0, None, ["not_alignable"]), (3.0, 0.12, []), (4.0, 0.5, ["split_across_pause"])])
         out = []
         for ln in lines:

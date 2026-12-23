@@ -15,7 +15,6 @@ services:
     container_name: karaoke-generator
     restart: unless-stopped
     environment:
-      KARAOKE_WORKERS: "1"
       # Trust Caddy's X-Forwarded-Proto so job links come out as https (no port is published).
       FORWARDED_ALLOW_IPS: "*"
     # KARAOKE_API_KEY. Outside the synced directory; deploy.sh creates it on first run.

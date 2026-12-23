@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import numpy as np
+
+from . import cancel
 
 RESOLUTIONS = {"1080p": (1920, 1080), "720p": (1280, 720)}
 
@@ -15,10 +18,10 @@ class MediaError(RuntimeError):
     pass
 
 
-def _run(cmd: list[str], cwd: Path | None = None, timeout: int = 1800) -> subprocess.CompletedProcess:
+def _run(cmd: list[str], cwd: Path | None = None, timeout: int = 1800, tick=None) -> subprocess.CompletedProcess:
     if shutil.which(cmd[0]) is None:
         raise MediaError(f"{cmd[0]} is not installed")
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    r = cancel.run_program(cmd, cwd=cwd, timeout=timeout, tick=tick)
     if r.returncode != 0:
         tail = "\n".join(r.stderr.strip().splitlines()[-6:])
         raise MediaError(f"{cmd[0]} failed: {tail}")
@@ -115,9 +118,12 @@ def render_video(
     preset: str = "veryfast",
     crf: int = 20,
     fps: int = 30,
+    report=None,
 ) -> None:
     """Burn the subtitles onto the background over the instrumental (plus an optional quiet guide vocal).
-    File names are relative to workdir so the subtitle path needs no escaping."""
+    File names are relative to workdir so the subtitle path needs no escaping.
+
+    `report` is called while ffmpeg runs, with the fraction of the video it has written."""
     cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loop", "1", "-framerate", str(fps), "-i", background,
            "-i", instrumental]
     if guide_vocal > 0:
@@ -129,4 +135,20 @@ def render_video(
     cmd += ["-vf", f"ass={ass},format=yuv420p", "-c:v", "libx264", "-preset", preset, "-crf", str(crf),
             "-tune", "animation", "-c:a", "aac", "-b:a", "256k", "-t", f"{duration:.3f}",
             "-movflags", "+faststart", out]
-    _run(cmd, cwd=workdir)
+    if report is None:
+        _run(cmd, cwd=workdir)
+        return
+    log = workdir / (out + ".progress")  # ffmpeg appends a block of key=value lines as it goes
+    done = 0.0
+
+    def tick() -> None:
+        nonlocal done
+        times = re.findall(r"out_time_us=(\d+)", log.read_text()) if log.exists() else []
+        if times:
+            done = max(done, min(1.0, int(times[-1]) / 1e6 / duration))
+        report(done)
+
+    try:
+        _run([*cmd[:-1], "-progress", log.name, cmd[-1]], cwd=workdir, tick=tick)
+    finally:
+        log.unlink(missing_ok=True)

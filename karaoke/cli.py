@@ -22,7 +22,11 @@ def cmd_make(a) -> int:
     opts = pipeline.Options(title=a.title, artist=a.artist, guide_vocal=a.guide, resolution=a.resolution,
                             llm_review=a.llm_review, break_bar=not a.no_break_bar).check()
     (out / "options.json").write_text(json.dumps(opts.to_dict(), indent=1))
-    doc = pipeline.run(out, Path(a.cache), progress=lambda s: print(f"- {s}", file=sys.stderr))
+    def step(stage: str, fraction: float | None = None) -> None:
+        if fraction is None:  # once per step
+            print(f"- {stage}", file=sys.stderr)
+
+    doc = pipeline.run(out, Path(a.cache), progress=step)
     for r in doc["review"]:
         print(f"check: line {r['line'] + 1} word {r['word'] + 1} {r['text']!r} at {r['start']:.2f}s "
               f"({', '.join(r['reasons'])})", file=sys.stderr)

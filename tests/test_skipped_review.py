@@ -30,7 +30,7 @@ def client(tmp_path, monkeypatch):
         write_audio(dst)
         return 20.0
 
-    def aligned(vocals, sr, lines, pauses):
+    def aligned(vocals, sr, lines, pauses, report=None):
         flat = iter(range(100))
         return [[align.TimedWord(w.text, 1.0 + next(flat), 1.4 + i, 0.9, ["split_across_pause"])
                  for i, w in enumerate(ln.words)] for ln in lines]
@@ -38,7 +38,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(media, "decode", decode)
     monkeypatch.setattr(media, "make_background", lambda *a, **k: None)
     monkeypatch.setattr(media, "render_video", lambda d, *a, **k: (d / "karaoke.tmp.mp4").write_bytes(b"mp4"))
-    monkeypatch.setattr(separate, "separate", lambda song, cache: (
+    monkeypatch.setattr(separate, "separate", lambda song, cache, report=None: (
         write_audio(cache / "inst.wav"), write_audio(cache / "voc.wav")))
     monkeypatch.setattr(vad, "pauses", lambda vocals, sr: [])
     monkeypatch.setattr(align, "align", aligned)
