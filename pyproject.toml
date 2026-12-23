@@ -18,9 +18,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The two neural networks. Left out of the base install so the web layer and
+# The neural networks. Left out of the base install so the web layer and
 # the unit tests run without PyTorch.
-ml = ["torch>=2.1", "torchaudio>=2.1", "demucs>=4.1"]
+ml = [
+  # one version for both: torchaudio stops at 2.11, and audio-separator would take a newer torch
+  "torch==2.11.0",
+  "torchaudio==2.11.0",
+  "demucs>=4.1",
+  "audio-separator[cpu]==0.49.1",  # the RoFormer separation models
+  "audioread",  # audio-separator imports it without asking for it
+]
 dev = ["pytest>=8", "httpx>=0.27", "playwright>=1.45"]
 
 [project.scripts]

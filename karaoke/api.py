@@ -40,7 +40,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from . import details, finder, media, pipeline, review, subtitles, timing, web
+from . import details, finder, media, pipeline, review, separate, subtitles, timing, web
 from .jobs import ACTIVE, MIX, REBUILD, RENDER, RUN, STEMS, JobStore
 from .lyrics import LyricsError, parse
 
@@ -67,13 +67,14 @@ COOKIE = "karaoke_key"
 
 def create_app(data_dir: str | Path | None = None, run: Runner | None = None, rerender: Runner | None = None,
                fetch_lyrics: Callable | None = None,
-               clean_every: float = 3600, rebuild: Runner | None = None) -> FastAPI:
+               clean_every: float = 3600, rebuild: Runner | None = None,
+               separator: separate.Separator | None = None) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
     store = JobStore(data, failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")),
                      cache_days=float(os.environ.get("KARAOKE_CACHE_DAYS", "30")))
 
     def default_run(job_id, d, progress):
-        doc = pipeline.run(d, store.cache_dir, progress, lock=store.lock)
+        doc = pipeline.run(d, store.cache_dir, progress, lock=store.lock, separator=separator)
         store.update(job_id, review=doc["review"], changes=doc["changes"],
                      review_skipped=review.skipped(doc["changes"]))
 
@@ -82,7 +83,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         pipeline.render(d, doc, progress=progress)
 
     def default_rebuild(job_id, d, progress):
-        pipeline.separate_song(d, store.cache_dir, progress, lock=store.lock)
+        pipeline.separate_song(d, store.cache_dir, progress, lock=store.lock, separator=separator)
 
     actions = {RUN: run or default_run, RENDER: rerender or default_rerender,
                REBUILD: rebuild or default_rebuild}
@@ -236,6 +237,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         highlight: str = Form("#FFC840"),
         text_color: str = Form("#FFFFFF"),
         break_bar: bool = Form(True),
+        model: str = Form(separate.DEFAULT),
         background: UploadFile | None = File(None),
     ):
         if not rights_confirmed:
@@ -246,7 +248,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             parse(lyrics)
             opts = pipeline.Options(title=title, artist=artist, guide_vocal=guide_vocal, resolution=resolution,
                                     llm_review=llm_review, highlight=highlight, text_color=text_color,
-                                    break_bar=break_bar).check()
+                                    break_bar=break_bar, model=model).check()
         except (LyricsError, ValueError) as e:
             raise HTTPException(400, str(e)) from None
         ext = Path(audio.filename or "").suffix.lower()

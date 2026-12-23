@@ -44,7 +44,7 @@ def test_song_numbers_and_the_steps_it_was_made_with(client):
 
 
 def test_says_when_the_stems_came_from_the_cache(client, monkeypatch):
-    def cached_separation(song, cache, report=None):
+    def cached_separation(song, cache, model, report=None, separator=None):
         entry = cache / separate.cache_key(song)
         entry.mkdir(exist_ok=True)
         for name in ("instrumental.wav", "vocals.wav"):

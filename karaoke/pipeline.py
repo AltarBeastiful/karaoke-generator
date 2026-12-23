@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Callable, ContextManager
 
-from . import media, record, subtitles, timing
+from . import media, record, separate, subtitles, timing
 from . import lyrics as lyr
 from .jobs import STEM_KEY
 
@@ -36,10 +36,13 @@ class Options:
     text_color: str = "#FFFFFF"
     font: str = "auto"
     break_bar: bool = True
+    model: str = separate.DEFAULT  # the separation model, by its short name
 
     def check(self) -> "Options":
         if self.resolution not in media.RESOLUTIONS:
             raise ValueError(f"resolution must be one of {sorted(media.RESOLUTIONS)}")
+        if self.model not in separate.MODELS:
+            raise ValueError(f"model must be one of {list(separate.MODELS)}")
         if not 0 <= self.guide_vocal <= 0.6:
             raise ValueError("guide_vocal must be between 0 and 0.6")
         subtitles.ass_color(self.highlight)
@@ -81,45 +84,48 @@ def _silent(stage: str, fraction: float | None = None) -> None:
 
 
 def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = _silent,
-                  lock: ContextManager | None = None) -> tuple[float, bool]:
-    """Put instrumental.wav and vocals.wav in job_dir, from the uploaded song.
+                  lock: ContextManager | None = None,
+                  separator: separate.Separator | None = None) -> tuple[float, bool]:
+    """Put instrumental.wav and vocals.wav in job_dir, from the uploaded song and with the model in its options.
 
     Returns its duration and whether the stems came from the cache.
 
     `lock` is the one deletion holds, so that the cache entry is claimed either before it looks or after it is done.
     """
-    from . import separate
-
+    model = Options.load(job_dir).model
     progress("decoding")
     song = job_dir / "song.wav"
-    duration = media.decode(find_input(job_dir), song, MAX_SECONDS)
+    try:
+        duration = media.decode(find_input(job_dir), song, MAX_SECONDS)
 
-    progress("separating")
-    with lock or nullcontext():
-        key = separate.cache_key(song)
-        (job_dir / STEM_KEY).write_text(key)
-    cached = separate.is_cached(cache_dir / key)
-    inst, voc = separate.separate(song, cache_dir, report=lambda f: progress("separating", f))
-    _link(inst, job_dir / "instrumental.wav")
-    _link(voc, job_dir / "vocals.wav")
-    song.unlink(missing_ok=True)
+        progress("separating")
+        with lock or nullcontext():
+            key = separate.cache_key(song, model)
+            (job_dir / STEM_KEY).write_text(key)
+        cached = separate.is_cached(cache_dir / key)
+        inst, voc = separate.separate(song, cache_dir, model, report=lambda f: progress("separating", f),
+                                      separator=separator)
+        _link(inst, job_dir / "instrumental.wav")
+        _link(voc, job_dir / "vocals.wav")
+    finally:
+        song.unlink(missing_ok=True)
     return duration, cached
 
 
 def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
-        lock: ContextManager | None = None) -> dict:
+        lock: ContextManager | None = None, separator: separate.Separator | None = None) -> dict:
     """Run the whole pipeline in job_dir (which holds input.*, lyrics.txt, options.json)."""
     import soundfile as sf
 
-    from . import align, separate, vad
+    from . import align, vad
 
     making = record.Record(job_dir)
     opts = Options.load(job_dir)
     raw_lyrics = (job_dir / "lyrics.txt").read_text(encoding="utf-8")
     changes: list[dict] = []
 
-    with making.step("separate", separate.MODEL) as step:
-        duration, step["cached"] = separate_song(job_dir, cache_dir, progress, lock)
+    with making.step("separate", separate.model_name(opts.model)) as step:
+        duration, step["cached"] = separate_song(job_dir, cache_dir, progress, lock, separator)
 
     if opts.llm_review:
         from . import review

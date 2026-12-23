@@ -20,7 +20,7 @@ def cmd_make(a) -> int:
         bg = Path(a.background)
         shutil.copyfile(bg, out / f"background_upload{bg.suffix.lower()}")
     opts = pipeline.Options(title=a.title, artist=a.artist, guide_vocal=a.guide, resolution=a.resolution,
-                            llm_review=a.llm_review, break_bar=not a.no_break_bar).check()
+                            llm_review=a.llm_review, break_bar=not a.no_break_bar, model=a.model).check()
     (out / "options.json").write_text(json.dumps(opts.to_dict(), indent=1))
     def step(stage: str, fraction: float | None = None) -> None:
         if fraction is None:  # once per step
@@ -66,6 +66,8 @@ def cmd_fetch_models(_a) -> int:
 
 
 def main(argv=None) -> int:
+    from . import separate
+
     p = argparse.ArgumentParser(prog="karaoke")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -77,6 +79,8 @@ def main(argv=None) -> int:
     m.add_argument("--artist", default="")
     m.add_argument("--guide", type=float, default=0.0, help="guide vocal level, e.g. 0.12")
     m.add_argument("--resolution", default="1080p", choices=["1080p", "720p"])
+    m.add_argument("--model", default=separate.DEFAULT, choices=separate.MODELS,
+                   help="separation model: htdemucs is fast, kim and duality are better and much slower")
     m.add_argument("--background", help="optional background image")
     m.add_argument("--llm-review", action="store_true", help="let KARAOKE_LLM_CMD review lyrics split and flagged timings")
     m.add_argument("--no-break-bar", action="store_true", help="no break bar during a long intro or break")

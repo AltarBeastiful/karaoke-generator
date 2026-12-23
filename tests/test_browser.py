@@ -1752,6 +1752,22 @@ def test_submitting_lands_on_the_list_with_the_song_in_the_queue(serve, page, tm
     assert list(app.store.dir(made["id"]).glob("background_upload.png"))
 
 
+@pytest.mark.parametrize("choice,model", [(None, "htdemucs"), ("Kim", "kim"), ("Duality", "duality")])
+def test_the_form_offers_three_models_with_the_current_one_selected(serve, page, choice, model):
+    app = serve()
+    page.goto(app.url + "/new")
+    group = page.get_by_role("group", name="Separation")
+    expect(group.get_by_role("radio")).to_have_count(3)
+    expect(group.get_by_role("radio", name="Fast")).to_be_checked()
+    if choice:
+        group.get_by_text(choice, exact=True).click()
+    page.locator("input[name=audio]").set_input_files(SONG)
+    page.locator("textarea[name=lyrics]").fill("some words")
+    page.get_by_role("button", name="Make karaoke").click()
+    expect(page).to_have_url(app.url + "/")
+    assert app.http.get("/jobs").json()[0]["options"]["model"] == model
+
+
 def test_a_refused_submit_says_why_and_keeps_what_was_typed(serve, page):
     app = serve()
     page.goto(app.url + "/new")
@@ -1782,7 +1798,7 @@ def test_the_form_is_reached_by_keyboard(serve, page):
     for _ in range(20):
         page.keyboard.press("Tab")
         reached.add(page.evaluate("document.activeElement.name || document.activeElement.textContent.trim()"))
-    assert {"Back to list", "Find lyrics", "lyrics", "audio", "title", "artist", "guide_vocal", "llm_review",
+    assert {"Back to list", "Find lyrics", "lyrics", "audio", "title", "artist", "guide_vocal", "model", "llm_review",
             "Video options", "Make karaoke"} <= reached
 
 

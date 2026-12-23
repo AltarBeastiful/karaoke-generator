@@ -41,6 +41,10 @@ _Avoid_: Error, wrong word (it may well be right)
 **Instrumental label**:
 The "♪ instrumental ♪" text shown during a long break between two sections.
 
+**Separation model**:
+The model that splits a song into vocals and instrumental, chosen for each karaoke.
+_Avoid_: Engine (that is the code that runs a model)
+
 **Instrumental**:
 The song with all the singing removed, backing vocals included.
 _Avoid_: Karaoke track (that is the whole karaoke), backing track

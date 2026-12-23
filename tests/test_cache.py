@@ -262,7 +262,7 @@ def test_the_rebuild_separates_the_uploaded_song_again_and_nothing_else(tmp_path
 
     monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
 
-    def from_cache(song, cache_dir, report=None):
+    def from_cache(song, cache_dir, model, report=None, separator=None):
         entry = cache_dir / "model-abc"
         entry.mkdir(exist_ok=True)
         for name in STEMS:
@@ -316,7 +316,7 @@ def separating(tmp_path, monkeypatch):
     linking, found = threading.Event(), threading.Event()
     linking.set()
 
-    def from_cache(song, cache_dir, report=None):
+    def from_cache(song, cache_dir, model, report=None, separator=None):
         entry = cache_dir / separation.cache_key(song)
         entry.mkdir(exist_ok=True)
         for name in STEMS:
@@ -329,7 +329,7 @@ def separating(tmp_path, monkeypatch):
     monkeypatch.setattr(media, "decode", lambda src, dst, limit: dst.write_bytes(src.read_bytes()) and 10.0)
     monkeypatch.setattr(separation, "separate", from_cache)
 
-    def run(d, cache_dir, progress, lock=None):
+    def run(d, cache_dir, progress, lock=None, separator=None):
         pipeline.separate_song(d, cache_dir, progress, lock)
         (d / "karaoke.mp4").write_bytes(b"mp4")
         return {"review": [], "changes": []}
