@@ -136,15 +136,8 @@ def _bar_y(ass):
 def test_intro_bar_sits_below_the_artist_under_a_title_card(doc):
     _delay(doc["lines"], 20)
     doc["duration"] = 45.0
-    ass = subtitles.build_ass(doc)
     artist_y = 590
-    assert min(_bar_y(ass)) > artist_y + 54 / 2
-    doc["title"] = ""  # no title card: the central spot
-    intro_only = _bar_y(subtitles.build_ass(doc))
-    doc["title"] = "Test Song"
-    _delay(doc["lines"], -20)
-    _delay(doc["lines"][2:], 12)  # no intro bar now, one between the sections
-    assert intro_only == _bar_y(subtitles.build_ass(doc))  # the central spot
+    assert min(_bar_y(subtitles.build_ass(doc))) > artist_y + 54 / 2
 
 
 def test_instrumental_label_keeps_its_own_times_and_stays_out_of_the_intro(doc):
@@ -193,10 +186,18 @@ def test_pairs_read_top_then_bottom_and_alternate_between_halves():
     assert [y < 540 for y in ys[::2]] == [True, False, True, False]
 
 
-def test_next_pair_is_up_a_second_before_its_first_word():
-    doc = _song(_steady(10, 8))
+def test_four_evenly_spaced_positions_in_a_block_around_the_middle():
+    ys = sorted({y for _, _, y in _placed(_song(_steady(10, 8)))})
+    gaps = {b - a for a, b in zip(ys, ys[1:])}
+    assert len(ys) == 4 and len(gaps) == 1 and 140 <= gaps.pop() <= 150
+    assert ys[0] + ys[-1] == 1080
+
+
+def test_next_pair_is_fully_in_a_second_and_a_half_before_its_first_word():
+    # long lines, so that a position is free well before the pair that takes it is due
+    doc = _song(_steady(10, 8, every=6.0))
     for (show, _, _), ln in list(zip(_placed(doc), doc["lines"]))[2::2]:
-        assert show + 0.25 <= ln["words"][0]["start"] - 1.0  # fully faded in by then
+        assert round(ln["words"][0]["start"] - (show + subtitles.FADE), 2) == 1.5
 
 
 def test_sung_pair_stays_until_the_next_one_is_being_sung():
@@ -239,7 +240,7 @@ def test_fast_singing_keeps_a_pair_until_the_next_one_starts():
 def test_odd_section_shows_its_last_line_alone():
     doc = _song(_steady(10, 3), _steady(40, 2))
     (_, _, y0), _, (s2, h2, y2), (s3, _, y3), _ = _placed(doc)
-    assert y2 > 540 > y0  # alone, in the other half, at the top of it
+    assert y0 < 540 and y2 == 612  # alone, in the other half, at the top of it
     assert y3 < 540 and s3 >= h2  # and the next section takes the half after that
 
 

@@ -6,12 +6,16 @@ Spec: [singing-display](../spec.md)
 
 **Blocked by:** 01, because with the lines closer together the dots would land on the line above
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Four evenly spaced positions centred vertically, about 140 to 150 px apart at 1080p
-- [ ] Pairs alternate between the top two and bottom two; a line alone takes the top one of its two; a shown pair never moves
-- [ ] Within a section the next pair is fully in 1.5 s before its first word, not as soon as the current pair starts, where its position is free
-- [ ] A sung pair leaves as today, and no two lines ever share a position, fast passages included
-- [ ] The title card, "instrumental" label and break bar stay clear of what is on screen with them
-- [ ] Frames around a pair change have been compared with the KaraFun video
-- [ ] README describes the new layout
+- [x] Four evenly spaced positions centred vertically, about 140 to 150 px apart at 1080p
+- [x] Pairs alternate between the top two and bottom two; a line alone takes the top one of its two; a shown pair never moves
+- [x] Within a section the next pair is fully in 1.5 s before its first word, not as soon as the current pair starts, where its position is free
+- [x] A sung pair leaves as today, and no two lines ever share a position, fast passages included
+- [x] The title card, "instrumental" label and break bar stay clear of what is on screen with them
+- [x] Frames around a pair change have been compared with the KaraFun video
+- [x] README describes the new layout
+
+## Comments
+
+Lines are at y 324, 468, 612, 756. Lyrics are still up with the break bar until ticket 04, so the bar moved from 610/650 to 684, between the lower two lines. Once the bar runs alone, ticket 04 should put it back at 610 (650 under a title card), as the spec keeps its position unchanged.

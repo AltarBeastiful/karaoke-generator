@@ -75,7 +75,7 @@ def test_run_up_arrives_touching_the_first_letter(tmp_path, doc, text):
     doc["lines"][0]["words"][0]["text"] = text.strip()
     first = doc["lines"][0]["words"][0]["start"]
     ass = subtitles.build_ass(doc)
-    letters = _ink(tmp_path, ass, "Lyric", first - 0.1)[:270]  # the top line only
+    letters = _ink(tmp_path, ass, "Lyric", first - 0.1)[:396]  # the top line only
     start = _ink(tmp_path, ass, "RunUp", first - 1.5)
     end = _ink(tmp_path, ass, "RunUp", first - 0.1)  # a fifteenth short of arriving
     rows, cols = end.nonzero()
@@ -94,7 +94,7 @@ def test_run_up_is_as_tall_as_karafuns_next_to_the_capitals(tmp_path, doc, rest)
     doc["lines"][0]["words"][0]["text"] = "HHH" + rest
     first = doc["lines"][0]["words"][0]["start"]
     ass = subtitles.build_ass(doc)
-    text = _ink(tmp_path, ass, "Lyric", first - 0.1)[:270]
+    text = _ink(tmp_path, ass, "Lyric", first - 0.1)[:396]
     left = text.any(axis=0).nonzero()[0].min()
     capital = text[:, left:left + 4].any(axis=1).nonzero()[0]  # the upright of the first H
     bar = _ink(tmp_path, ass, "RunUp", first - 0.1).any(axis=1).nonzero()[0]
