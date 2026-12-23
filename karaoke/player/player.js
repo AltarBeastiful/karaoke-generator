@@ -14,7 +14,7 @@ const au = $('au');
 
 let doc;              // the timing document: edited in place and sent back whole
 let lines = [];       // per line, its words as below
-let words = [];       // {data: the doc's word, line, saved: snapshot() last saved, span: preview, button: editor}
+let words = [];       // {data: the doc's word, line, saved: snapshot() last saved, span: preview, button: editor, fill: its text there}
 let flagged = new Set();  // keys of the words on the server's review list
 let selected = null;
 let sungLine = -1;   // the line the list last followed the song to
@@ -52,7 +52,9 @@ function build() {
                  span: document.createElement('span'), button: document.createElement('button')};
       w.saved = snapshot(w);
       w.span.textContent = data.text + ' ';
-      w.button.textContent = data.text;
+      w.fill = w.button.appendChild(document.createElement('span'));
+      w.fill.className = 'fill';
+      w.fill.textContent = data.text;
       w.button.onclick = () => { selected = w; show(); };
       row.appendChild(w.button);
       words.push(w);
@@ -83,12 +85,24 @@ function show() {
   highlightSung();
 }
 
-// words light up once sung, in the preview and in the list
+// How much of a word has been sung at time t, from 0 to 1: it fills from its start to its end as
+// they are here, saved or not, and is full by the time the next word starts.
+function sungPart(w, t) {
+  const start = w.data.start, next = words[w.i + 1];
+  const end = Math.min(w.data.end, next ? next.data.start : Infinity);
+  return t < start ? 0 : t >= end ? 1 : (t - start) / (end - start);
+}
+
+// paint that much of an element of class "fill", from the left, in the highlight colour
+const setFill = (element, part) => element.style.setProperty('--fill', ms(100 * part) + '%');
+
+// words light up once sung in the preview, and fill as they are sung in the list
 function highlightSung() {
   const t = au.currentTime;
   for (const w of words) {
     w.span.classList.toggle('s', t >= w.data.start);
     w.button.classList.toggle('s', t >= w.data.start);
+    setFill(w.fill, sungPart(w, t));
   }
 }
 
