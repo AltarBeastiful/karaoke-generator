@@ -21,6 +21,7 @@ from karaoke.api import create_app
 from karaoke.timing import review_list
 
 from .conftest import make_doc
+from .test_align_again import Aligner
 from .test_cleanup import run_out_of_room
 from .test_models import StandIn, stub_the_rest
 
@@ -50,6 +51,7 @@ class App:
 
     def __init__(self, data, doc):
         self.doc = doc
+        self.aligner = Aligner(doc)  # in place of the model that aligns again
         self.gate = threading.Event()  # clear it to hold the re-render
         self.gate.set()
         self.render_error = None
@@ -58,7 +60,7 @@ class App:
         self.making.set()
         self.report = ("aligning", None)  # what a held job keeps reporting
         app = create_app(data, better=True, run=self._run, rerender=self._rerender, fetch_lyrics=self._fetch_lyrics,
-                         rebuild=self._rebuild, separator=self.separator)
+                         rebuild=self._rebuild, separator=self.separator, aligner=self.aligner)
         self.store = app.state.store
         self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
@@ -127,6 +129,7 @@ class App:
     def stop(self):
         self.gate.set()
         self.making.set()
+        self.aligner.gate.set()
         self.server.should_exit = True
         self.thread.join(10)
         self.http.close()

@@ -240,11 +240,12 @@ const PHASES = {
 };
 function phases(j) {
   if (j.action === 'render') return ['rendering'];
+  if (j.action === 'align') return ['aligning'];
   if (j.action === 'rebuild') return ['decoding', 'separating'];
   if (j.action === 'separate') return ['decoding', 'separating', 'rendering'];
   return Object.keys(PHASES).filter(p => j.options.llm_review || !p.startsWith('reviewing'));
 }
-const KIND = {render: 'new timing', rebuild: 'rebuilding audio', separate: 'separating again'};
+const KIND = {render: 'new timing', rebuild: 'rebuilding audio', separate: 'separating again', align: 'aligning again'};
 const byline = j => [j.options.artist, KIND[j.action]].filter(Boolean).join(' · ');
 
 function running(box, j) {

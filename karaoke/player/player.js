@@ -34,6 +34,8 @@ let inRender = [];    // those the render under way was saved with, to take back
 let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental at full speed
 let correction = 0.1;  // reaction time: a tap counts as this much earlier, in the listener's seconds
 let saving = false, rendering = false, renderFailed = false;
+let aligning = false; // words are being aligned again: nothing is edited until the result is in
+let savedLines = [];  // the lines of the server's document, which the preview shows while these differ
 let stale = false;    // the last save could not bring the page's ends and bars up to date
 let zoom = docked.matches ? 2 : 4;  // seconds the timeline shows: fewer on a phone's short one
 let viewFrom = 0;     // the moment at its left edge
@@ -64,14 +66,16 @@ const endUnsaved = w => w.data.end !== w.serverEnd;
 const savedEnd = w => w.savedEnd ?? w.serverEnd;
 // whether a word with these fields is on the server's review list, or flagged here by an edit not yet saved. After
 // a failed render the server's list is ahead of what was last saved: `savedListed` has a word's place on it.
-const listed = w => w.savedListed || flagged.has(w.key);
-const flaggedAs = (w, {checked, flags}) => !checked && (listed(w) || !!flags?.length);
+// A word aligned again has `wasListed`, its place on the list as saved: `flagged` then holds the result's list.
+const listed = w => (w.wasListed === undefined && w.savedListed) || flagged.has(w.key);
+const flaggedAs = (w, {checked, flags}, on = listed(w)) => !checked && (on || !!flags?.length);
+const flaggedSaved = w => flaggedAs(w, w.saved, w.wasListed ?? listed(w));
 const isFlagged = w => flaggedAs(w, w.data);
 // a person has set or confirmed its start: the word's "checked" mark
 const isPinned = w => !!w.data.checked;
 // an unsaved change: the word's timing, or whether it was confirmed as right, is not what was last saved
 const differs = (w, data = w.data) => data.start !== w.saved.start || data.end !== savedEnd(w)
-  || !!data.checked !== !!w.saved.checked || flaggedAs(w, data) !== flaggedAs(w, w.saved);
+  || !!data.checked !== !!w.saved.checked || flaggedAs(w, data) !== flaggedSaved(w);
 const dirty = () => words.some(w => differs(w));
 // a word put back is as it was saved in all that is sent, too
 function settle() {
@@ -84,8 +88,9 @@ function remember(changes) {
 // undo: put back a word's fields as they were before an edit
 function restore(w, fields) {
   Object.assign(w.data, fields);
-  // only an end set by hand is ours to keep: the server may have recalculated any other since
-  if (!w.data.end_set) w.data.end = w.serverEnd;
+  // only an end set by hand is ours to keep: the server may have recalculated any other since. A word aligned
+  // again and not saved has `aligned`, the end that gave it
+  if (!w.data.end_set) w.data.end = w.aligned ?? w.serverEnd;
 }
 // the server's end for a word: taken unless one was set here since the last save
 function adoptServerEnd(w, end) {
@@ -96,8 +101,8 @@ function adoptServerEnd(w, end) {
 const sending = () => words.map(w => ({fields: fields(w), end: w.data.end}));
 function markSaved(sent) {
   words.forEach((w, i) => {
-    Object.assign(w, {saved: sent[i].fields, serverEnd: sent[i].end,
-                      savedEnd: undefined, savedListed: undefined});
+    Object.assign(w, {saved: sent[i].fields, serverEnd: sent[i].end, serverAt: i,
+                      savedEnd: undefined, savedListed: undefined, wasListed: undefined, aligned: undefined});
   });
 }
 
@@ -110,8 +115,33 @@ async function getJSON(url, options) {
   return body;
 }
 
+// a word keeps its object, and its button and preview text, when the document is aligned again and when that is undone
+function place(w, line, at) {
+  Object.assign(w, {line, key: line + ':' + at, i: words.length});
+  words.push(w);
+}
+
 function build() {
+  words = [];
+  lines = doc.lines.map((l, li) => l.words.map((data, wi) => {
+    const w = {data, span: document.createElement('span'), button: document.createElement('button')};
+    place(w, li, wi);
+    Object.assign(w, {saved: fields(w), serverEnd: data.end, serverAt: w.i});
+    w.span.textContent = data.text;
+    w.fill = w.button.appendChild(document.createElement('span'));
+    w.fill.className = 'fill';
+    w.fill.textContent = data.text;
+    w.button.onclick = () => select(w);
+    return w;
+  }));
+  savedLines = lines;
+  layOut();
+}
+
+// list the lines, section by section
+function layOut() {
   let section, box;
+  $('lines').replaceChildren();
   doc.lines.forEach((l, li) => {
     if (l.section !== section || !box) {
       section = l.section;
@@ -119,21 +149,50 @@ function build() {
     }
     const row = box.appendChild(document.createElement('div'));
     row.className = 'line';
-    lines.push(l.words.map((data, wi) => {
-      const w = {data, line: li, key: li + ':' + wi, i: words.length,
-                 span: document.createElement('span'), button: document.createElement('button')};
-      w.saved = fields(w);
-      w.serverEnd = data.end;
-      w.span.textContent = data.text;
-      w.fill = w.button.appendChild(document.createElement('span'));
-      w.fill.className = 'fill';
-      w.fill.textContent = data.text;
-      w.button.onclick = () => select(w);
-      row.appendChild(w.button);
-      words.push(w);
-      return w;
-    }));
+    row.append(...lines[li].map(w => w.button));
   });
+  viewOf = null;
+  sungLine = -1;
+}
+
+// the whole document and each word's place in it, to go back to
+const snapshot = () => ({doc, flagged, lines, words, places: words.map(
+  ({data, line, key, i, aligned, wasListed}) => ({data, line, key, i, aligned, wasListed}))});
+function goBack(was) {
+  ({doc, flagged, lines, words} = was);
+  words.forEach((w, i) => Object.assign(w, was.places[i]));
+  doc.realigned = true;  // still: the server must not take the ends the aligner gave for set by hand
+  layOut();
+}
+
+// Take a document aligned again as one edit of the whole. It is on the history as the words it changed, with the
+// document `was` before. Each of its words says in "was" where it was in the one sent. False if nothing changed.
+function takeAligned(result) {
+  const was = snapshot(), sent = words;
+  const before = sent.map(w => ({start: w.data.start, end: w.data.end, flagged: isFlagged(w),
+                                 asSaved: !differs(w), listed: w.wasListed ?? listed(w)}));
+  doc = result;
+  doc.realigned = true;  // for the save: see timing.settle_ends on the server
+  flagged = flagKeys(result);
+  words = [];
+  const changed = [];
+  lines = doc.lines.map((l, li) => l.words.map((data, wi) => {
+    const w = sent[data.was], old = before[data.was];
+    delete data.was;
+    Object.assign(w, {data, wasListed: old.listed, aligned: data.end});
+    place(w, li, wi);
+    if (data.start !== old.start || data.end !== old.end || isFlagged(w) !== old.flagged) {
+      changed.push([w, null, old.asSaved]);
+    }
+    return w;
+  }));
+  if (!changed.length) {
+    goBack(was);
+    return false;
+  }
+  history.push(Object.assign(changed, {was}));
+  layOut();
+  return true;
 }
 
 // select a word in the lyrics or a list: the timeline brings it into view, even while the song plays
@@ -161,12 +220,17 @@ function entries() {
     }
   });
   const at = entry => Math.min(...entry.map(w => w.i));
+  const realigned = new Set(history.flatMap((action, k) =>
+    action.was ? action.map(([w]) => w).filter(w => k >= (since.get(w) ?? 0)) : []));
   return [...new Set(entryOf.values())].sort((a, b) => at(a) - at(b))
-    .map(([head, ...others]) => [head, ...others.sort((a, b) => a.i - b.i)]);
+    .map(([head, ...others]) => [head, ...others.sort((a, b) => a.i - b.i)])
+    .map(entry => Object.assign(entry, {realigned: entry.some(w => realigned.has(w))}));
 }
 
 // "love", or "love, +3 pushed": what an entry is called
-function entryName([head, ...others]) {
+function entryName(entry) {
+  const [head, ...others] = entry;
+  if (entry.realigned) return `Aligned again: ${entry.length} word${entry.length > 1 ? 's' : ''}`;
   if (!others.length) return head.data.text;
   const how = others.every(w => w.data.flags?.includes('pushed')) ? 'pushed' : 'more';
   return `${head.data.text}, +${others.length} ${how}`;
@@ -202,7 +266,7 @@ const putBack = w => Object.assign(w.data, w.saved, {end: savedEnd(w)});
 
 // put words back as they were saved, as one edit
 function revert(back) {
-  if (drag) return;  // one edit at a time
+  if (drag || aligning) return;  // one edit at a time
   const changes = back.map(w => [w, editableWithEnd(w)]);
   back.forEach(putBack);
   remember(changes);
@@ -215,7 +279,8 @@ function describe(w) {
     .filter(([, from, to]) => from !== to)
     .map(([name, from, to]) => `${name} ${from.toFixed(2)} → ${to.toFixed(2)} s`);
   if (moved.length) return moved.join(', ');
-  const how = isFlagged(w) ? 'to check' : isPinned(w) ? 'confirmed as right' : 'unpinned';
+  const how = isFlagged(w) ? 'to check' : isPinned(w) ? 'confirmed as right'
+    : w.saved.checked ? 'unpinned' : 'no longer flagged';
   return `${w.data.start.toFixed(2)} s, ${how}`;
 }
 
@@ -240,8 +305,12 @@ function showChanges() {
   $('pending').hidden = !n && !$('preview-status').textContent;
   $('pending-count').hidden = $('as-saved').hidden = !n;
   $('preview-save').hidden = $('preview-discard').hidden = !(n || renderFailed);
-  $('discard').disabled = $('preview-discard').disabled = saving || !n;
-  $('save').disabled = $('preview-save').disabled = saving || rendering || !(n || renderFailed);
+  $('discard').disabled = $('preview-discard').disabled = saving || aligning || !n;
+  $('save').disabled = $('preview-save').disabled = saving || aligning || rendering || !(n || renderFailed);
+  $('align').disabled = saving || aligning || rendering;
+  $('align-cancel').hidden = !aligning;
+  $('as-saved').textContent = previewLines() === lines ? 'Lines appear and disappear as last saved.'
+    : 'The preview shows the karaoke as last saved.';
 }
 
 // An entry of the list: its words, each leading to its place, and its revert.
@@ -252,8 +321,9 @@ function changeItem(entry, k, all) {
     element.append(...content);
     return element;
   };
-  const name = entryName(entry), back = revertedWith(entry, all);
-  if (entry.length > 1) add('b', 'name', name);
+  // what aligning did has no revert of its own: undo and discard take it back
+  const name = entryName(entry), back = entry.realigned ? entry : revertedWith(entry, all);
+  if (entry.length > 1 || entry.realigned) add('b', 'name', name);
   else item.className = 'single';
   const buttons = entry.map(w => {
     const button = document.createElement('button');
@@ -264,6 +334,10 @@ function changeItem(entry, k, all) {
     button.onclick = () => jump(w);
     return button;
   });
+  if (entry.realigned) {
+    item.append(...buttons);
+    return item;
+  }
   if (entry.length === 1) item.append(...buttons);
   const button = add('button', 'revert', 'Revert');
   button.ariaLabel = 'Revert ' + name;
@@ -298,7 +372,7 @@ function show() {
   if (selected) $('selected').textContent = selected.data.text + ': ' + selected.data.start.toFixed(2) + ' s';
   for (const id of ['tap', 'line-earlier', 'line-later', 'replay',
                     'start-earlier', 'start-later', 'end-earlier', 'end-later']) {
-    $(id).disabled = !selected;
+    $(id).disabled = !selected || aligning && id !== 'replay';
   }
   drawTimeline();
   const left = words.filter(isFlagged).length;
@@ -306,9 +380,9 @@ function show() {
   // one button for both, as no pinned word is flagged: confirm a flagged word, or unpin a pinned one
   const pinned = !!selected && isPinned(selected);
   $('mark').textContent = pinned ? 'Unpin' : 'Mark as right';
-  $('mark').disabled = !(pinned || selected && isFlagged(selected));
+  $('mark').disabled = aligning || !(pinned || selected && isFlagged(selected));
   $('next').disabled = !left;
-  $('undo').disabled = !history.length;
+  $('undo').disabled = aligning || !history.length;
   showChanges();
   highlightSung();
 }
@@ -536,7 +610,7 @@ function wheel(e) {
 
 // Take an edge of the selected word. It follows the pointer, stopping where a nudge would.
 function grab(e, edge) {
-  if (e.button !== 0 || !selected || drag || fingers.size) return;  // nor while the track is pressed
+  if (e.button !== 0 || !selected || drag || fingers.size || aligning) return;  // nor while the track is pressed
   e.preventDefault();
   e.target.setPointerCapture(e.pointerId);
   const w = selected;
@@ -614,6 +688,7 @@ function markChecked(w) {
 }
 
 function mark() {
+  if (aligning) return;
   const before = editable(selected);
   if (isPinned(selected)) selected.data.checked = undefined;
   else markChecked(selected);
@@ -633,6 +708,7 @@ function room(group) {
 // move the starts of such a run by one step. Only its first word is checked: moving a line
 // is a rough move, which does not say that each of its words is now right.
 function nudge(group, direction, step) {
+  if (aligning) return;
   const delta = direction * ms(Math.min(step, room(group)[direction < 0 ? 0 : 1]));
   if (!delta) return;
   const changes = group.map(w => [w, editable(w)]);
@@ -650,7 +726,7 @@ function nudge(group, direction, step) {
 // Move the selected word's end by one step, between the shortest highlight and the next word's start.
 function nudgeEnd(direction, step) {
   const w = selected, [least, most] = endRange(w);
-  if (most < least) return;
+  if (aligning || most < least) return;
   const shown = shownEnd(w), end = shownEnd(w, shown + direction * step);
   if (end === shown) return;
   const before = editableWithEnd(w);
@@ -679,7 +755,7 @@ function push(w, side) {
 
 // Set the selected word's start to the moment being heard, and move on while the song plays.
 function tap() {
-  if (!selected || au.paused) return;
+  if (!selected || au.paused || aligning) return;
   const w = selected;
   const before = editable(w);
   // within the song, leaving room for the words on either side
@@ -706,7 +782,10 @@ function replay(followIt = true) {
 }
 
 function undo() {
-  for (const [w, fields] of history.pop() || []) restore(w, fields);
+  if (aligning) return;
+  const action = history.pop() || [];
+  if (action.was) goBack(action.was);
+  else for (const [w, fields] of action) restore(w, fields);
   show();
 }
 
@@ -720,7 +799,9 @@ function nextFlagged() {
 }
 
 function discard() {
-  if (!confirm('Discard all unsaved changes?')) return;
+  if (aligning || !confirm('Discard all unsaved changes?')) return;
+  const first = history.find(action => action.was);
+  if (first) goBack(first.was);
   words.forEach(putBack);
   history = [];
   inRender = [];
@@ -734,8 +815,12 @@ function discard() {
 async function pullServerEnds() {
   const server = await getJSON(C.timing);
   const theirs = server.lines.flatMap(l => l.words);
-  if (theirs.length === words.length) words.forEach((w, i) => adoptServerEnd(w, theirs[i].end));
-  flagged = flagKeys(server);
+  for (const w of words) {
+    const their = theirs[w.serverAt];
+    if (their?.text === w.data.text) adoptServerEnd(w, their.end);
+  }
+  // an unsaved result of aligning has a list of its own, of its own lines
+  if (!history.some(action => action.was)) flagged = flagKeys(server);
 }
 
 // lines and break bars move with the timing, and the tracks' addresses with the model: read this page again
@@ -756,17 +841,19 @@ async function save() {
   saving = true;
   say('Saving…');
   show();
-  let sentWords, before;  // what goes out, and what was saved until then
+  let sentWords, sentLines, before;  // what goes out, and what was saved until then
   let job;  // as it was before this save: its render may be cancelled before the page first asks about it
   try {
     await pullServerEnds();
     job = await getJSON(C.job);
     const sent = new Set(history);
     sentWords = sending();
-    before = words.map(w => ({saved: w.saved, end: savedEnd(w), listed: listed(w), changed: differs(w)}));
+    sentLines = lines;
+    before = words.map(w => ({saved: w.saved, end: savedEnd(w), listed: w.wasListed ?? listed(w), changed: differs(w)}));
     await getJSON(C.timing, {method: 'PUT', headers: {'Content-Type': 'application/json'},
                              body: JSON.stringify(doc)});
     markSaved(sentWords);
+    savedLines = sentLines;
     history = history.filter(edit => !sent.has(edit));
     inRender = [...sent];
   } catch (e) {
@@ -827,7 +914,8 @@ async function followRender(refused, before) {
   }
   rendering = false;
   // cancelling puts back the outcome there was before, so the status alone does not tell
-  const cancelled = job.status === 'cancelled' || !!before && job.cancelled_at !== before.cancelled_at;
+  const other = before?.action === 'align';  // a save turned down by aligning started elsewhere: no render
+  const cancelled = job.status === 'cancelled' || !!before && !other && job.cancelled_at !== before.cancelled_at;
   renderFailed = cancelled || job.status !== 'done';
   const again = job.action === 'separate';  // new tracks, not just a new video
   if (again && !renderFailed) {
@@ -847,6 +935,66 @@ async function followRender(refused, before) {
     say('New video ready. ', link, stale ? ' Reload the page to update the preview.' : '');
   }
   show();
+}
+
+// how the job waits or runs, while its words are aligned again
+function progress(job) {
+  if (job.cancelling) return 'Cancelling…';
+  if (job.status === 'queued') return `Waiting to align, number ${job.position} in the queue…`;
+  return 'Aligning…' + (job.fraction == null ? '' : ` ${Math.floor(job.fraction * 100)} %`);
+}
+
+// Have the server align the words again around the pinned ones, with new lyrics if given, and take the result as
+// unsaved changes. True if that went well.
+async function alignAgain(lyrics = null) {
+  if (aligning || saving || rendering || drag) return false;
+  aligning = true;
+  say('Aligning again…');
+  show();
+  let job;
+  try {
+    await pullServerEnds();  // an end of ours the server has since replaced must not pass for set by hand
+    job = await getJSON(C.align, {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                  body: JSON.stringify({timing: doc, lyrics})});
+  } catch (e) {
+    say(`Not aligned: ${e.message}. Nothing was changed.`);
+    aligning = false;
+    show();
+    return false;
+  }
+  return followAlign(job);
+}
+
+// Follow the job until the aligner is done, then take its result. `first` is the job as first seen aligning.
+async function followAlign(first) {
+  aligning = true;
+  show();
+  let job = first;
+  while (job.status === 'queued' || job.status === 'running') {
+    say(progress(job));
+    $('align-cancel').disabled = job.cancelling;
+    await new Promise(done => setTimeout(done, 1000));
+    try {
+      job = await getJSON(C.job);
+    } catch (e) {
+      if (e.status && e.status < 500) job = {status: 'failed', align_error: e.message, cancelled_at: first.cancelled_at};
+    }
+  }
+  let done = false;
+  try {
+    if (job.cancelled_at !== first.cancelled_at) say('Aligning again was cancelled. Nothing was changed.');
+    else if (job.align_error) say(`Not aligned: ${job.align_error}. Nothing was changed.`);
+    else {
+      say(takeAligned(await getJSON(C.align)) ? 'Aligned again. Check the result, then save.'
+        : 'Aligned again: no word moved.');
+      done = true;
+    }
+  } catch (e) {
+    say(`Not aligned: ${e.message}. Nothing was changed.`);
+  }
+  aligning = false;
+  show();
+  return done;
 }
 
 // how far something that fades in from `from` and out until `to` is visible at time t
@@ -875,7 +1023,7 @@ function stacked(f, length, edge, steps, px) {
 function runUp(bar, n, t) {
   const {time, travel, tail, shrink, fadeIn, edge, steps} = C.runUpShape;
   const i = C.lines.findIndex(l => l.slot === n && l.runUp && t >= l.runUp.at - time && t < l.runUp.at + shrink);
-  const word = i >= 0 && lines[i]?.[0].span;
+  const word = i >= 0 && previewLines()[i]?.[0].span;
   bar.style.opacity = 0;
   if (!word || !word.isConnected) return;
   const {at, y, h} = C.lines[i].runUp, stage = $('stage').getBoundingClientRect();
@@ -900,12 +1048,17 @@ function runUp(bar, n, t) {
   });
 }
 
+// The lines whose text the preview shows: these, unless they are not made up as the saved ones are.
+const sameLines = (a, b) => a.length === b.length
+  && a.every((line, i) => line.length === b[i].length && line.every((w, k) => w === b[i][k]));
+const previewLines = () => sameLines(lines, savedLines) ? lines : savedLines;
+
 // draw the video's picture as it is at time t, from the times the server worked out
 function preview(t) {
   slots.forEach((slot, n) => {
     // no two lines are ever in one position at once
     const i = C.lines.findIndex(l => l.slot === n && t >= l.show && t < l.hide), l = C.lines[i];
-    const spans = l && lines[i] ? lines[i].map(w => w.span) : [];
+    const row = previewLines()[i], spans = l && row ? row.map(w => w.span) : [];
     // replaced only on a change, as this runs every frame
     if (slot.firstChild !== (spans[0] || null)) slot.replaceChildren(...spans.flatMap((s, k) => k ? [' ', s] : [s]));
     if (l) {
@@ -1025,6 +1178,11 @@ for (const edge of ['start', 'end']) {
   handle.onpointerup = e => drop(false, e.clientX);
   handle.onpointercancel = handle.onlostpointercapture = () => drop(true);  // the latter comes after up too
 }
+$('align').onclick = () => alignAgain();
+$('align-cancel').onclick = () => {
+  $('align-cancel').disabled = true;
+  getJSON(C.cancel, {method: 'POST'}).catch(e => console.error(e));  // too late to cancel: the result comes
+};
 $('next').onclick = nextFlagged;
 $('replay').onclick = () => replay();
 $('mark').onclick = mark;
@@ -1047,7 +1205,9 @@ function arrange() {
   if (docked.matches) {
     $('actions').append(...homes.map(([button]) => button));
     $('tools').append($('timeline'));  // to stay at the top with them
+    $('lines').before($('aligner'));  // above the lyrics and scrolling with them: the top has no room for it
   } else {
+    $('unsaved').before($('aligner'));
     for (const [button, home] of homes) home.after(button);
     $('main').prepend($('timeline'));
   }
@@ -1100,7 +1260,7 @@ addEventListener('keyup', e => {
 }, true);
 
 addEventListener('beforeunload', e => {
-  if (dirty()) {
+  if (aligning || dirty()) {
     e.preventDefault();
     e.returnValue = '';
   }
@@ -1156,6 +1316,13 @@ rebuilt().then(async ready => {
   $('toggle').disabled = false;
   if (location.hash === '#edit') $('toggle').click();  // the list's links to the editor
   requestAnimationFrame(tick);
-  // a render may be under way, or the last one may have failed
-  getJSON(C.job).then(job => { if (job.status !== 'done') followRender(false, job); }).catch(() => {});
+  // words may be being aligned again; a render may be under way, or the last one may have failed
+  try {
+    let job = await getJSON(C.job);
+    if (job.action === 'align' && (job.status === 'queued' || job.status === 'running')) {
+      await followAlign(job);
+      job = await getJSON(C.job);
+    }
+    if (job.status !== 'done') followRender(false, job);
+  } catch (e) {}
 });

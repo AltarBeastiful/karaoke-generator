@@ -8,6 +8,8 @@ GET    /jobs/{id}               status, stage, error, review list, file links
 GET    /jobs/{id}/timing        the timing document (JSON)
 GET    /jobs/{id}/details       how it was made, what the AI review did, what is left to check
 PUT    /jobs/{id}/timing        corrected timing -> re-render only (no AI)
+POST   /jobs/{id}/align         the editor's document (+ new lyrics) -> queued to be aligned again around its pins
+GET    /jobs/{id}/align         the timing document that proposes; nothing stored has changed
 POST   /jobs/{id}/separate      new tracks by another model, then a re-render; the timing is kept
 GET    /jobs/{id}/files/{name}  karaoke.mp4, karaoke.ass, timing.json, instrumental.wav, vocals.wav, mix.wav, lyrics_used.txt
 GET    /jobs/{id}/wave          the vocals' sound wave: one peak loudness value per 10 ms
@@ -44,8 +46,8 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from . import details, finder, media, pipeline, record, remote, review, separate, subtitles, timing, web
-from .jobs import ACTIVE, MIX, REBUILD, RENDER, RUN, SEPARATE, STEMS, JobStore
+from . import align, details, finder, media, pipeline, record, remote, review, separate, subtitles, timing, web
+from .jobs import ACTIVE, ALIGN, MIX, REBUILD, RENDER, RUN, SEPARATE, STEMS, JobStore
 from .lyrics import LyricsError, parse
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif"}
@@ -62,6 +64,8 @@ FILES = {
 MAX_UPLOAD = int(float(os.environ.get("KARAOKE_MAX_UPLOAD_MB", "80")) * 1024 * 1024)
 MAX_IMAGE = 15 * 1024 * 1024
 MAX_LYRICS = 20000
+ALIGN_REQUEST = "align_request.json"  # what was asked to be aligned again, on disk to outlast a restart
+ALIGNMENT = "alignment.json"  # and the timing that proposes, until the next one
 
 Runner = Callable[[str, Path, Callable[[str], None]], None]
 
@@ -73,7 +77,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                fetch_lyrics: Callable | None = None,
                clean_every: float = 3600, rebuild: Runner | None = None,
                separator: separate.Separator | None = None, modal_function=None,
-               better: bool | None = None) -> FastAPI:
+               better: bool | None = None, aligner: Callable | None = None) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
     store = JobStore(data, failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")),
                      max_bytes=float(os.environ.get("KARAOKE_STORAGE_GB", "40")) * 1e9)
@@ -120,8 +124,14 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                                        **about_modal(job_id))
         note_fallback(job_id, made)
 
+    def align_again(job_id, d, progress):
+        asked = json.loads((d / ALIGN_REQUEST).read_text(encoding="utf-8"))
+        stored = json.loads((d / "timing.json").read_text(encoding="utf-8"))
+        doc = pipeline.realign(d, asked["timing"], stored, asked["lyrics"], aligner or align.align, progress)
+        pipeline.write_json(d / ALIGNMENT, doc)
+
     actions = {RUN: run or default_run, RENDER: rerender or default_rerender,
-               REBUILD: rebuild or default_rebuild, SEPARATE: separate_again}
+               REBUILD: rebuild or default_rebuild, SEPARATE: separate_again, ALIGN: align_again}
 
     def clean_up_until(stop: threading.Event) -> None:
         while True:
@@ -182,7 +192,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         base = str(request.base_url).rstrip("/") + f"/jobs/{job['id']}"
         keep = ("id", "status", "stage", "error", "action", "created", "updated", "finished", "options", "review",
                 "changes", "review_skipped",
-                "separation_fallback", "filename", "cancelled_at")
+                "separation_fallback", "filename", "cancelled_at", "align_error")
         out = {k: job.get(k) for k in keep}
         out["position"] = store.position(job["id"])
         running = job["status"] == "running"
@@ -348,22 +358,29 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         job_or_404(job_id)
         return details.details(store.dir(job_id))
 
+    def editable_timing(job_id: str, doc) -> tuple[Path, dict, dict]:
+        """With the lock held: refuse unless the karaoke's timing can be edited now. Returns its folder, its
+        stored timing, and `doc`, an edit of that, with its ends settled and checked."""
+        if job_or_404(job_id)["status"] in ACTIVE:
+            raise HTTPException(409, "this karaoke is still running")
+        d = store.dir(job_id)
+        if not (d / "timing.json").exists() or not (d / "instrumental.wav").exists():
+            raise HTTPException(409, "this karaoke has no timing to edit (did it fail before aligning, "
+                                     "or was its audio cleared? Opening the preview rebuilds it)")
+        old = json.loads((d / "timing.json").read_text(encoding="utf-8"))
+        try:
+            realigned = isinstance(doc, dict) and bool(doc.pop("realigned", False))
+            timing.settle_ends(doc, old, realigned)  # before validating: a start may have passed its old end
+            doc = timing.validate(doc, duration=old["duration"])
+        except (ValueError, timing.TimingError) as e:
+            raise HTTPException(400, f"invalid timing: {e}") from None
+        return d, old, doc
+
     def save_timing(job_id: str, doc) -> None:
         # one step under the lock: neither a clean-up, a deletion nor a rebuild can come in between
         with store.lock:
-            if job_or_404(job_id)["status"] in ACTIVE:
-                raise HTTPException(409, "this karaoke is still running")
-            d = store.dir(job_id)
-            if not (d / "timing.json").exists() or not (d / "instrumental.wav").exists():
-                raise HTTPException(409, "this karaoke has no timing to edit (did it fail before aligning, "
-                                         "or was its audio cleared? Opening the preview rebuilds it)")
-            old = json.loads((d / "timing.json").read_text(encoding="utf-8"))
-            try:
-                timing.settle_ends(doc, old)  # before validating: a start may have passed its old end
-                doc = timing.validate(doc, duration=old["duration"])
-                differ = timing.words_differ(doc, old)
-            except (ValueError, timing.TimingError) as e:
-                raise HTTPException(400, f"invalid timing: {e}") from None
+            d, old, doc = editable_timing(job_id, doc)
+            differ = timing.words_differ(doc, old)
             doc["pauses"] = old.get("pauses", [])
             saved = {"by": "user", "field": "timing", "at": time.time()}
             moved = timing.moved_words(doc, old)
@@ -385,6 +402,43 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             raise HTTPException(400, f"invalid timing: {e}") from None
         await run_in_threadpool(save_timing, job_id, doc)
         return public(store.get(job_id), request)
+
+    def ask_to_align(job_id: str, body) -> None:
+        if not isinstance(body, dict):
+            raise HTTPException(400, "send {\"timing\": the timing document, \"lyrics\": the new text if edited}")
+        lyrics = body.get("lyrics")
+        if lyrics is not None:
+            if not isinstance(lyrics, str) or len(lyrics) > MAX_LYRICS:
+                raise HTTPException(400, "lyrics are too long")
+            try:
+                parse(lyrics)
+            except LyricsError as e:
+                raise HTTPException(400, str(e)) from None
+        with store.lock:  # refused as a save would be
+            d, _, doc = editable_timing(job_id, body.get("timing"))
+            if not (d / "vocals.wav").exists():
+                raise HTTPException(409, "the vocals were cleared: opening the preview rebuilds them")
+            pipeline.write_json(d / ALIGN_REQUEST, {"timing": doc, "lyrics": lyrics})
+            (d / ALIGNMENT).unlink(missing_ok=True)
+            store.submit(job_id, ALIGN, actions[ALIGN])
+
+    @app.post("/jobs/{job_id}/align", status_code=202, dependencies=[Depends(auth)])
+    async def post_align(job_id: str, request: Request):
+        job_or_404(job_id)
+        try:
+            body = await request.json()
+        except ValueError as e:
+            raise HTTPException(400, f"invalid request: {e}") from None
+        await run_in_threadpool(ask_to_align, job_id, body)
+        return public(store.get(job_id), request)
+
+    @app.get("/jobs/{job_id}/align", dependencies=[Depends(auth)])
+    def get_alignment(job_id: str):
+        job_or_404(job_id)
+        p = store.dir(job_id) / ALIGNMENT
+        if not p.exists():
+            raise HTTPException(404, "there is no alignment to show")
+        return json.loads(p.read_text(encoding="utf-8"))
 
     @app.post("/jobs/{job_id}/separate", status_code=202, dependencies=[Depends(auth)])
     def post_separate(job_id: str, request: Request, model: str = Form(...)):
