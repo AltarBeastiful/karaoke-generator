@@ -1,6 +1,6 @@
 # Web redesign: the setlist, a visible queue and a compact form
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 
