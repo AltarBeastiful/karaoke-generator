@@ -17,7 +17,7 @@ const $ = id => document.getElementById(id);
 // a phone, or a window as narrow as one; player.css has the same query
 const docked = matchMedia('(max-width:700px),(pointer:coarse)');
 // the buttons that then lie at the bottom of the screen, in this order, and under Save how it is going
-const DOCK = ['tap', 'move-here', 'line-earlier', 'line-later', 'replay', 'mark', 'next', 'undo', 'save', 'status'];
+const DOCK = ['play', 'tap', 'move-here', 'line-earlier', 'line-later', 'replay', 'mark', 'next', 'undo', 'save', 'status'];
 // The only player. Two, one per stem, cannot be kept in step: putting them back is heard as
 // stutter. So edit mode plays the two already mixed, and changes track to drop the vocals.
 const au = $('au');
@@ -768,6 +768,11 @@ function moveHere() {
   replay(false);
 }
 
+function playPause() {
+  if (au.paused) au.play().catch(() => {});
+  else au.pause();
+}
+
 // Play the selected word's line, to hear it in context. After an edit the view stays on the word.
 function replay(followIt = true) {
   if (!selected) return;
@@ -1064,6 +1069,11 @@ $('correction').oninput = () => {
   setCorrection($('correction').value);
   try { localStorage.setItem(CORRECTION, correction); } catch (e) {}
 };
+$('play').onclick = playPause;
+// "emptied": putting another track in the player stops it without a "pause"
+for (const event of ['play', 'pause', 'emptied']) {
+  au.addEventListener(event, () => { $('play').firstElementChild.textContent = au.paused ? 'Play' : 'Pause'; });
+}
 // a tap counts from the press: waiting for the release would make it late
 $('tap').onpointerdown = e => { if (e.button === 0) tap(); };
 $('tap').onclick = e => { if (!e.detail) tap(); };  // pressed without a pointer, as screen readers do
@@ -1146,6 +1156,8 @@ addEventListener('keydown', e => {
     if (!selected) return;  // the arrows still scroll the list
     nudgeEnd(e.key === 'ArrowUp' ? 1 : -1, step(e));
   } else if (e.key === ' ') {
+    if (!e.repeat) playPause();  // a held key is one press
+  } else if (e.key === 's' || e.key === 'S') {
     if (!e.repeat) tap();  // a held key is one tap
   } else if (e.key === 'Enter') {
     nextFlagged();
