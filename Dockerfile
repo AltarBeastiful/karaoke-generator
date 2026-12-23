@@ -26,8 +26,10 @@ ENV PATH=/root/.local/bin:$PATH DISABLE_AUTOUPDATER=1
 RUN claude --version
 
 WORKDIR /app
-COPY pyproject.toml README.md ./
-COPY karaoke ./karaoke
+# The dependencies and the models come before the code, so that a change to the code does not fetch
+# them again (about 3 GB). The empty package stands in for it until then.
+COPY pyproject.toml ./
+RUN mkdir karaoke && touch README.md karaoke/__init__.py
 COPY --from=wheels /wheels /wheels
 # CPU wheels keep the image small; for a GPU host start from a CUDA base image and drop the index URL.
 # The versions are pinned in pyproject.toml too, or the second install would replace torch with a newer
@@ -36,7 +38,12 @@ COPY --from=wheels /wheels /wheels
 RUN pip install --no-cache-dir torch==2.11.0 torchaudio==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu \
  && pip install --no-cache-dir /wheels/*.whl ".[ml]"
 # Bake the model weights into the image so jobs never download anything.
-RUN python -m karaoke fetch-models
+COPY karaoke/models.py /tmp/fetch/models.py
+RUN python /tmp/fetch/models.py
+
+COPY README.md ./
+COPY karaoke ./karaoke
+RUN pip install --no-cache-dir --no-deps .
 
 # The commit the image was built from, shown in a karaoke's details (deploy/deploy.sh passes it).
 ARG KARAOKE_VERSION=unknown

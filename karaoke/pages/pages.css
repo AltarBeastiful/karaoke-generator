@@ -61,6 +61,7 @@ input,textarea{font:inherit;color:var(--text);background:var(--surface);border:1
 .label{text-transform:uppercase;margin-right:4px} h3 .value{font-weight:400;text-transform:none}
 .timings{display:grid;grid-template-columns:max-content max-content minmax(0,1fr) max-content;column-gap:12px}
 .timings>div{display:grid;grid-column:1/-1;grid-template-columns:subgrid}
+.timings .note{grid-column:1/-1;color:var(--amber)}
 .time{text-align:right;font-variant-numeric:tabular-nums} .ai{color:var(--amber)}
 .fix{display:flex;flex-wrap:wrap;column-gap:12px;padding-left:1em}
 #empty{text-align:center;padding:48px 0}#empty p{margin-bottom:16px}

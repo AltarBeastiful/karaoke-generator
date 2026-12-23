@@ -126,6 +126,10 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
 
     with making.step("separate", separate.model_name(opts.model)) as step:
         duration, step["cached"] = separate_song(job_dir, cache_dir, progress, lock, separator)
+        if (job_dir / STEM_KEY).exists():
+            step.update(separate.origin(cache_dir / (job_dir / STEM_KEY).read_text()))
+        if step["cached"]:
+            step.pop("fallback", None)  # this run did not try
 
     if opts.llm_review:
         from . import review

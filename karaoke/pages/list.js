@@ -21,6 +21,7 @@ const num = n => n.toLocaleString('en-US');
 const opened = new Set(), known = new Map();
 const STEPS = {separate: 'Separate vocals', review_lyrics: 'Review lyrics', align: 'Align words',
                review_timing: 'Review timing', render: 'Render'};
+const WHERE = {modal: 'on Modal', server: 'on the server'};
 const video = o => [o.resolution || 'resolution not recorded', 'guide vocal ' + (o.guide_vocal ?? 'not recorded'),
   o.break_bar == null ? 'break bar not recorded' : o.break_bar ? 'break bar' : 'no break bar'].join(' · ')
   .replace('guide vocal 0 ', 'guide vocal off ');
@@ -47,8 +48,9 @@ function madeBlock(box, o, m) {
     const row = add(rows, 'div');
     add(row, 'span', STEPS[s.name] || s.name);
     add(row, 'span', took(s.seconds), 'time');
-    add(row, 'span', s.name === 'render' ? video(o) : [s.model, s.cached && 'stems from cache',
+    add(row, 'span', s.name === 'render' ? video(o) : [s.model, WHERE[s.where], s.cached && 'stems from cache',
       s.cost != null && '$' + s.cost.toFixed(3)].filter(Boolean).join(' · ') || ' ');
+    if (s.fallback) add(row, 'span', 'Modal not used: ' + s.fallback, 'note');
     if (s.ai) add(row, 'span', 'AI', 'ai');
   }
   if (!made) add(b, 'p', video(o));
@@ -266,6 +268,7 @@ function finished(ul, j) {
   if (j.status === 'failed') add(title, 'div', 'Failed: ' + j.error, 'sm bad');
   if (j.status === 'cancelled') add(title, 'div', 'Cancelled', 'sm muted');
   if (j.review_skipped) add(title, 'div', 'AI review skipped: ' + j.review_skipped, 'sm flag');
+  if (j.separation_fallback) add(title, 'div', 'Modal not used: ' + j.separation_fallback, 'sm flag');
   const acts = add(row, 'div', '', 'acts');
   links(acts, j);
   if (j.status === 'cancelled') deleteButton(acts, j);

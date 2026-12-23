@@ -58,6 +58,8 @@ Each new karaoke is separated with the model chosen on the form (**Separation**)
 
 The RoFormer models sound better and take many times longer on a processor: on the 2-core server, Kim took 29 minutes for a song of just under 4 minutes. They report no progress, so the list shows the step without a percentage.
 
+With `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` set, the server runs the two RoFormer models on a GPU at [Modal](https://modal.com) instead (setup: [deploy/README.md](deploy/README.md#modal)); `htdemucs` stays on the server. When a call to Modal fails for any reason, the server's processor does the work, and the list and the karaoke's details say why. Cancelling the karaoke cancels the call. The command line always uses the computer it runs on.
+
 ### Docker
 
 ```bash
@@ -104,11 +106,12 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_LLM_TIMEOUT` | `180` | seconds |
 | `KARAOKE_DEMUCS_MODEL` | `htdemucs` | the Demucs model the `htdemucs` choice runs: any Demucs model name |
 | `AUDIO_SEPARATOR_MODEL_DIR` | `~/.cache/audio-separator` | where the RoFormer models are kept |
+| `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | unset | a [Modal](deploy/README.md#modal) token: with both set, `kim` and `duality` run there |
 | `KARAOKE_VERSION` | the checkout's git commit | the app version shown in a karaoke's details; set when the Docker image is built (`--build-arg KARAOKE_VERSION=...`) |
 
 Stems are cached by model and a hash of the decoded audio, so re-timing or re-styling a song never separates it again, and another model separates it afresh.
 
-Each full run also writes `making.json` beside the timing document: the app version and, per step, its duration and model. Re-rendering and rebuilding leave it alone.
+Each full run also writes `making.json` beside the timing document: the app version and, per step, its duration and model, and for the separation where it ran. Re-rendering and rebuilding leave it alone.
 
 ## The timing document and the review list
 

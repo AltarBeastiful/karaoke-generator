@@ -40,8 +40,9 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from . import details, finder, media, pipeline, review, separate, subtitles, timing, web
-from .jobs import ACTIVE, MIX, REBUILD, RENDER, RUN, STEMS, JobStore
+from . import details, finder, media, pipeline, record, review, separate, subtitles, timing, web
+from . import remote as modal_remote
+from .jobs import ACTIVE, MIX, REBUILD, RENDER, RUN, STEM_KEY, STEMS, JobStore
 from .lyrics import LyricsError, parse
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif"}
@@ -68,15 +69,23 @@ COOKIE = "karaoke_key"
 def create_app(data_dir: str | Path | None = None, run: Runner | None = None, rerender: Runner | None = None,
                fetch_lyrics: Callable | None = None,
                clean_every: float = 3600, rebuild: Runner | None = None,
-               separator: separate.Separator | None = None) -> FastAPI:
+               separator: separate.Separator | None = None, remote=None) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
     store = JobStore(data, failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")),
                      cache_days=float(os.environ.get("KARAOKE_CACHE_DAYS", "30")))
+
+    if remote := remote or modal_remote.from_env():
+        separator = modal_remote.OnModal(remote, separator or separate.run_model)
+
+    def note_fallback(job_id, origin):
+        store.update(job_id, separation_fallback=origin.get("fallback"))
 
     def default_run(job_id, d, progress):
         doc = pipeline.run(d, store.cache_dir, progress, lock=store.lock, separator=separator)
         store.update(job_id, review=doc["review"], changes=doc["changes"],
                      review_skipped=review.skipped(doc["changes"]))
+        steps = (record.load(d) or {}).get("steps", [])
+        note_fallback(job_id, next((s for s in steps if s["name"] == "separate"), {}))
 
     def default_rerender(job_id, d, progress):
         doc = json.loads((d / "timing.json").read_text(encoding="utf-8"))
@@ -84,6 +93,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
 
     def default_rebuild(job_id, d, progress):
         pipeline.separate_song(d, store.cache_dir, progress, lock=store.lock, separator=separator)
+        note_fallback(job_id, separate.origin(store.cache_dir / (d / STEM_KEY).read_text()))
 
     actions = {RUN: run or default_run, RENDER: rerender or default_rerender,
                REBUILD: rebuild or default_rebuild}
@@ -146,7 +156,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         d = store.dir(job["id"])
         base = str(request.base_url).rstrip("/") + f"/jobs/{job['id']}"
         keep = ("id", "status", "stage", "error", "action", "created", "updated", "finished", "options", "review",
-                "changes", "review_skipped", "filename", "cancelled_at")
+                "changes", "review_skipped",
+                "separation_fallback", "filename", "cancelled_at")
         out = {k: job.get(k) for k in keep}
         out["position"] = store.position(job["id"])
         running = job["status"] == "running"

@@ -2,9 +2,10 @@
 
 A separator takes a decoded song and a model's short name and gives the two tracks:
 
-    separator(song_wav, model, report=None) -> (vocals, instrumental, sample rate)
+    separator(song_wav, model, report=None) -> (vocals, instrumental, sample rate[, origin])
 
-with the tracks as (frames, channels) arrays. While it works it calls `cancel.check()`, or `report`
+with the tracks as (frames, channels) arrays, and `origin` a dict saying where they were made
+({"where": "server"} when it gives none), with why under "fallback" (see `remote`). While it works it calls `cancel.check()`, or `report`
 with the fraction done where it knows one, either of which may raise to stop it. `run_model` is the
 one that runs the models here.
 
@@ -14,6 +15,7 @@ song never runs a model again.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import tempfile
@@ -25,14 +27,10 @@ import numpy as np
 import soundfile as sf
 
 from . import cancel
+from .models import DEMUCS_MODEL, ROFORMERS, roformer_dir
 
 DEFAULT = "htdemucs"
-DEMUCS_MODEL = os.environ.get("KARAOKE_DEMUCS_MODEL", DEFAULT)  # which Demucs the default choice runs
-# short name: (file that audio-separator knows it by, name in a karaoke's details)
-ROFORMERS = {
-    "kim": ("vocals_mel_band_roformer.ckpt", "Kim Mel-Band RoFormer"),
-    "duality": ("melband_roformer_instvox_duality_v2.ckpt", "InstVoc Duality v2"),
-}
+ORIGIN = "origin.json"  # in a cache entry: where its tracks were made
 MODELS = (DEFAULT, *ROFORMERS)
 
 Separator = Callable[..., "tuple[np.ndarray, np.ndarray, int]"]
@@ -76,6 +74,14 @@ def is_cached(entry: Path) -> bool:
     return (entry / "instrumental.wav").exists() and (entry / "vocals.wav").exists()
 
 
+def origin(entry: Path) -> dict:
+    """Where the entry's tracks were made; nothing for an entry from before that was noted."""
+    try:
+        return json.loads((entry / ORIGIN).read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
 def done_fraction(event: dict, length: int) -> float:
     """How much of the song is separated, from what Demucs tells its callback before a segment."""
     within = min(1.0, event["segment_offset"] / length)
@@ -92,7 +98,7 @@ def separate(song_wav: Path, cache_dir: Path, model: str = DEFAULT, report=None,
         os.utime(d)  # in use again: the clean-up goes by this until the karaoke links the files
         return inst, voc
 
-    vocals, instrumental, sr = (separator or run_model)(song_wav, model, report)
+    vocals, instrumental, sr, *made = (separator or run_model)(song_wav, model, report)
     peak = max(np.abs(vocals).max(), np.abs(instrumental).max())
     if peak > 0.99:  # same as demucs' default "rescale" clip mode
         vocals, instrumental = vocals * (0.99 / peak), instrumental * (0.99 / peak)
@@ -103,6 +109,7 @@ def separate(song_wav: Path, cache_dir: Path, model: str = DEFAULT, report=None,
     try:
         sf.write(tmp / "instrumental.wav", instrumental, sr, subtype="PCM_16")
         sf.write(tmp / "vocals.wav", vocals, sr, subtype="PCM_16")
+        (tmp / ORIGIN).write_text(json.dumps(made[0] if made else {"where": "server"}))
         if not d.exists():
             tmp.rename(d)
     finally:
@@ -145,7 +152,7 @@ def _audio_separator():
     """An audio-separator instance that keeps its models where the image was built with them."""
     from audio_separator.separator import Separator as AudioSeparator
 
-    models = Path(os.environ.get("AUDIO_SEPARATOR_MODEL_DIR") or Path.home() / ".cache" / "audio-separator")
+    models = roformer_dir()
     models.mkdir(parents=True, exist_ok=True)
     return AudioSeparator(model_file_dir=str(models), output_dir=tempfile.gettempdir())
 
@@ -170,14 +177,3 @@ def _roformer(song_wav: Path, model: str, report=None) -> tuple[np.ndarray, np.n
     vocals = stems.pop("vocals")
     (instrumental,) = stems.values()  # called "other" by Kim, "Instrumental" by Duality
     return vocals, instrumental, engine.sample_rate
-
-
-def preload() -> None:
-    """Fetch every model, so that no karaoke has to."""
-    _load()
-    engine = _audio_separator()
-    for file, _ in ROFORMERS.values():
-        engine.download_model_and_data(file)
-    # running a model imports it, downloading one does not: one that does not match torch must fail
-    # now, not in the first karaoke
-    import torchvision  # noqa: F401

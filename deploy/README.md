@@ -38,6 +38,23 @@ Once given, the browser keeps it in a cookie for a year. Changing the key asks e
   instrumental are cleared after 30 days unused and rebuilt when the preview is opened; a failed
   karaoke with no video is removed after 7 days (`KARAOKE_CACHE_DAYS`, `KARAOKE_FAILED_DAYS`).
 
+## Modal
+
+Kim and Duality run on a GPU at Modal when the server has a token; without one, and whenever a
+call fails, they run on the server's processor. `htdemucs` always runs on the server. Set it up once:
+
+1. Create an account at <https://modal.com> and add a payment method.
+2. Set the spending limit at <https://modal.com/settings/usage>: "Workspace usage limit" (everything,
+   free credit included) or "Workspace spend limit" (what you pay after the credit).
+3. Create a token at <https://modal.com/settings/tokens> and add it to `~/karaoke-generator.env`
+   on the server: `MODAL_TOKEN_ID=<id>` and `MODAL_TOKEN_SECRET=<secret>`.
+4. Run `deploy/deploy.sh`. It publishes the function (`karaoke/modal_app.py`) from the new image;
+   the first time, Modal builds its own image with the models, which takes a few minutes.
+
+After `deploy/deploy.sh --no-build` the function is published again too. Never put the token in the
+repository. Modal reaching the limit counts as a failed call: the karaoke is made on the server and
+the list says why.
+
 ## AI review
 
 The AI review uses the owner's Claude subscription through the Claude Code CLI in the image.

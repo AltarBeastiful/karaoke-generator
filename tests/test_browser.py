@@ -1261,6 +1261,20 @@ def test_list_says_a_review_was_skipped_and_why(serve, page):
         "AI review skipped: Not logged in · Please run /login")
 
 
+def test_list_and_details_say_where_the_tracks_were_made_and_why_not_on_modal(serve, page):
+    app = serve(reviewed_doc())
+    why = "RuntimeError: spend limit reached"
+    app.store.update(app.job, separation_fallback=why)
+    record_making(app, {"name": "separate", "ai": True, "model": "Kim Mel-Band RoFormer", "seconds": 1700.0,
+                        "cached": False, "where": "server", "fallback": why})
+    page.goto(app.url + "/list")
+    entry = entries(page)
+    expect(entry).to_contain_text("Modal not used: " + why)
+    more(entry).click()
+    expect(entry).to_contain_text("Kim Mel-Band RoFormer · on the server")
+    expect(entry.get_by_text("Modal not used: " + why)).to_have_count(2)
+
+
 @pytest.mark.parametrize("untick", [False, True])
 def test_form_has_the_ai_review_ticked_and_it_can_be_unticked(serve, page, untick):
     app = serve()

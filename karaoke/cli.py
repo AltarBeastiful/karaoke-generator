@@ -57,10 +57,9 @@ def cmd_serve(a) -> int:
 
 
 def cmd_fetch_models(_a) -> int:
-    from . import align, separate
+    from . import models
 
-    separate.preload()
-    align.vocab()
+    models.fetch()
     print("models ready")
     return 0
 
