@@ -4,11 +4,15 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Times and peak memory for Kim and Duality on the server's processor, and times and cost on Modal, recorded in the spec
-- [ ] Word timing compared between htdemucs vocals and the new vocals on one song, and the result recorded
+- [x] Times and peak memory for Kim and Duality on the server's processor, and times and cost on Modal, recorded in the spec
+- [x] Word timing compared between htdemucs vocals and the new vocals on one song, and the result recorded
 - [ ] The owner picks the names and decides about Duality on the processor
 - [ ] The form and README show them
 
 Spec: [better separation](../spec.md)
+
+## Comments
+
+Measured and recorded in the spec (Duality was not measured on the server processor: the benchmark was stopped by the owner). Left for the owner: pick the three names, and decide whether Duality is offered on the processor; then the form and README get them. Word timing moved by more than 300 ms for about 1 word in 5 against htdemucs, not checked by ear.
