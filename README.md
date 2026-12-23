@@ -60,6 +60,8 @@ The RoFormer models sound better and take many times longer on a processor: on t
 
 With `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` set, the server runs the two RoFormer models on a GPU at [Modal](https://modal.com) instead (setup: [deploy/README.md](deploy/README.md#modal)); `htdemucs` stays on the server. When a call to Modal fails for any reason, the server's processor does the work, and the list and the karaoke's details say why. Cancelling the karaoke cancels the call. The command line always uses the computer it runs on.
 
+A finished karaoke can be separated again with another model, or back with the current one: **⋯** on the list, or `POST /jobs/{id}/separate`. The lyrics, word timings and your edits are kept and the video is rendered again. The earlier video and tracks stay until the new ones are ready, also if it fails or you cancel.
+
 ### Docker
 
 ```bash
@@ -76,14 +78,16 @@ The image includes the Claude Code CLI for the optional AI review. To let it use
 | `POST` | `/lyrics/search` | multipart form, all optional: `audio` (file), `title`, `artist`. Returns the `artist` and `title` searched for (yours, else from the file's tags, else from its `Artist - Title` name) and up to 8 `matches` with their `lyrics`: those under that artist and title first, then by closeness to the audio's duration. A match is `exact` when the names agree and the duration is within 5 s; the upload form fills in only an exact one and otherwise lists them to pick from, and a picked match also gives its artist if you typed none. Only the artist and title are sent to LRCLIB |
 | `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `model` (`htdemucs`, the default, `kim` or `duality`), `background` (image file). Returns `202` with the job. |
 | `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`/`cancelled`), `stage`, `fraction` (of the current step, where it can be measured), `started` and `elapsed` while running, `position` in the queue, `cancelling`, `cancelled_at` (when it was last cancelled), `error`, `review` (flagged words), `changes`, `review_skipped` (why the AI review could not run, else `null`), `files`, `player` |
-| `POST` | `/jobs/{id}/cancel` | stops a queued or running job (`409` for any other). A new karaoke ends as `cancelled`; a re-render or rebuild puts back the outcome it had, and saved timing edits stay. A step that reports rarely takes a moment to stop, with `cancelling` true meanwhile |
+| `POST` | `/jobs/{id}/cancel` | stops a queued or running job (`409` for any other). A new karaoke ends as `cancelled`; a re-render, rebuild or separating again puts back the outcome it had, and saved timing edits stay. A step that reports rarely takes a moment to stop, with `cancelling` true meanwhile |
 | `GET` | `/jobs/{id}/timing` | the timing document |
 | `PUT` | `/jobs/{id}/timing` | corrected timing document → validated, then **re-render only** (no AI, ~1 min) |
+| `POST` | `/jobs/{id}/separate` | form field `model`: new tracks by that model, then a re-render; the timing document is unchanged. `202` with the job (`action` `separate`); `409` while it is queued or running, or if it never got as far as timing |
 | `GET` | `/jobs/{id}/details` | how it was made (`making`: each step's time, model, and the AI review's cost and tokens), what the review changed, the video options as saved, the song's numbers, flagged words by reason, the lowest-confidence word and how many words you retimed. `null` where nothing was saved |
 | `GET` | `/jobs/{id}/files/{name}` | `karaoke.mp4`, `karaoke.ass`, `timing.json`, `instrumental.wav`, `vocals.wav`, `mix.wav` (the two together), `lyrics_used.txt` |
 | `GET` | `/jobs/{id}/player` | instant browser preview of the video, as a 16:9 picture: the instrumental with the lines of `timing.json` in the same four positions, shown and hidden at the same times, each word filling from its start to its end, flagged words outlined, the sliding run-up bar and the break bar. A save brings it up to date. The title card and "instrumental" label are only in the video. **Edit timing** lists every line so you can move word starts and ends and re-render |
-| `GET` | `/` (also `/list`) | the list: the karaoke being processed (its steps, how far the current one is, the time elapsed), the waiting ones in order, then the finished ones, newest first. Cancel what is queued or running; download, preview, and under **⋯** the **Details** (what `/jobs/{id}/details` returns) and delete. Takes `?key=`, which the browser remembers |
+| `GET` | `/` (also `/list`) | the list: the karaoke being processed (its steps, how far the current one is, the time elapsed), the waiting ones in order, then the finished ones, newest first. Cancel what is queued or running; download, preview, and under **⋯** the **Details** (what `/jobs/{id}/details` returns), **Separate again** and delete. Takes `?key=`, which the browser remembers |
 | `GET` | `/new` | the form for a new karaoke |
+| `GET` | `/storage` | `used` (bytes everything stored takes) and `limit`. `POST /jobs` answers `507` when what cannot be cleared reaches the limit |
 | `GET` | `/jobs` · `DELETE /jobs/{id}` · `GET /health` | |
 
 ```bash
@@ -99,7 +103,7 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_DATA` | `./data` | jobs and the stem cache |
 | `KARAOKE_API_KEY` | unset | when set, required as `X-API-Key` header (or `?key=` for browser links). A browser that gave it keeps it in a cookie for a year and is not asked again |
 | `KARAOKE_FAILED_DAYS` | `7` | days after which a failed karaoke with no video is removed |
-| `KARAOKE_CACHE_DAYS` | `30` | days unused after which vocals and instrumental are cleared; opening the preview rebuilds them |
+| `KARAOKE_STORAGE_GB` | `40` | limit on everything in the data folder, in GB of 10⁹ bytes; see [Storage](#storage) |
 | `KARAOKE_MAX_SECONDS` | `720` | longest accepted song |
 | `KARAOKE_MAX_UPLOAD_MB` | `80` | largest accepted upload |
 | `KARAOKE_LLM_CMD` | `claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence` | command used when a karaoke asks for `llm_review` |
@@ -110,6 +114,10 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_VERSION` | the checkout's git commit | the app version shown in a karaoke's details; set when the Docker image is built (`--build-arg KARAOKE_VERSION=...`) |
 
 Stems are cached by model and a hash of the decoded audio, so re-timing or re-styling a song never separates it again, and another model separates it afresh.
+
+### Storage
+
+Everything in the data folder counts towards a limit of 40 GB (`KARAOKE_STORAGE_GB`), and the list shows how much of it is used. Vocals and instrumental are kept while there is room. When there is not, they are cleared: those made by `htdemucs` first, then those of Kim and Duality, the least recently used first within each. Those of queued and running karaoke are left alone. Opening the preview of a cleared karaoke makes them again with the same model. Videos, uploaded songs and timing are never removed automatically; once they alone reach the limit, new uploads are refused until you delete a karaoke. A failed karaoke with no video is still removed after 7 days.
 
 Each full run also writes `making.json` beside the timing document: the app version and, per step, its duration and model, and for the separation where it ran. Re-rendering and rebuilding leave it alone.
 

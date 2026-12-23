@@ -9,7 +9,7 @@ One song and everything made from it, ending in its video. It exists from the mo
 _Avoid_: Job (that is one run of processing), project
 
 **Making record**:
-How one karaoke was made: the app version and each step's time, model and cost. Only a full run writes it, so re-rendering leaves it as it was.
+How one karaoke was made: the app version and each step's time, model and cost. A full run writes it and separating again replaces its separation step; re-rendering leaves it as it was.
 _Avoid_: Log, history
 
 **Section**:

@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from karaoke.api import create_app
 
 from .test_api import wait
+from .test_cleanup import run_out_of_room
 from .test_models import RATE, StandIn, made, stub_the_rest, submit
 
 
@@ -134,7 +135,35 @@ def test_without_a_token_nothing_is_sent_to_modal(tmp_path, monkeypatch):
 
 def test_tracks_remade_on_the_server_after_modal_failed_say_why(client):
     j = made(client, model="kim")
-    client.app.state.store.clean_up(now=j["updated"] + 40 * 86400)
+    run_out_of_room(client)
     client.remote.error = RuntimeError("no")
     assert client.get(f"/jobs/{j['id']}/player").status_code == 200
     assert wait(client, j["id"])["separation_fallback"] == "RuntimeError: no"
+
+
+def test_separating_again_says_where_the_new_tracks_were_made(client):
+    client.remote.error = RuntimeError("no")
+    j = made(client, model="kim")
+    client.remote.error = None
+
+    def again(model):
+        assert client.post(f"/jobs/{j['id']}/separate", data={"model": model}).status_code == 202
+        done = wait(client, j["id"])
+        assert done["status"] == "done", done["error"]
+        return done, separation(client, done)
+
+    done, step = again("duality")
+    assert done["separation_fallback"] is None  # the earlier message no longer describes the tracks
+    assert step["where"] == "modal" and "fallback" not in step
+
+    client.remote.error = RuntimeError("gone")
+    done, step = again("htdemucs")
+    assert done["separation_fallback"] is None and step["where"] == "server"
+
+    client.app.state.store.clean_up()
+    client.app.state.store.max_bytes, room = 0, client.app.state.store.max_bytes
+    client.app.state.store.clean_up()  # so that kim is separated again rather than taken from the cache
+    client.app.state.store.max_bytes = room
+    done, step = again("kim")
+    assert done["separation_fallback"] == "RuntimeError: gone"
+    assert (step["where"], step["fallback"]) == ("server", "RuntimeError: gone")

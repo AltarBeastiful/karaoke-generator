@@ -55,6 +55,7 @@ input,textarea{font:inherit;color:var(--text);background:var(--surface);border:1
 .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .panel{flex-basis:100%;margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px}
 .panel>button{margin-top:10px}
+.again{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
 .panel summary{cursor:pointer}
 .panel p{margin:4px 0}
 .block{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}

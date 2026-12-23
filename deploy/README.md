@@ -34,9 +34,12 @@ Once given, the browser keeps it in a cookie for a year. Changing the key asks e
   Kim takes about 7 times the song's length and needs 3.3 GB; songs behind it wait in the queue.
 - The app re-queues an interrupted job on restart, so a job that crashes it every time loops.
   Delete the job to stop it.
-- Disk: videos and uploads are kept until you delete the karaoke (from `/list`). Vocals and
-  instrumental are cleared after 30 days unused and rebuilt when the preview is opened; a failed
-  karaoke with no video is removed after 7 days (`KARAOKE_CACHE_DAYS`, `KARAOKE_FAILED_DAYS`).
+- Disk: everything in the data volume counts towards 40 GB (set `KARAOKE_STORAGE_GB` in
+  `~/karaoke-generator.env` to change it); `/list` shows how much is used. Vocals and instrumental are
+  cleared only when that runs out, `htdemucs` ones first, and remade when the preview is opened.
+  Videos, uploaded songs and timing are never removed automatically: once they alone reach the limit,
+  new uploads are refused until karaoke are deleted. A failed karaoke with no video is removed after
+  7 days (`KARAOKE_FAILED_DAYS`). The image and Docker's build cache are not counted.
 
 ## Modal
 

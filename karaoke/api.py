@@ -8,10 +8,12 @@ GET    /jobs/{id}               status, stage, error, review list, file links
 GET    /jobs/{id}/timing        the timing document (JSON)
 GET    /jobs/{id}/details       how it was made, what the AI review did, what is left to check
 PUT    /jobs/{id}/timing        corrected timing -> re-render only (no AI)
+POST   /jobs/{id}/separate      new tracks by another model, then a re-render; the timing is kept
 GET    /jobs/{id}/files/{name}  karaoke.mp4, karaoke.ass, timing.json, instrumental.wav, vocals.wav, mix.wav, lyrics_used.txt
 GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from timing.json;
                                 rebuilds vocals and instrumental first if they were cleared
 DELETE /jobs/{id}
+GET    /storage                 bytes used by everything stored, and the limit
 GET    /health
 GET    /  and  /list            every karaoke: the running and waiting ones, then the finished
 GET    /new                     the form for a new one
@@ -23,6 +25,7 @@ A browser that gave it either way keeps it in a cookie for a year, and is not as
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -42,7 +45,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from . import details, finder, media, pipeline, record, review, separate, subtitles, timing, web
 from . import remote as modal_remote
-from .jobs import ACTIVE, MIX, REBUILD, RENDER, RUN, STEM_KEY, STEMS, JobStore
+from .jobs import ACTIVE, MIX, REBUILD, RENDER, RUN, SEPARATE, STEM_KEY, STEMS, JobStore
 from .lyrics import LyricsError, parse
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif"}
@@ -72,7 +75,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                separator: separate.Separator | None = None, remote=None) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
     store = JobStore(data, failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")),
-                     cache_days=float(os.environ.get("KARAOKE_CACHE_DAYS", "30")))
+                     max_bytes=float(os.environ.get("KARAOKE_STORAGE_GB", "40")) * 1e9)
 
     if remote := remote or modal_remote.from_env():
         separator = modal_remote.OnModal(remote, separator or separate.run_model)
@@ -95,8 +98,14 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         pipeline.separate_song(d, store.cache_dir, progress, lock=store.lock, separator=separator)
         note_fallback(job_id, separate.origin(store.cache_dir / (d / STEM_KEY).read_text()))
 
+    def separate_again(job_id, d, progress):
+        made = pipeline.separate_again(d, store.cache_dir, store.get(job_id)["separate_model"], progress,
+                                       lock=store.lock, separator=separator,
+                                       switched=lambda opts: store.update(job_id, options=opts.to_dict()))
+        note_fallback(job_id, made)
+
     actions = {RUN: run or default_run, RENDER: rerender or default_rerender,
-               REBUILD: rebuild or default_rebuild}
+               REBUILD: rebuild or default_rebuild, SEPARATE: separate_again}
 
     def clean_up_until(stop: threading.Event) -> None:
         while True:
@@ -271,6 +280,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             if bg_ext not in IMAGE_EXT:
                 raise HTTPException(400, f"background must be one of {sorted(IMAGE_EXT)}")
 
+        if await run_in_threadpool(store.full):
+            raise HTTPException(507, f"storage is full: videos, uploaded songs and timing have reached the limit of "
+                                     f"{store.max_bytes / 1e9:g} GB. Delete a karaoke to make room")
+
         job_id, d = store.new()
         try:
             await save_upload(audio, d / f"input{ext}", MAX_UPLOAD)
@@ -290,6 +303,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     @app.get("/jobs", dependencies=[Depends(auth)])
     def list_jobs(request: Request):
         return [public(j, request) for j in store.list()]
+
+    @app.get("/storage", dependencies=[Depends(auth)])
+    def storage():
+        return {"used": store.used(), "limit": int(store.max_bytes)}
 
     @app.get("/jobs/{job_id}", dependencies=[Depends(auth)])
     def get_job(job_id: str, request: Request):
@@ -343,6 +360,22 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         await run_in_threadpool(save_timing, job_id, doc)
         return public(store.get(job_id), request)
 
+    @app.post("/jobs/{job_id}/separate", status_code=202, dependencies=[Depends(auth)])
+    def post_separate(job_id: str, request: Request, model: str = Form(...)):
+        with store.lock:  # as for a timing save: nothing else may be queued in between
+            if job_or_404(job_id)["status"] in ACTIVE:
+                raise HTTPException(409, "this karaoke is still running")
+            d = store.dir(job_id)
+            if not (d / "timing.json").exists():
+                raise HTTPException(409, "this karaoke was not finished: there are no lyrics timings to keep")
+            try:
+                dataclasses.replace(pipeline.Options.load(d), model=model).check()
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from None
+            store.update(job_id, separate_model=model)
+            store.submit(job_id, SEPARATE, actions[SEPARATE])
+        return public(store.get(job_id), request)
+
     @app.get("/jobs/{job_id}/files/{name}", dependencies=[Depends(auth)])
     def get_file(job_id: str, name: str):
         job_or_404(job_id)
@@ -369,7 +402,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         opts = pipeline.Options.load(d)
         key = request.query_params.get("key", "")
         style = subtitles.Style(font=opts.font, highlight=opts.highlight, text=opts.text_color)
-        return web.player_html(job_id, subtitles.screen(doc, style, opts.break_bar), key)
+        return web.player_html(job_id, subtitles.screen(doc, style, opts.break_bar), key, opts.model)
 
     @app.post("/jobs/{job_id}/cancel", dependencies=[Depends(auth)])
     def cancel_job(job_id: str, request: Request):

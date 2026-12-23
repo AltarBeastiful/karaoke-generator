@@ -14,6 +14,7 @@ from karaoke import align, cancel, media, vad
 from karaoke.api import create_app
 
 from .test_api import submit, wait
+from .test_cleanup import run_out_of_room
 
 RATE = 8000
 
@@ -120,7 +121,7 @@ def test_cancelling_a_separation_stops_it_and_leaves_nothing_half_written(client
 def test_rebuilding_cleared_tracks_uses_the_model_that_made_them(client):
     j = made(client, model="duality")
     d = client.app.state.store.dir(j["id"])
-    client.app.state.store.clean_up(now=j["updated"] + 40 * 86400)
+    run_out_of_room(client)
     assert not (d / "vocals.wav").exists()
     assert client.get(f"/jobs/{j['id']}/player").status_code == 200
     assert wait(client, j["id"])["status"] == "done"

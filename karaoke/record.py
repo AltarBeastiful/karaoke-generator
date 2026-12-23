@@ -1,7 +1,8 @@
 """The making record: how one karaoke was made, in making.json beside its timing document.
 
-Only a full run of the pipeline writes it, and rewrites it after each step, so a failed
-karaoke keeps the steps that finished. Re-rendering and rebuilding the stems leave it alone.
+A full run of the pipeline writes it, and rewrites it after each step, so a failed
+karaoke keeps the steps that finished. Separating again replaces its separation step.
+Re-rendering and rebuilding the stems leave it alone.
 """
 from __future__ import annotations
 
@@ -61,9 +62,23 @@ class Record:
         self._write()
 
     def _write(self) -> None:
-        tmp = self.path.with_name(FILE + ".tmp")
-        tmp.write_text(json.dumps({"version": VERSION, "timed": self.has_timing, "steps": self.steps}, indent=1), encoding="utf-8")
-        tmp.replace(self.path)
+        _save(self.path, {"version": VERSION, "timed": self.has_timing, "steps": self.steps})
+
+
+def separated_again(job_dir: Path, model: str, seconds: float, cached: bool, origin: dict) -> None:
+    """Put the new separation in the place of the recorded one. Does nothing without a record."""
+    making = load(job_dir)
+    if not making:
+        return
+    step = {"name": "separate", "ai": True, "model": model, "cached": cached, "seconds": seconds, **origin}
+    making["steps"] = [step if s["name"] == "separate" else s for s in making["steps"]]
+    _save(job_dir / FILE, making)
+
+
+def _save(path: Path, making: dict) -> None:
+    tmp = path.with_name(FILE + ".tmp")
+    tmp.write_text(json.dumps(making, indent=1), encoding="utf-8")
+    tmp.replace(path)
 
 
 def load(job_dir: Path) -> dict | None:
