@@ -30,11 +30,12 @@ __CSS__</style></head><body>
    </div>
    <label>Tap correction <input id="correction" type="number" min="0" step="0.05"> s</label>
   </section>
-  <section aria-labelledby="h-playback">
+  <section id="playback" aria-labelledby="h-playback">
    <h2 id="h-playback">Playback</h2>
    <div class="buttons">
     <button id="replay" disabled>Replay line</button>
     <button id="vocals" aria-pressed="true">Vocals</button>
+    <button id="wave-switch" aria-label="Sound wave" aria-pressed="true"><span>Sound </span>wave</button>
     <span id="speeds" role="group" aria-label="Speed"><button data-rate="0.5" aria-pressed="false">½×</button>
      <button data-rate="0.75" aria-pressed="false">¾×</button> <button data-rate="1" aria-pressed="true">1×</button></span>
    </div>
@@ -76,6 +77,7 @@ __CSS__</style></head><body>
    <output id="zoom" aria-label="Seconds shown"></output>
    <button id="zoom-in" aria-label="Zoom in">+</button>
    <div id="track" aria-hidden="true">
+    <canvas id="wave"></canvas>
     <div id="others"></div>
     <div id="block" hidden><span></span><i id="edge-start"></i><i id="edge-end"></i></div>
     <div id="playhead" hidden></div>

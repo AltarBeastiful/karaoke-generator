@@ -9,6 +9,7 @@ GET    /jobs/{id}/timing        the timing document (JSON)
 GET    /jobs/{id}/details       how it was made, what the AI review did, what is left to check
 PUT    /jobs/{id}/timing        corrected timing -> re-render only (no AI)
 GET    /jobs/{id}/files/{name}  karaoke.mp4, karaoke.ass, timing.json, instrumental.wav, vocals.wav, mix.wav, lyrics_used.txt
+GET    /jobs/{id}/wave          the vocals' sound wave: one peak loudness value per 10 ms
 GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from timing.json;
                                 rebuilds vocals and instrumental first if they were cleared
 DELETE /jobs/{id}
@@ -344,6 +345,15 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         if not p.exists():
             raise HTTPException(404, "file not ready")
         return FileResponse(p, media_type=FILES[name], filename=name)
+
+    @app.get("/jobs/{job_id}/wave", dependencies=[Depends(auth)])
+    def get_wave(job_id: str):
+        job_or_404(job_id)
+        p = store.dir(job_id) / "vocals.wav"
+        if not p.exists():
+            raise HTTPException(404, "the vocals are not there: not separated yet, or cleared "
+                                     "(opening the preview rebuilds them)")
+        return {"peaks": media.outline(p)}
 
     @app.get("/jobs/{job_id}/player", response_class=HTMLResponse, dependencies=[Depends(auth)])
     def player(job_id: str, request: Request):

@@ -2421,3 +2421,90 @@ def test_an_edge_dragged_on_the_timeline_is_an_unsaved_change(serve, page):
     expect(unsaved(page)).to_have_text([re.compile(r"^friend end 5\.90 → 6\.\d\d s$")])
     page.keyboard.press("Control+z")
     expect(total(page)).to_have_text("No unsaved changes")
+
+
+def wave_app(serve):
+    """A karaoke whose vocals are heard from 4 to 4.5 s only: just before "there", which starts at 4.5."""
+    app = serve()
+    t = np.arange(int(app.doc["duration"] * 8000)) / 8000
+    loud = np.where((t >= 4) & (t < 4.5), 0.5, 0).astype("float32")
+    sf.write(app.store.dir(app.job) / "vocals.wav", loud, 8000)
+    return app
+
+
+def painted(page):
+    """Where on the page the sound wave has something drawn, from its leftmost to its rightmost."""
+    return page.locator("#wave").evaluate("""c => {
+        const {data, width, height} = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+        const columns = [...Array(width).keys()].filter(x =>
+            [...Array(height).keys()].some(y => data[4 * (y * width + x) + 3]));
+        const r = c.getBoundingClientRect(), px = r.width / width;
+        return columns.length ? [r.left + columns[0] * px, r.left + (columns.at(-1) + 1) * px] : null;
+    }""")
+
+
+def expect_wave_before_there(page):
+    """The loud half second ends where "there" starts, and is 1.25 times as long as the word."""
+    page.wait_for_function("""() => {
+        const c = document.getElementById('wave');
+        return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v);
+    }""")
+    left, right = painted(page)
+    block = box(page.locator("#block"))
+    assert right == pytest.approx(block["left"], abs=3)
+    assert right - left == pytest.approx(1.25 * block["width"], abs=4)
+
+
+def requested(page):
+    """The names of what the page asks the server for from now on."""
+    names = []
+    page.on("request", lambda r: names.append(r.url.split("?")[0].split("/")[-1]))
+    return names
+
+
+def test_the_timeline_draws_the_sound_wave_of_the_vocals(serve, page):
+    app = wave_app(serve)
+    names = requested(page)
+    edit(page, app)
+    word(page, "there").click()
+    expect_wave_before_there(page)
+    button(page, "Zoom in").click()
+    expect_wave_before_there(page)
+    assert names.count("wave") == 1
+    assert "vocals.wav" not in names
+
+
+def test_the_sound_wave_can_be_hidden_and_the_browser_remembers(serve, page):
+    app = wave_app(serve)
+    edit(page, app)
+    word(page, "there").click()
+    switch = region(page, "Playback").get_by_role("button", name="Sound wave", exact=True)
+    expect(switch).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#wave")).to_be_visible()
+    switch.click()
+    expect(switch).to_have_attribute("aria-pressed", "false")
+    expect(page.locator("#wave")).to_be_hidden()
+
+    names = requested(page)
+    edit(page, app)
+    word(page, "there").click()
+    expect(switch).to_have_attribute("aria-pressed", "false")
+    expect(page.locator("#wave")).to_be_hidden()
+    assert "wave" not in names  # not fetched while hidden
+    switch.click()
+    expect(page.locator("#wave")).to_be_visible()
+    expect_wave_before_there(page)
+
+
+def test_the_timeline_works_without_the_sound_wave(serve, page):
+    app = wave_app(serve)
+    page.route("**/wave*", lambda route: route.fulfill(status=404, json={"detail": "the vocals are not there"}))
+    edit(page, app)
+    word(page, "there").click()
+    switch = button(page, "Sound wave")
+    expect(switch).to_be_disabled()
+    expect(switch).to_have_attribute("title", "No sound wave: the vocals are not there")
+    drag(page, "start", -0.2)
+    assert times(page) == ("4.30", "4.90")
+    save(page)
+    assert app.words()[0][1][0] == 4.3

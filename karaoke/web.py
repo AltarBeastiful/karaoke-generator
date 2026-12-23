@@ -51,7 +51,7 @@ def player_html(job_id: str, screen: dict, key: str = "") -> str:
     q = ("?key=" + quote(key, safe="")) if key else ""
     cfg = json.dumps({"timing": f"../{job_id}/timing{q}", "audio": f"../{job_id}/files/instrumental.wav{q}",
                       "mix": f"../{job_id}/files/mix.wav{q}", "job": f"../{job_id}{q}",
-                      "video": f"../{job_id}/files/karaoke.mp4{q}", "gap": timing.MIN_GAP, **screen})
+                      "video": f"../{job_id}/files/karaoke.mp4{q}", "wave": f"../{job_id}/wave{q}", "gap": timing.MIN_GAP, **screen})
     # "</" would end the script element the settings are in
     cfg = cfg.replace("</", "<\\/")
     html, css, js = (PLAYER.joinpath(f"player.{ext}").read_text(encoding="utf-8") for ext in ("html", "css", "js"))

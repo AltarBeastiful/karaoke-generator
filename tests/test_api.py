@@ -4,7 +4,9 @@ import threading
 import time
 from html.parser import HTMLParser
 
+import numpy as np
 import pytest
+import soundfile as sf
 from fastapi.testclient import TestClient
 
 from karaoke import finder
@@ -499,3 +501,39 @@ def test_list_names_the_uploaded_file(client):
     j = wait(client, submit(client, title="").json()["id"])
     assert [x["filename"] for x in client.get("/jobs").json()] == ["song.mp3"]
     assert j["filename"] == "song.mp3"
+
+
+def finished_with_vocals(client, signal, rate):
+    """A finished karaoke whose vocals are `signal`."""
+    job_id = submit(client).json()["id"]
+    wait(client, job_id)
+    sf.write(client.app.state.store.dir(job_id) / "vocals.wav", signal, rate)
+    return job_id
+
+
+def test_wave_is_the_loudest_of_the_vocals_every_10_ms(client, tone):
+    signal, rate = tone  # 6 s: bursts of 0.3 at 1-2 s and 3.5-5 s, silence elsewhere
+    peaks = client.get(f"/jobs/{finished_with_vocals(client, signal, rate)}/wave").json()["peaks"]
+    assert len(peaks) == 600
+    assert max(peaks[:100] + peaks[200:350] + peaks[500:]) == 0
+    assert all(0.29 < p <= 0.31 for p in peaks[100:200] + peaks[350:500])
+
+
+def test_wave_of_a_song_that_ends_between_two_steps_has_its_last_part(client):
+    job_id = finished_with_vocals(client, np.full(8000 + 100, 0.5, dtype="float32"), 8000)  # 1.0125 s
+    assert client.get(f"/jobs/{job_id}/wave").json()["peaks"] == [0.5] * 102
+
+
+def test_wave_needs_the_key_like_the_rest_of_a_karaoke(client, tone, monkeypatch):
+    job_id = finished_with_vocals(client, *tone)
+    monkeypatch.setenv("KARAOKE_API_KEY", "s3cret")
+    assert client.get(f"/jobs/{job_id}/wave").status_code == 401
+    assert client.get(f"/jobs/{job_id}/wave?key=s3cret").status_code == 200
+
+
+def test_wave_without_the_vocals_says_so(client):
+    job_id = submit(client).json()["id"]
+    wait(client, job_id)
+    (client.app.state.store.dir(job_id) / "vocals.wav").unlink()
+    r = client.get(f"/jobs/{job_id}/wave")
+    assert r.status_code == 404 and "vocals" in r.json()["detail"]
