@@ -59,9 +59,11 @@ const savedEnd = w => w.savedEnd ?? w.serverEnd;
 const listed = w => w.savedListed || flagged.has(w.key);
 const flaggedAs = (w, {checked, flags}) => !checked && (listed(w) || !!flags?.length);
 const isFlagged = w => flaggedAs(w, w.data);
+// a person has set or confirmed its start: the word's "checked" mark
+const isPinned = w => !!w.data.checked;
 // an unsaved change: the word's timing, or whether it was confirmed as right, is not what was last saved
 const differs = (w, data = w.data) => data.start !== w.saved.start || data.end !== savedEnd(w)
-  || flaggedAs(w, data) !== flaggedAs(w, w.saved);
+  || !!data.checked !== !!w.saved.checked || flaggedAs(w, data) !== flaggedAs(w, w.saved);
 const dirty = () => words.some(w => differs(w));
 // a word put back is as it was saved in all that is sent, too
 function settle() {
@@ -197,7 +199,8 @@ function describe(w) {
     .filter(([, from, to]) => from !== to)
     .map(([name, from, to]) => `${name} ${from.toFixed(2)} → ${to.toFixed(2)} s`);
   if (moved.length) return moved.join(', ');
-  return `${w.data.start.toFixed(2)} s, ${isFlagged(w) ? 'to check' : 'confirmed as right'}`;
+  const how = isFlagged(w) ? 'to check' : isPinned(w) ? 'confirmed as right' : 'unpinned';
+  return `${w.data.start.toFixed(2)} s, ${how}`;
 }
 
 // select a word from the list of changes and bring it into view
@@ -270,8 +273,9 @@ function show() {
     const flag = isFlagged(w) ? ' f' : '';
     const changed = differs(w);
     w.span.className = 'w fill' + flag;
-    w.button.className = 'w' + flag + (changed ? ' c' : '');
-    if (changed) w.button.setAttribute('aria-description', 'unsaved change');
+    w.button.className = 'w' + flag + (isPinned(w) ? ' p' : '') + (changed ? ' c' : '');
+    const about = [isPinned(w) && 'pinned', changed && 'unsaved change'].filter(Boolean).join(', ');
+    if (about) w.button.setAttribute('aria-description', about);
     else w.button.removeAttribute('aria-description');
     w.span.title = w.button.title = w.data.start.toFixed(2) + 's';
     w.button.setAttribute('aria-pressed', w === selected);
@@ -284,7 +288,10 @@ function show() {
   drawTimeline();
   const left = words.filter(isFlagged).length;
   $('flags').replaceChildren(left ? left + ' flagged' : 'No flagged', hiddenWhenNarrow(` word${left === 1 ? '' : 's'} left`));
-  $('mark').disabled = !(selected && isFlagged(selected));
+  // one button for both, as no pinned word is flagged: confirm a flagged word, or unpin a pinned one
+  const pinned = !!selected && isPinned(selected);
+  $('mark').textContent = pinned ? 'Unpin' : 'Mark as right';
+  $('mark').disabled = !(pinned || selected && isFlagged(selected));
   $('next').disabled = !left;
   $('undo').disabled = !history.length;
   showChanges();
@@ -317,6 +324,7 @@ function drawTimeline() {
   $('zoom-out').disabled = zoom === ZOOMS[0];
   $('zoom-in').disabled = zoom === ZOOMS.at(-1);
   $('block').hidden = !w;
+  $('block').classList.toggle('p', !!w && isPinned(w));
   $('start').textContent = w ? w.data.start.toFixed(2) : '–';
   $('end').textContent = w ? shownEnd(w).toFixed(2) : '–';
   if (!w) return drawWave();
@@ -331,7 +339,7 @@ function drawTimeline() {
   $('others').replaceChildren(...words.filter(o =>
     o !== w && o.data.start < viewFrom + zoom && shownEnd(o) > viewFrom).map(o => {
     const block = document.createElement('div');
-    block.className = 'block' + (isFlagged(o) ? ' f' : '');
+    block.className = 'block' + (isFlagged(o) ? ' f' : '') + (isPinned(o) ? ' p' : '');
     block.textContent = o.data.text;
     block.onclick = () => { selected = o; show(); };
     span(block, o.data.start, shownEnd(o));
@@ -478,7 +486,8 @@ function markChecked(w) {
 
 function mark() {
   const before = editable(selected);
-  markChecked(selected);
+  if (isPinned(selected)) selected.data.checked = undefined;
+  else markChecked(selected);
   remember([[selected, before]]);
   show();
 }
@@ -492,15 +501,16 @@ function room(group) {
           (after ? after.data.start - GAP : doc.duration) - last.data.start].map(r => Math.max(0, r));
 }
 
-// move the starts of such a run by one step
+// move the starts of such a run by one step. Only its first word is checked: moving a line
+// is a rough move, which does not say that each of its words is now right.
 function nudge(group, direction, step) {
   const delta = direction * ms(Math.min(step, room(group)[direction < 0 ? 0 : 1]));
   if (!delta) return;
   const changes = group.map(w => [w, editable(w)]);
   for (const w of group) {
     w.data.start = ms(w.data.start + delta);
-    markChecked(w);
   }
+  markChecked(group[0]);
   remember(changes);
   anchor = 'start';
   show();
