@@ -73,26 +73,6 @@ def test_very_long_line_still_fits_the_screen(tmp_path, doc):
     assert cols.min() > 40 and cols.max() < 1880
 
 
-@needs_ffmpeg
-@pytest.mark.parametrize("line", [0, 1])  # upper and lower slot
-def test_countdown_sits_clear_of_the_lyrics_above_the_start_of_its_line(tmp_path, doc, line):
-    for ln, text in zip(doc["lines"], ("Ågjpy [quietly] my", "Ågjpy (softly) with")):
-        ln["words"][0]["text"] = text  # tall and deep glyphs
-    doc["lines"][1:2] = [dict(doc["lines"][1], words=[
-        dict(w, start=w["start"] + 4, end=w["end"] + 4) for w in doc["lines"][1]["words"]])]
-    first = doc["lines"][line]["words"][0]["start"]  # both lines are on screen and counted in
-    ass = subtitles.build_ass(doc)
-    t = first - 2.9  # all three dots
-    dots = _ink(tmp_path, ass, "Count", t)
-    text = _ink(tmp_path, ass, "Lyric", t)
-    rows, cols = dots.nonzero()
-    # no text within 4 px of any dot
-    assert not text[rows.min() - 4:rows.max() + 5, cols.min() - 4:cols.max() + 5].any()
-    # above its own line, starting near its left edge
-    own = text[rows.max():rows.max() + 100]
-    assert own.any() and abs(own.any(axis=0).nonzero()[0].min() - cols.min()) < 60
-
-
 NO_EDGE = subtitles.Style(outline="#000000")  # the bar's dark edge does not show on black
 
 

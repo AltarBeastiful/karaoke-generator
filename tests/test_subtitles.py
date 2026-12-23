@@ -16,7 +16,6 @@ def test_build_ass_karaoke_tags(doc):
     assert len(lyric) == 4
     assert all(r"\kf" in l for l in lyric)
     assert "Test Song" in ass and "instrumental" not in ass  # 4.6 s break is too short for a label
-    assert ass.count(",Count,") == 6  # countdown before both sections
 
 
 def test_long_break_gets_a_label(doc):
@@ -77,55 +76,6 @@ def test_no_full_song_progress_bar(doc):
     assert all(e - s < 30 for s, e, _ in _events("\n".join(drawn), "BreakBar"))
 
 
-def test_countdown_conventions(doc):
-    ass = subtitles.build_ass(doc)
-    dots = _events(ass, "Count")
-    lyric = _events(ass, "Lyric")
-    for first_word, line_show in ((4.0, lyric[0][0]), (13.0, lyric[2][0])):
-        group = [d for d in dots if abs(d[1] - first_word) <= 3.01]
-        assert len(group) == 3
-        # all three appear together, after the lyrics are already on screen
-        assert len({round(d[0], 2) for d in group}) == 1 and group[0][0] >= line_show
-        # fixed positions, vanishing one per second, the last exactly on the first word
-        assert len({d[2] for d in group}) == 3
-        assert sorted(round(d[1], 2) for d in group) == [first_word - 2, first_word - 1, first_word]
-        # the dot left standing is the leftmost one, above the start of the line
-        last = max(group, key=lambda d: d[1])
-        x = lambda d: int(d[2].split("pos(")[1].split(",")[0])
-        assert x(last) == min(x(d) for d in group)
-
-
-def test_lyrics_come_up_before_the_countdown(doc):
-    doc["lines"][2:] = []  # one section starting at 4.0 s: lead-in is clamped at 0
-    for ln in doc["lines"]:
-        for w in ln["words"]:
-            w["start"] += 6
-            w["end"] += 6
-    ass = subtitles.build_ass(doc)
-    first_show = _events(ass, "Lyric")[0][0]
-    count_start = min(d[0] for d in _events(ass, "Count"))
-    assert count_start - first_show >= 1.9  # time to read before counting starts
-
-
-def test_mid_section_gap_gets_a_countdown(doc):
-    for ln in doc["lines"][1:2]:
-        for w in ln["words"]:
-            w["start"] += 3.0
-            w["end"] += 3.0  # starts at 9.5 s, 3.6 s after the previous line ends, same section
-    dots = _events(subtitles.build_ass(doc), "Count")
-    assert any(abs(d[1] - 9.5) < 0.02 for d in dots)
-
-
-def test_exactly_the_minimum_silence_gets_a_countdown(doc):
-    # 8.2 - 4.7 is a hair under 3.5 in floating point
-    doc["lines"][0]["words"][-1]["end"] = 4.7
-    for n, w in enumerate(doc["lines"][1]["words"]):
-        w["start"], w["end"] = 8.2 + n * 0.5, 8.6 + n * 0.5
-    del doc["lines"][2:]
-    dots = _events(subtitles.build_ass(doc), "Count")
-    assert any(abs(d[1] - 8.2) < 0.02 for d in dots)
-
-
 def _delay(lines, seconds):
     for ln in lines:
         for w in ln["words"]:
@@ -143,7 +93,6 @@ def test_break_bar_is_full_on_the_first_word_after_the_break(doc):
     ass = subtitles.build_ass(doc)
     assert _bar_times(ass) == [(9.9, 25.0)]
     assert _events(ass, "Lyric")[2][0] == 20.0  # up all the lead-in, with the bar
-    assert max(d[1] for d in _events(ass, "Count")) == 25.0  # the last dot goes with it
 
 
 @pytest.mark.parametrize("delay,bars", [(0.3, []), (0.4, [(9.9, 13.4)])])  # 4.9 and 5 s of silence
@@ -298,17 +247,6 @@ def _y(text):
     return int(re.search(r"pos\(\d+,(\d+)\)", text).group(1))
 
 
-def test_countdown_stays_clear_of_the_lines():
-    doc = _song(_steady(20, 3), _steady(50, 3), [(70, 71), (76, 77), (82, 83), (88, 89)])
-    ass = subtitles.build_ass(doc)
-    lyric, dots = _events(ass, "Lyric"), _events(ass, "Count")
-    assert dots
-    for d0, d1, dot in dots:
-        for s, e, line in lyric:
-            if s < d1 and e > d0:
-                assert abs(_y(dot) - _y(line)) >= subtitles.LYRIC_SIZE / 2 + subtitles.COUNT_SIZE / 4
-
-
 def test_break_bar_stays_clear_of_everything_on_screen_with_it():
     # a title card, quick first lines (the lower pair is up before the first word) and breaks
     doc = _song([(20, 20.3), (20.4, 20.7), (20.8, 21.1), (21.2, 21.5)], _steady(50, 3), _steady(70, 2))
@@ -317,7 +255,7 @@ def test_break_bar_stays_clear_of_everything_on_screen_with_it():
     bars = [(s, e, int(re.search(r"pos\(\d+,(\d+)\)", t).group(1)) + subtitles.BAR_H / 2)
             for s, e, t in _events(ass, "BreakBar")]  # placed by their top left corner
     assert len({(s, e) for s, e, _ in bars}) == 3
-    half = {"Lyric": subtitles.LYRIC_SIZE / 2, "Count": subtitles.COUNT_SIZE / 4, "Title": 112 / 2, "Sub": 54 / 2}
+    half = {"Lyric": subtitles.LYRIC_SIZE / 2, "Title": 112 / 2, "Sub": 54 / 2}
     met = set()
     for name, size in half.items():
         for s, e, text in _events(ass, name):
@@ -363,3 +301,11 @@ def test_line_is_on_screen_for_its_whole_slide():
         show, hide, _ = next(l for l, ln in zip(lyric, doc["lines"]) if ln["words"][0]["start"] == end)
         assert show + subtitles.FADE <= start + 0.011 and hide >= end  # faded in before it sets off
     _assert_no_position_is_shared(doc)
+
+
+def test_the_run_up_bar_is_the_only_cue_after_any_silence():
+    # a long intro, a long pause inside a section, then a long break
+    doc = _song([(20, 22), (30, 32)], [(60, 62)])
+    ass = subtitles.build_ass(doc)
+    assert "●" not in ass  # no countdown dots
+    assert _run_ups(ass) == [(18.5, 20.8), (28.5, 30.8), (58.5, 60.8)]

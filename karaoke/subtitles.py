@@ -7,10 +7,8 @@ while the current one is sung; a sung pair leaves once the next has started, or
 shortly after its last word before a break. A line sung after a silence
 (RUNUP_MIN_SILENCE) gets a run-up bar: a short bar that slides towards the line, touches its first letter
 as that word starts, then shrinks into it. After a break the lines come up first
-(LEAD_IN), then countdown dots sit above the start of the line to be sung and vanish
-one per second in place, the last one exactly when the first word starts. A title card
-covers a long intro and the outro, and an "instrumental" label covers long breaks. A
-break bar fills during a break of BAR_MIN_BREAK or more, stays up with the lyrics
+(LEAD_IN). A title card covers a long intro and the outro, and an "instrumental" label
+covers long breaks. A break bar fills during a break of BAR_MIN_BREAK or more, stays up with the lyrics
 through the lead-in and is full when singing starts. Coordinates are for 1920x1080; libass scales them to the real
 video size.
 """
@@ -24,7 +22,7 @@ from typing import NamedTuple
 
 W, H = 1920, 1080
 # centres of the lines: a pair in the upper half, a pair in the lower, with room for the
-# countdown dots above each line and for the label and the break bar between the halves
+# label and the break bar between the halves
 SLOT_Y = (190, 350, 730, 890)
 LYRIC_SIZE = 101
 LYRIC_OUTLINE = 7
@@ -36,11 +34,6 @@ LINGER = 1.2  # seconds a pair stays after its last word when there is no next p
 AFTER_LAST_WORD = 0.05  # seconds a pair stays after its last word, at the very least
 BEFORE_FIRST_WORD = 0.2  # seconds the pair two back is gone before a pair without a run-up bar is sung
 TOLERANCE = 0.001  # seconds, for float word times at a silence threshold
-COUNT_DOTS = 3  # countdown dots, one per second, over the last seconds before singing
-COUNT_MIN_GAP = 3.5  # a line sung after at least this much silence gets a countdown
-COUNT_SIZE = 56
-COUNT_STEP = 62  # px between dots
-COUNT_ABOVE = 84  # px from the centre of a line up to its dots
 RUNUP_TIME = 1.5  # seconds the run-up bar takes to reach its line
 RUNUP_MIN_SILENCE = RUNUP_TIME  # a line gets one after this much silence, so it never starts over singing
 # the run-up bar's figures, read off frames of a KaraFun video
@@ -276,7 +269,6 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: Lyric,{family},{LYRIC_SIZE},{hi},{tx},{ol},&H80000000,-1,0,0,0,100,100,1,0,1,{LYRIC_OUTLINE},3,5,60,60,0,1
 Style: Title,{family},112,{tx},{tx},{ol},&H80000000,-1,0,0,0,100,100,2,0,1,5,3,5,60,60,0,1
 Style: Sub,{family},54,{sub},{sub},{ol},&H80000000,0,0,0,0,100,100,6,0,1,3,2,5,60,60,0,1
-Style: Count,{family},{COUNT_SIZE},{hi},{hi},{ol},&H80000000,-1,0,0,0,100,100,0,0,1,4,2,5,60,60,0,1
 Style: RunUp,{family},20,{hi},{hi},{ol},&H80000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 Style: BreakBar,{family},20,{hi},{hi},{ol},&H80000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
@@ -336,13 +328,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             size = r"\fs%d" % fs
             width = _text_width(plain, fs, font_file)  # rounding the size down narrows the line
         first = words[0]["start"]
-        if _silence_before(lines, i) >= COUNT_MIN_GAP - TOLERANCE:
-            # dots above the start of the line, vanishing right to left; the last at the first word
-            left = W / 2 - width / 2 + COUNT_SIZE / 4
-            y = SLOT_Y[slot] - COUNT_ABOVE
-            for k in range(COUNT_DOTS):
-                add(max(show, first - COUNT_DOTS), first - k, "Count",
-                    r"{\an5\pos(%d,%d)}●" % (round(left + k * COUNT_STEP), y), layer=2)
         if run_up:
             cap, below = _capitals(fs, font_file)
             h = round(cap * RUNUP_PER_CAP)

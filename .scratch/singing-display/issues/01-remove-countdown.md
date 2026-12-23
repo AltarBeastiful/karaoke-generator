@@ -6,8 +6,8 @@ Spec: [singing-display](../spec.md)
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] No countdown dots after any silence, including a long intro and a break
-- [ ] Run-up bar, break bar, lead-in and "instrumental" label behave as before
-- [ ] Countdown tests and the README mention of the dots are gone
+- [x] No countdown dots after any silence, including a long intro and a break
+- [x] Run-up bar, break bar, lead-in and "instrumental" label behave as before
+- [x] Countdown tests and the README mention of the dots are gone
