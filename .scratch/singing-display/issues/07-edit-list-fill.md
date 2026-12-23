@@ -6,10 +6,10 @@ Spec: [singing-display](../spec.md)
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Each word fills from its current start to its end, and never past the next word's start
-- [ ] Unsaved edits show in the fill at once
-- [ ] Works at ½ and ¾ speed; flagged and selected words stay recognisable
-- [ ] Browser test covers a partly filled word
-- [ ] README mentions it
+- [x] Each word fills from its current start to its end, and never past the next word's start
+- [x] Unsaved edits show in the fill at once
+- [x] Works at ½ and ¾ speed; flagged and selected words stay recognisable
+- [x] Browser test covers a partly filled word
+- [x] README mentions it

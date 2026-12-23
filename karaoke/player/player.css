@@ -17,7 +17,8 @@
  #status a{color:var(--hi)} #help{width:100%;opacity:.6;font-size:12px}
  #lines section{margin-bottom:28px} .line{display:flex;flex-wrap:wrap;gap:4px 6px;margin:6px 0}
  .line button{font:inherit;background:none;border-color:transparent;padding:2px 4px}
- .line button.s{color:var(--hi)}
+ .fill{background:linear-gradient(90deg,var(--hi) var(--fill,0%),#fff var(--fill,0%));
+ -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
  .line button[aria-pressed=true]{background:#4a3a6e;border-color:#fff}
  audio{z-index:2}
  #tools [aria-pressed=true]{border-color:var(--hi)}
