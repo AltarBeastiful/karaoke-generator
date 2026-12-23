@@ -4,16 +4,20 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A deploy step in the repo publishes the function, with the models kept on Modal's side
-- [ ] Without a Modal token in the server's environment, everything works as in ticket 01
-- [ ] A failed call (stand-in in tests) falls back to the processor, and the list and details say why
-- [ ] Cancelling the karaoke cancels the remote call
-- [ ] A karaoke's details show where its tracks were made
-- [ ] The deployment README has the setup steps, including the spending limit
-- [ ] One real run on the owner's account records time and cost per song for both models
+- [x] A deploy step in the repo publishes the function, with the models kept on Modal's side
+- [x] Without a Modal token in the server's environment, everything works as in ticket 01
+- [x] A failed call (stand-in in tests) falls back to the processor, and the list and details say why
+- [x] Cancelling the karaoke cancels the remote call
+- [x] A karaoke's details show where its tracks were made
+- [x] The deployment README has the setup steps, including the spending limit
+- [x] One real run on the owner's account records time and cost per song for both models
 
 Needs the owner: create the Modal account, add a payment method, set the spending limit and give the server the token. Check Modal's current docs before writing the calls.
 
 Spec: [better separation](../spec.md)
+
+## Answer
+
+Built, and `karaoke-separator` is published on the owner's Modal account. Measured times and costs are in the spec. Not yet run end to end through the deployed web app.
