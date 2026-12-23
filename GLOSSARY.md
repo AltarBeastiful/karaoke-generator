@@ -38,8 +38,12 @@ _Avoid_: Progress bar (that was the removed full-song bar)
 A word whose timing a person should check. It stops being flagged once someone has retimed it or confirmed it is right.
 _Avoid_: Error, wrong word (it may well be right)
 
+**Pinned word**:
+A word whose start a person has set or confirmed as right. Aligning the lyrics again leaves it where it is and places the other words around it.
+_Avoid_: Anchor, locked word, checked word
+
 **Unsaved change**:
-A word whose timing, or whether it was confirmed as right, differs from what was last saved. A word counts once, however many times it was edited.
+A word that was added or removed, or whose text, timing, or whether it was confirmed as right differs from what was last saved. A word counts once, however many times it was edited.
 _Avoid_: Edit (that is one action, the thing undo takes back), pending save
 
 **Instrumental label**:
