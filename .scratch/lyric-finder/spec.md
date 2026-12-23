@@ -9,7 +9,9 @@ The upload form finds the lyrics of the chosen song, so they need not be pasted.
 - Source: LRCLIB only, no scraping and no transcription.
 - Artist and title come from the file's tags, else its "Artist - Title" name, without extras such as "(Official Video)".
 - Found lyrics appear in the lyrics box to be read and edited before the job starts.
-- Several matches: the one closest to the audio's duration is chosen, and the others can be picked.
+- Matches are listed in a small list: the same artist and title first, then by closeness to the audio's duration.
+- A match is filled in on its own only when the names agree and the duration is within 5 s. Otherwise the uploader picks.
+- A title tag without an artist tag takes the artist from an "Artist - Title" file name with that same title.
 - Words only. LRCLIB's line timings are ignored; the alignment does all the timing.
 - What the uploader typed is never overwritten unless they pick a match.
 - Nothing found: paste the lyrics, as before.
