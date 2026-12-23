@@ -504,7 +504,7 @@ addEventListener('beforeunload', e => {
   }
 });
 
-// Vocals and instrumental unused for a long time are cleared: opening this page rebuilds them.
+// Vocals and instrumental are cleared when storage runs out: opening this page rebuilds them.
 // Wait for that; false if it failed.
 async function rebuilt() {
   const info = $('info'), usual = info.textContent;

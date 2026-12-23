@@ -13,6 +13,7 @@ GET    /jobs/{id}/files/{name}  karaoke.mp4, karaoke.ass, timing.json, instrumen
 GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from timing.json;
                                 rebuilds vocals and instrumental first if they were cleared
 DELETE /jobs/{id}
+GET    /storage                 bytes used by everything stored, and the limit
 GET    /health
 GET    /  and  /list            every karaoke: the running and waiting ones, then the finished
 GET    /new                     the form for a new one
@@ -73,7 +74,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                separator: separate.Separator | None = None) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
     store = JobStore(data, failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")),
-                     cache_days=float(os.environ.get("KARAOKE_CACHE_DAYS", "30")))
+                     max_bytes=float(os.environ.get("KARAOKE_STORAGE_GB", "40")) * 1e9)
 
     def default_run(job_id, d, progress):
         doc = pipeline.run(d, store.cache_dir, progress, lock=store.lock, separator=separator)
@@ -267,6 +268,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             if bg_ext not in IMAGE_EXT:
                 raise HTTPException(400, f"background must be one of {sorted(IMAGE_EXT)}")
 
+        if await run_in_threadpool(store.full):
+            raise HTTPException(507, f"storage is full: videos, uploaded songs and timing have reached the limit of "
+                                     f"{store.max_bytes / 1e9:g} GB. Delete a karaoke to make room")
+
         job_id, d = store.new()
         try:
             await save_upload(audio, d / f"input{ext}", MAX_UPLOAD)
@@ -286,6 +291,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     @app.get("/jobs", dependencies=[Depends(auth)])
     def list_jobs(request: Request):
         return [public(j, request) for j in store.list()]
+
+    @app.get("/storage", dependencies=[Depends(auth)])
+    def storage():
+        return {"used": store.used(), "limit": int(store.max_bytes)}
 
     @app.get("/jobs/{job_id}", dependencies=[Depends(auth)])
     def get_job(job_id: str, request: Request):

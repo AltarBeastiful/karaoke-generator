@@ -85,6 +85,7 @@ The image includes the Claude Code CLI for the optional AI review. To let it use
 | `GET` | `/jobs/{id}/player` | instant browser preview of the video, as a 16:9 picture: the instrumental with the lines of `timing.json` in the same four positions, shown and hidden at the same times, each word filling from its start to its end, flagged words outlined, the sliding run-up bar and the break bar. A save brings it up to date. The title card and "instrumental" label are only in the video. **Edit timing** lists every line so you can move word starts and ends and re-render |
 | `GET` | `/` (also `/list`) | the list: the karaoke being processed (its steps, how far the current one is, the time elapsed), the waiting ones in order, then the finished ones, newest first. Cancel what is queued or running; download, preview, and under **⋯** the **Details** (what `/jobs/{id}/details` returns), **Separate again** and delete. Takes `?key=`, which the browser remembers |
 | `GET` | `/new` | the form for a new karaoke |
+| `GET` | `/storage` | `used` (bytes everything stored takes) and `limit`. `POST /jobs` answers `507` when what cannot be cleared reaches the limit |
 | `GET` | `/jobs` · `DELETE /jobs/{id}` · `GET /health` | |
 
 ```bash
@@ -100,7 +101,7 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_DATA` | `./data` | jobs and the stem cache |
 | `KARAOKE_API_KEY` | unset | when set, required as `X-API-Key` header (or `?key=` for browser links). A browser that gave it keeps it in a cookie for a year and is not asked again |
 | `KARAOKE_FAILED_DAYS` | `7` | days after which a failed karaoke with no video is removed |
-| `KARAOKE_CACHE_DAYS` | `30` | days unused after which vocals and instrumental are cleared; opening the preview rebuilds them |
+| `KARAOKE_STORAGE_GB` | `40` | limit on everything in the data folder, in GB of 10⁹ bytes; see [Storage](#storage) |
 | `KARAOKE_MAX_SECONDS` | `720` | longest accepted song |
 | `KARAOKE_MAX_UPLOAD_MB` | `80` | largest accepted upload |
 | `KARAOKE_LLM_CMD` | `claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence` | command used when a karaoke asks for `llm_review` |
@@ -110,6 +111,10 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_VERSION` | the checkout's git commit | the app version shown in a karaoke's details; set when the Docker image is built (`--build-arg KARAOKE_VERSION=...`) |
 
 Stems are cached by model and a hash of the decoded audio, so re-timing or re-styling a song never separates it again, and another model separates it afresh.
+
+### Storage
+
+Everything in the data folder counts towards a limit of 40 GB (`KARAOKE_STORAGE_GB`), and the list shows how much of it is used. Vocals and instrumental are kept while there is room. When there is not, they are cleared: those made by `htdemucs` first, then those of Kim and Duality, the least recently used first within each. Those of queued and running karaoke are left alone. Opening the preview of a cleared karaoke makes them again with the same model. Videos, uploaded songs and timing are never removed automatically; once they alone reach the limit, new uploads are refused until you delete a karaoke. A failed karaoke with no video is still removed after 7 days.
 
 Each full run also writes `making.json` beside the timing document: the app version and, per step, its duration and model. Re-rendering and rebuilding leave it alone.
 
