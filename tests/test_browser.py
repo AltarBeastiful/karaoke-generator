@@ -779,12 +779,78 @@ def hold_clock(page, t):
 
 
 def tap_at(page, t):
-    """Press Space with the song playing and at `t` seconds."""
+    """Press S with the song playing and at `t` seconds."""
     hold_clock(page, t)
+    press(page, "s")
+
+
+def playing(page, expected=True):
+    page.wait_for_function("on => !document.getElementById('au').paused === on", arg=expected)
+
+
+def test_space_plays_and_pauses(serve, page):
+    edit(page, serve())
     press(page, "Space")
+    playing(page)
+    press(page, "Space")
+    playing(page, False)
 
 
-def test_space_taps_the_selected_word_and_moves_on(serve, page):
+def test_space_plays_and_pauses_whatever_has_focus_and_presses_nothing(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    word(page, "friend").focus()
+    press(page, "Space")
+    playing(page)
+    expect(selected(page)).to_have_text("there: 4.50 s")  # "friend" was not pressed
+    for control in (button(page, "← Back to preview"), button(page, "Vocals"), correction(page), page.locator("#au")):
+        control.focus()
+        before = audio(page)["playing"]
+        press(page, "Space")
+        playing(page, not before)
+        page.wait_for_timeout(100)  # a second toggle, by the control itself, would have come by now
+        assert audio(page)["playing"] is not before
+    expect(button(page, "Vocals")).to_have_attribute("aria-pressed", "true")
+    expect(button(page, "← Back to preview")).to_be_visible()
+
+
+def test_a_held_space_toggles_once(serve, page):
+    edit(page, serve())
+    page.keyboard.down("Space")
+    page.keyboard.down("Space")  # auto-repeat
+    page.keyboard.up("Space")
+    playing(page)
+
+
+def test_the_play_button_plays_and_pauses_and_follows_the_player(serve, page):
+    edit(page, serve())
+    timeline = region(page, "Timeline")
+    play_button = timeline.get_by_role("button", name="Play", exact=True)
+    expect(play_button.locator("kbd")).to_have_text("Space")
+    play_button.click()
+    playing(page)
+    pause_button = timeline.get_by_role("button", name="Pause", exact=True)
+    expect(pause_button.locator("kbd")).to_have_text("Space")
+    pause_button.click()
+    playing(page, False)
+    expect(play_button).to_be_visible()
+    play(page)  # not by the button
+    expect(pause_button).to_be_visible()
+    page.evaluate("document.getElementById('au').pause()")
+    expect(play_button).to_be_visible()
+
+
+def test_the_play_button_is_large_and_among_the_bottom_buttons_of_a_phone(serve, phone):
+    edit(phone, serve())
+    play_button = phone.locator("#actions").get_by_role("button", name="Play", exact=True)
+    assert box(play_button)["width"] > 1.5 * box(button(phone, "Save"))["width"]
+    play_button.tap()
+    playing(phone)
+    phone.locator("#actions").get_by_role("button", name="Pause", exact=True).tap()
+    playing(phone, False)
+
+
+def test_s_taps_the_selected_word_and_moves_on(serve, page):
     app = serve()
     edit(page, app)
     word(page, "there").click()
@@ -877,27 +943,36 @@ def test_enter_reaches_a_pushed_word_before_saving(serve, page):
     expect(flags_left(page)).to_have_text("No flagged words left")
 
 
-def test_space_is_a_tap_even_with_a_button_focused(serve, page):
+def test_s_is_a_tap_even_with_a_button_focused(serve, page):
     edit(page, serve())
     word(page, "there").click()  # the word's button keeps the focus
     tap_at(page, 4.8)
-    expect(selected(page)).to_have_text("my: 5.00 s")  # not clicked back to "there"
-    page.get_by_role("button", name="Back to preview").focus()
-    tap_at(page, 5.3)
+    expect(selected(page)).to_have_text("my: 5.00 s")
+    button(page, "← Back to preview").focus()
+    hold_clock(page, 5.3)
+    press(page, "S")  # with Caps Lock on
     expect(selected(page)).to_have_text("friend: 5.50 s")  # still in edit mode
 
 
 def test_a_held_key_or_a_paused_song_is_no_tap(serve, page):
     edit(page, serve())
     word(page, "there").click()
-    page.wait_for_function("document.getElementById('au').readyState > 0")
-    press(page, "Space")  # nothing is being sung
+    press(page, "s")  # nothing is being sung
     expect(selected(page)).to_have_text("there: 4.50 s")
     tap_at(page, 4.8)
-    page.keyboard.down("Space")
-    page.keyboard.down("Space")  # auto-repeat
-    page.keyboard.up("Space")
+    page.keyboard.down("s")
+    page.keyboard.down("s")  # auto-repeat
+    page.keyboard.up("s")
     expect(selected(page)).to_have_text("friend: 5.50 s")
+
+
+def test_letter_keys_do_nothing_in_a_text_field(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    hold_clock(page, 4.8)
+    correction(page).focus()
+    press(page, "s")
+    expect(selected(page)).to_have_text("there: 4.50 s")
 
 
 def test_tapping_goes_on_while_the_song_keeps_playing(serve, page):
@@ -907,7 +982,7 @@ def test_tapping_goes_on_while_the_song_keeps_playing(serve, page):
     play(page)
     page.wait_for_function("document.getElementById('au').currentTime > 4.8")
     before = audio(page)["time"]
-    press(page, "Space")
+    press(page, "s")
     after = audio(page)["time"]
     expect(selected(page)).to_have_text("my: 5.00 s")
     start = float(word(page, "there").get_attribute("title")[:-1])
@@ -1017,7 +1092,7 @@ def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, p
     assert box(page.locator("#tools"))["top"] >= 0
 
 
-KEYCAPS = {"Start word now": "Space", "Start earlier": "←", "Start later": "→", "End earlier": "↓", "End later": "↑",
+KEYCAPS = {"Play": "Space", "Start word now": "S", "Start earlier": "←", "Start later": "→", "End earlier": "↓", "End later": "↑",
            "Line earlier": "Shift ←", "Line later": "Shift →", "Next flagged": "Enter", "Undo": "Ctrl Z"}
 
 
@@ -1030,7 +1105,7 @@ def test_each_button_with_a_key_shows_it_and_a_list_has_all_the_keys(serve, page
     keys = page.get_by_role("dialog", name="Keyboard controls")
     expect(keys).to_be_hidden()
     button(page, "?").click()
-    for text in ("Space", "← →", "Shift ← →", "↑ ↓", "Alt", "Enter", "Ctrl Z"):
+    for text in ("Space", "S", "← →", "Shift ← →", "↑ ↓", "Alt", "Enter", "Ctrl Z"):
         expect(keys.locator("dt", has_text=re.compile(f"^{text}$"))).to_be_visible()
     button(page, "Close").click()
     expect(keys).to_be_hidden()
