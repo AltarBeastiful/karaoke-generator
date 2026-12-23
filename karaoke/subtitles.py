@@ -208,6 +208,13 @@ def _box(x0: int, y0: int, x1: int, y1: int) -> str:
     return f"m {x0} {y0} l {x1} {y0} {x1} {y1} {x0} {y1}"
 
 
+def _run_up_box(slot: int, size: int, font_file: str | None) -> tuple[int, int]:
+    """(top, height) of the run-up bar of a line in a position, for text of an ASS size."""
+    cap, below = _capitals(size, font_file)
+    h = round(cap * RUNUP_PER_CAP)
+    return round(SLOT_Y[slot] + below - h / 2), h
+
+
 def _run_up_events(word_start: float, x: int, y: int, h: int, fill: str, edge: str):
     """(start, end, ASS text) of a run-up bar whose front reaches x as the word starts, h px tall from y down.
 
@@ -262,14 +269,20 @@ def _bar_y(doc: dict, bar: BreakBar) -> int:
 
 def screen(doc: dict, style: Style | None = None, break_bar: bool = True) -> dict:
     """What the video shows and when, for the preview page: for every line its show and hide times, its position
-    (an index into SLOT_Y) and its em size in px, and for every break bar its times and centre line."""
+    (an index into SLOT_Y), its em size in px and its run-up bar, if it has one (when its front touches the first
+    letter, its top and height), and for every break bar its times and centre line."""
     family, font_file = resolve_font((style or Style()).font)
     lines = doc["lines"]
     ascent, descent, _ = _metrics(font_file)
     shown = []
     for i, (show, hide, slot) in enumerate(line_windows(lines, break_bar)):
-        size = _fit(lines, i, font_file)[0] * 1000 / (ascent + descent)  # an ASS size is not the em size
-        shown.append({"show": show, "hide": hide, "slot": slot, "size": round(size, 2)})
+        fs = _fit(lines, i, font_file)[0]
+        run_up = None
+        if _has_run_up(lines, i):
+            y, h = _run_up_box(slot, fs, font_file)
+            run_up = {"at": lines[i]["words"][0]["start"], "y": y, "h": h}
+        size = fs * 1000 / (ascent + descent)  # an ASS size is not the em size
+        shown.append({"show": show, "hide": hide, "slot": slot, "size": round(size, 2), "runUp": run_up})
     bars = [{"start": b.start, "end": b.end, "y": _bar_y(doc, b)} for b in break_bars(doc)] if break_bar else []
     return {"font": family, "lines": shown, "bars": bars}
 
@@ -364,9 +377,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         size = r"\fs%d" % fs if fs < LYRIC_SIZE else ""
         first = words[0]["start"]
         if _has_run_up(lines, i):
-            cap, below = _capitals(fs, font_file)
-            h = round(cap * RUNUP_PER_CAP)
-            y = round(SLOT_Y[slot] + below - h / 2)
+            y, h = _run_up_box(slot, fs, font_file)
             for t0, t1, bar in _run_up_events(first, round(W / 2 - width / 2), y, h, hi, ol):
                 add(t0, t1, "RunUp", bar, layer=2)
         text = r"{\an5\pos(960,%d)\fad(%d,%d)%s}" % (SLOT_Y[slot], FADE * 1000, FADE * 1000, size)

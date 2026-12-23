@@ -1,6 +1,7 @@
-// The preview page: the video's picture with its lyrics and break bar, and an edit mode that
+// The preview page: the video's picture with its lyrics, run-up bars and break bar, and an edit mode that
 // lists every line and moves word starts and ends.
-// the page carries its settings as JSON: URLs, what is on screen when (lines, break bars), fades, the gap between words
+// the page carries its settings as JSON: URLs, what is on screen when (lines, their run-up bars, break bars),
+// the run-up bar's figures, fades, the gap between words
 const config = page => JSON.parse(page.getElementById('config').textContent);
 const C = config(document);
 const STEP = 0.05;  // one nudge
@@ -16,6 +17,7 @@ let doc;              // the timing document: edited in place and sent back whol
 let lines = [];       // per line, its words as below
 let words = [];       // {data: the doc's word, line, saved: snapshot() last saved, span: preview, button: editor, fill: its text there}
 const slots = document.querySelectorAll('.l');  // the four line positions, top to bottom
+const runUps = document.querySelectorAll('.r');  // the run-up bar of each
 let flagged = new Set();  // keys of the words on the server's review list
 let selected = null;
 let sungLine = -1;   // the line the list last followed the song to
@@ -297,6 +299,36 @@ async function followRender(refused) {
 // how far something that fades in from `from` and out until `to` is visible at time t
 const faded = (t, from, fadeIn, to, fadeOut) => Math.max(0, Math.min(1, (t - from) / fadeIn, (to - t) / fadeOut));
 
+// Draw the run-up bar of one position at time t, in the video's px. Its front slides to the line's first
+// letter, the tail behind it but never behind where the travel started; then the tail catches up.
+function runUp(bar, n, t) {
+  const {time, travel, tail, shrink, fadeIn, edge} = C.runUp;
+  const i = C.lines.findIndex(l => l.slot === n && l.runUp && t >= l.runUp.at - time && t < l.runUp.at + shrink);
+  const word = i >= 0 && lines[i]?.[0].span;
+  bar.style.opacity = 0;
+  if (!word || !word.isConnected) return;
+  const {at, y, h} = C.lines[i].runUp, stage = $('stage').getBoundingClientRect();
+  const px = stage.width / C.width;
+  // the browser's text is not quite as wide as the video's: take the letter from the page
+  const letter = (word.getBoundingClientRect().left - stage.left) / px;
+  let front = letter, length = tail, from = letter - tail, opacity;
+  if (t < at) {
+    front -= travel * (at - t) / time;
+    from = Math.max(letter - travel, front - tail);
+    opacity = Math.min(1, (t - at + time) / fadeIn);
+  } else {
+    opacity = 1 - (t - at) / shrink;
+    length *= opacity;
+    from = front - length;
+  }
+  Object.assign(bar.style, {
+    opacity, left: from * px + 'px', width: (front - from + edge) * px + 'px',
+    top: (y - edge) * px + 'px', height: (h + 2 * edge) * px + 'px',
+    borderWidth: [edge, edge, edge, 0].map(e => e * px + 'px').join(' '),
+    maskSize: (length + edge) * px + 'px 100%',  // the fade is of the whole bar, also what is not yet out
+  });
+}
+
 // draw the video's picture as it is at time t, from the times the server worked out
 function preview(t) {
   slots.forEach((slot, n) => {
@@ -305,9 +337,11 @@ function preview(t) {
     const spans = l && lines[i] ? lines[i].map(w => w.span) : [];
     // replaced only on a change, as this runs every frame
     if (slot.firstChild !== (spans[0] || null)) slot.replaceChildren(...spans.flatMap((s, k) => k ? [' ', s] : [s]));
-    if (!l) return;
-    slot.style.fontSize = 100 * l.size / C.width + 'cqw';
-    slot.style.opacity = faded(t, l.show, C.fade, l.hide, C.fade);
+    if (l) {
+      slot.style.fontSize = 100 * l.size / C.width + 'cqw';
+      slot.style.opacity = faded(t, l.show, C.fade, l.hide, C.fade);
+    }
+    runUp(runUps[n], n, t);  // once the line is laid out, to measure where it starts
   });
   // full at its end, then out as the lyrics come, as in the video
   const bar = C.bars.find(b => t >= b.start && t < b.end + C.fade), box = $('bar');

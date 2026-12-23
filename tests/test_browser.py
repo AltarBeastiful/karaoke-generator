@@ -16,6 +16,7 @@ import pytest
 import soundfile as sf
 import uvicorn
 
+from karaoke import subtitles
 from karaoke.api import create_app
 
 from .conftest import make_doc
@@ -1462,3 +1463,58 @@ def test_a_change_of_end_shows_in_the_fill_at_once(serve, page):
     page.evaluate("document.getElementById('au').pause()")
     seek(page, 4.75)
     expect_filled(word(page, "there"), 50)
+
+
+def run_up(page, slot=0):
+    """The run-up bar of a line position: where it is, in the video's px, and how visible."""
+    return page.locator(".r").nth(slot).evaluate("""(bar, [n, edge]) => {
+        const stage = document.getElementById('stage').getBoundingClientRect(), r = bar.getBoundingClientRect();
+        const word = document.querySelectorAll('.l')[n].firstChild;
+        const px = v => v * 1920 / stage.width, letter = word ? word.getBoundingClientRect().left : NaN;
+        return {opacity: +getComputedStyle(bar).opacity,
+                front: px(r.right - letter) - edge, tail: px(r.left - letter),  // from the first letter
+                top: px(r.top - stage.top) + edge, height: px(r.height) - 2 * edge};
+    }""", [slot, subtitles.RUNUP_EDGE])
+
+
+def expect_run_up(page, t, tail, front, opacity, slot=0):
+    seek(page, t)
+    deadline = time.time() + 5
+    while True:  # drawn on the next frame
+        bar = run_up(page, slot)
+        if (bar["tail"], bar["front"], bar["opacity"]) == (
+                pytest.approx(tail, abs=1.5), pytest.approx(front, abs=1.5), pytest.approx(opacity, abs=0.02)):
+            return bar
+        assert time.time() < deadline, bar
+        time.sleep(0.02)
+
+
+def expect_no_run_up(page, t):
+    seek(page, t)
+    for bar in page.locator(".r").all():
+        expect(bar).to_have_css("opacity", "0")
+
+
+def test_the_run_up_bar_slides_to_the_first_letter_and_shrinks_into_it(serve, page):
+    app = serve()  # "hello" at 4 s follows a silence, "sing" at 6.5 s does not, "second" at 13 s does
+    preview(page, app)
+    expect_no_run_up(page, 2.4)
+    expect_run_up(page, 2.75, tail=-144, front=-120, opacity=0.5)  # coming out of its starting point
+    expect_run_up(page, 3.25, tail=-138, front=-72, opacity=1)
+    bar = expect_run_up(page, 4.0, tail=-66, front=0, opacity=1)  # touching as the word starts
+    # as tall, and as high on the screen, as in the video
+    drawn = re.search(r",RunUp,.*?\\move\(-?\d+,(\d+),.*?\\p1\}m 0 0 m 0 0 l \d+ 0 \d+ (\d+) ",
+                      subtitles.build_ass(app.doc))
+    assert (bar["top"], bar["height"]) == pytest.approx((int(drawn[1]), int(drawn[2])), abs=1.5)
+    expect_run_up(page, 4.4, tail=-33, front=0, opacity=0.5)
+    expect_no_run_up(page, 4.9)
+    expect_no_run_up(page, 6.0)
+    expect_run_up(page, 13.0, tail=-66, front=0, opacity=1, slot=2)
+
+
+def test_the_run_up_bar_in_the_preview_follows_a_saved_edit(serve, page):
+    edit(page, serve())
+    nudge(page, "hello", "ArrowLeft", 10)  # from 4.0 s to 3.5 s
+    save(page)
+    page.get_by_role("button", name="Edit timing").click()
+    expect_run_up(page, 3.5, tail=-66, front=0, opacity=1)

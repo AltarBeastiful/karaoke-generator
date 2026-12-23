@@ -6,9 +6,9 @@ Spec: [singing-display](../spec.md)
 
 **Blocked by:** 03, 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Same lines, times, path, entry and exit as in the video
-- [ ] A save brings it up to date
-- [ ] Browser test covers the bar before, on and after the first word
-- [ ] README mentions it
+- [x] Same lines, times, path, entry and exit as in the video
+- [x] A save brings it up to date
+- [x] Browser test covers the bar before, on and after the first word
+- [x] README mentions it

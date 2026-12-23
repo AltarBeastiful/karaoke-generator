@@ -272,6 +272,9 @@ def player_html(job_id: str, key: str = "", screen: dict | None = None, highligh
                       "mix": f"../{job_id}/files/mix.wav{q}", "job": f"../{job_id}{q}", "video": f"../{job_id}/files/karaoke.mp4{q}",
                       "font": "Inter", "lines": [], "bars": [], **(screen or {}),
                       "width": subtitles.W, "height": subtitles.H,
+                      "runUp": {"time": subtitles.RUNUP_TIME, "travel": subtitles.RUNUP_TRAVEL,
+                                "tail": subtitles.RUNUP_TAIL, "shrink": subtitles.RUNUP_SHRINK,
+                                "fadeIn": subtitles.RUNUP_FADE_IN, "edge": subtitles.RUNUP_EDGE},
                       "barFade": subtitles.BAR_FADE / 1000, "fade": subtitles.FADE, "gap": timing.MIN_GAP})
     # "</" would end the script element the settings are in
     cfg = cfg.replace("</", "<\\/")
