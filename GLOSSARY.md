@@ -40,3 +40,14 @@ _Avoid_: Error, wrong word (it may well be right)
 
 **Instrumental label**:
 The "♪ instrumental ♪" text shown during a long break between two sections.
+
+**Instrumental**:
+The song with all the singing removed, backing vocals included.
+_Avoid_: Karaoke track (that is the whole karaoke), backing track
+
+**Vocals**:
+All the singing taken out of the song, lead and backing together.
+_Avoid_: Voice, lead vocal (backing vocals are part of it)
+
+**Queue**:
+The karaoke waiting for the server to process them, in the order they will run. The one being processed is no longer in it.
