@@ -11,30 +11,64 @@ __CSS__</style></head><body>
  <div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div>
  <div id="bar"><div id="fill"></div></div></div>
 <main id="editor">
- <div id="tools">
-  <span id="selected">Select a word to fix its timing.</span>
-  <div id="actions">
-   <button id="tap" disabled>Tap</button>
-   <button id="earlier" disabled>Earlier</button>
-   <button id="later" disabled>Later</button>
-   <button id="shorter" disabled>Shorter</button>
-   <button id="longer" disabled>Longer</button>
-   <button id="replay" disabled>Replay line</button>
-   <button id="mark" disabled>Mark as right</button>
-   <button id="next" disabled>Next flagged</button>
-   <button id="undo" disabled>Undo</button>
-   <button id="save" disabled>Save</button>
-  </div>
-  <button id="vocals" aria-pressed="true">Vocals</button>
-  <span id="speeds" role="group" aria-label="Speed"><button data-rate="0.5" aria-pressed="false">½×</button>
-   <button data-rate="0.75" aria-pressed="false">¾×</button> <button data-rate="1" aria-pressed="true">1×</button></span>
-  <label>Tap correction <input id="correction" type="number" min="0" step="0.05"> s</label>
-  <span id="flags"></span>
-  <span id="status" role="status"></span>
-  <div id="help">Space as the selected word is sung sets its start · ← → move the selected word by 50 ms · Shift+← → move its whole line · ↑ ↓ end it 50 ms later or earlier · Enter next flagged word · Ctrl+Z undo</div>
- </div>
+ <aside id="tools">
+  <button id="help" aria-haspopup="dialog" title="Keyboard controls">?</button>
+  <section aria-labelledby="h-word">
+   <h2 id="h-word">Selected word</h2>
+   <span id="selected">Select a word to fix its timing.</span>
+   <div class="buttons">
+    <button id="tap" aria-keyshortcuts="Space" disabled>Start word now <kbd aria-hidden="true">Space</kbd></button>
+    <button id="earlier" aria-keyshortcuts="ArrowLeft" disabled>Earlier <kbd aria-hidden="true">←</kbd></button>
+    <button id="later" aria-keyshortcuts="ArrowRight" disabled>Later <kbd aria-hidden="true">→</kbd></button>
+    <button id="shorter" aria-keyshortcuts="ArrowDown" disabled>Shorter <kbd aria-hidden="true">↓</kbd></button>
+    <button id="longer" aria-keyshortcuts="ArrowUp" disabled>Longer <kbd aria-hidden="true">↑</kbd></button>
+    <button id="line-earlier" aria-keyshortcuts="Shift+ArrowLeft" disabled>Line earlier <kbd aria-hidden="true">Shift ←</kbd></button>
+    <button id="line-later" aria-keyshortcuts="Shift+ArrowRight" disabled>Line later <kbd aria-hidden="true">Shift →</kbd></button>
+   </div>
+   <label>Tap correction <input id="correction" type="number" min="0" step="0.05"> s</label>
+  </section>
+  <section aria-labelledby="h-playback">
+   <h2 id="h-playback">Playback</h2>
+   <div class="buttons">
+    <button id="replay" disabled>Replay line</button>
+    <button id="vocals" aria-pressed="true">Vocals</button>
+    <span id="speeds" role="group" aria-label="Speed"><button data-rate="0.5" aria-pressed="false">½×</button>
+     <button data-rate="0.75" aria-pressed="false">¾×</button> <button data-rate="1" aria-pressed="true">1×</button></span>
+   </div>
+  </section>
+  <section aria-labelledby="h-check">
+   <h2 id="h-check">To check</h2>
+   <span id="flags"></span>
+   <div class="buttons">
+    <button id="next" aria-keyshortcuts="Enter" disabled>Next flagged <kbd aria-hidden="true">Enter</kbd></button>
+    <button id="mark" disabled>Mark as right</button>
+   </div>
+  </section>
+  <section aria-labelledby="h-unsaved">
+   <h2 id="h-unsaved">Unsaved changes</h2>
+   <div class="buttons">
+    <button id="undo" aria-keyshortcuts="Control+Z Meta+Z" disabled>Undo <kbd aria-hidden="true">Ctrl Z</kbd></button>
+    <button id="save" disabled>Save</button>
+   </div>
+   <span id="status" role="status"></span>
+  </section>
+ </aside>
  <div id="lines"></div>
+ <div id="actions"></div>
 </main>
+<dialog id="keys" aria-labelledby="h-keys">
+ <h2 id="h-keys">Keyboard controls</h2>
+ <dl>
+  <dt><kbd>Space</kbd></dt><dd>While the song plays, start the selected word now and select the next</dd>
+  <dt><kbd>← →</kbd></dt><dd>Move the selected word 50 ms earlier or later</dd>
+  <dt><kbd>Shift ← →</kbd></dt><dd>Move its whole line 50 ms earlier or later</dd>
+  <dt><kbd>↑ ↓</kbd></dt><dd>End the selected word 50 ms later or earlier</dd>
+  <dt><kbd>Enter</kbd></dt><dd>Select the next flagged word</dd>
+  <dt><kbd>Ctrl Z</kbd></dt><dd>Undo</dd>
+  <dt><kbd>?</kbd></dt><dd>Show this list</dd>
+ </dl>
+ <form method="dialog"><button>Close</button></form>
+</dialog>
 <audio id="au" controls></audio>
 <script type="application/json" id="config">__CONFIG__</script>
 <script>

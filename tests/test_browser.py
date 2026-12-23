@@ -257,6 +257,21 @@ def test_shift_arrow_moves_the_line_up_to_the_neighbouring_lines(serve, page):
     expect(nudge(page, "with", "Shift+ArrowRight", 200)).to_have_text("with: 12.38 s")  # up to "second" at 13 s
 
 
+def test_the_line_buttons_move_the_whole_line_as_shift_and_the_arrows_do(serve, page):
+    app = serve()
+    edit(page, app)
+    word(page, "along").click()
+    button(page, "Line earlier").click()
+    button(page, "Line earlier").click()
+    button(page, "Line later").click()
+    expect(selected(page)).to_have_text("along: 6.95 s")
+    button(page, "Undo").click()
+    expect(selected(page)).to_have_text("along: 6.90 s")
+    save(page)
+    assert [s for s, _ in app.words()[1]] == [6.4, 6.9, 7.4, 7.9]
+    assert [s for s, _ in app.words()[0]] == [4.0, 4.5, 5.0, 5.5]
+
+
 def test_undo_steps_back_one_change_at_a_time(serve, page):
     edit(page, serve())
     undo = page.get_by_role("button", name="Undo")
@@ -727,12 +742,11 @@ def long_doc():
 
 
 def expect_in_view(page, text):
-    """Between the tools at the top and the audio control at the bottom."""
+    """On the screen, above the audio control. On a wide screen the tools are beside the list."""
     page.wait_for_function("""text => {
         const b = [...document.querySelectorAll('#lines button')].find(b => b.textContent === text);
         const r = b.getBoundingClientRect();
-        return r.top >= document.getElementById('tools').getBoundingClientRect().bottom
-            && r.bottom <= document.getElementById('au').getBoundingClientRect().top;
+        return r.top >= 0 && r.bottom <= document.getElementById('au').getBoundingClientRect().top;
     }""", arg=text)
 
 
@@ -959,7 +973,7 @@ def test_the_buttons_do_on_a_phone_what_the_keys_do(serve, phone):
 
     word(phone, "my").tap()
     hold_clock(phone, 5.3)
-    button(phone, "Tap").tap()
+    button(phone, "Start word now").tap()
     expect(selected(phone)).to_have_text("friend: 5.50 s")
     button(phone, "Save").tap()
     expect(status(phone)).to_contain_text("New video ready")
@@ -967,15 +981,86 @@ def test_the_buttons_do_on_a_phone_what_the_keys_do(serve, phone):
     assert stored(app)[1]["checked"]
 
 
-def test_the_tap_button_counts_from_the_moment_it_is_pressed(serve, page):
+def test_the_start_word_now_button_counts_from_the_moment_it_is_pressed(serve, page):
     edit(page, serve())
     word(page, "there").click()
     hold_clock(page, 4.8)
-    button(page, "Tap").hover()
+    button(page, "Start word now").hover()
     page.mouse.down()  # waiting for the release would make every word late
     expect(selected(page)).to_have_text("my: 5.00 s")
     page.mouse.up()
     expect(selected(page)).to_have_text("my: 5.00 s")  # one press, one tap
+
+
+def region(page, name):
+    return page.get_by_role("region", name=name, exact=True)
+
+
+def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, page):
+    edit(page, serve(long_doc()))
+    for name, controls in (("Selected word", ("Start word now", "Earlier", "Later", "Shorter", "Longer",
+                                              "Line earlier", "Line later")),
+                           ("Playback", ("Replay line", "Vocals", "1×")),
+                           ("To check", ("Next flagged", "Mark as right")),
+                           ("Unsaved changes", ("Undo", "Save"))):
+        expect(region(page, name).get_by_role("heading", name=name)).to_be_visible()
+        for control in controls:
+            expect(region(page, name).get_by_role("button", name=control, exact=True)).to_be_visible()
+    panel = box(page.locator("#tools"))
+    assert box(page.locator("#lines"))["right"] <= panel["left"]
+    page.evaluate("scrollTo(0, document.body.scrollHeight)")
+    assert box(button(page, "Save"))["bottom"] <= box(page.locator("#au"))["top"]
+    assert box(page.locator("#tools"))["top"] >= 0
+
+
+KEYCAPS = {"Start word now": "Space", "Earlier": "←", "Later": "→", "Shorter": "↓", "Longer": "↑",
+           "Line earlier": "Shift ←", "Line later": "Shift →", "Next flagged": "Enter", "Undo": "Ctrl Z"}
+
+
+def test_each_button_with_a_key_shows_it_and_a_list_has_all_the_keys(serve, page):
+    edit(page, serve())
+    for name, key in KEYCAPS.items():
+        expect(button(page, name).locator("kbd")).to_have_text(key)
+    for name in ("Replay line", "Mark as right", "Save"):
+        expect(button(page, name).locator("kbd")).to_have_count(0)
+    keys = page.get_by_role("dialog", name="Keyboard controls")
+    expect(keys).to_be_hidden()
+    button(page, "?").click()
+    for text in ("Space", "← →", "Shift ← →", "↑ ↓", "Enter", "Ctrl Z"):
+        expect(keys.locator("dt", has_text=re.compile(f"^{text}$"))).to_be_visible()
+    button(page, "Close").click()
+    expect(keys).to_be_hidden()
+
+
+def test_the_key_list_opens_from_the_keyboard_and_holds_back_the_editing_keys(serve, page):
+    edit(page, serve(flagged_doc()))
+    word(page, "friend").click()
+    press(page, "?")
+    keys = page.get_by_role("dialog", name="Keyboard controls")
+    expect(keys).to_be_visible()
+    press(page, "ArrowRight")
+    press(page, "Enter")  # on the focused Close button
+    expect(keys).to_be_hidden()
+    expect(selected(page)).to_have_text("friend: 5.50 s")
+
+
+def test_a_touch_screen_shows_no_keycaps_and_keeps_the_buttons_at_the_bottom(serve, phone):
+    edit(phone, serve())
+    expect(phone.locator("kbd:visible")).to_have_count(0)
+    expect(button(phone, "?")).to_be_hidden()
+    assert box(button(phone, "Start word now"))["top"] > 844 / 2
+    phone.set_viewport_size({"width": 844, "height": 390})  # turned sideways, the buttons are still docked
+    assert box(button(phone, "Save"))["bottom"] <= box(phone.locator("#au"))["top"]
+
+
+def test_the_buttons_move_to_the_bottom_and_back_as_the_window_narrows_and_widens(serve, page):
+    edit(page, serve())
+    wide = box(button(page, "Save"))
+    page.set_viewport_size({"width": 600, "height": 800})
+    expect(page.locator("#actions").get_by_role("button", name="Save")).to_be_visible()
+    page.set_viewport_size({"width": 1280, "height": 720})
+    expect(region(page, "Unsaved changes").get_by_role("button", name="Save")).to_be_visible()
+    assert box(button(page, "Save")) == wide
 
 
 def test_the_buttons_wait_for_something_to_work_on(serve, phone):
@@ -984,7 +1069,8 @@ def test_the_buttons_wait_for_something_to_work_on(serve, phone):
         expect(button(phone, name)).to_be_disabled()
 
 
-ACTIONS = ("Tap", "Earlier", "Later", "Shorter", "Longer", "Replay line", "Mark as right", "Next flagged", "Undo", "Save")
+ACTIONS = ("Start word now", "Earlier", "Later", "Shorter", "Longer", "Line earlier", "Line later", "Replay line",
+           "Mark as right", "Next flagged", "Undo", "Save")
 
 
 def box(locator):
@@ -1001,7 +1087,7 @@ def test_edit_mode_fits_a_narrow_screen(serve, phone, size):
     edit(phone, serve(doc))
     assert phone.evaluate("document.documentElement.scrollWidth") <= size[0]  # nothing off to the side
     toggle = box(button(phone, "Edit timing"))
-    for control in phone.locator("#tools > :not(#actions):visible, #speeds button").all():
+    for control in phone.locator("#selected, #tools button, #tools label, #flags").locator("visible=true").all():
         b = box(control)  # the way out of edit mode covers nothing
         assert (b["left"] >= toggle["right"] or b["right"] <= toggle["left"] or b["top"] >= toggle["bottom"]
                 or b["bottom"] <= toggle["top"] or not b["width"]), control.inner_text()
@@ -1017,9 +1103,9 @@ def test_edit_mode_fits_a_narrow_screen(serve, phone, size):
         assert 0 <= b["left"] and b["right"] <= size[0] and b["bottom"] <= player["top"], name
     # at the end of the list, the last word is clear of the buttons
     phone.evaluate("scrollTo(0, document.body.scrollHeight)")
-    assert box(word(phone, "word39"))["bottom"] <= box(button(phone, "Tap"))["top"]
+    assert box(word(phone, "word39"))["bottom"] <= box(button(phone, "Start word now"))["top"]
     # more than half of the screen's height is left for the lyrics, or a third of one held sideways
-    free = box(button(phone, "Tap"))["top"] - box(phone.locator("#tools"))["bottom"]
+    free = box(button(phone, "Start word now"))["top"] - box(phone.locator("#tools"))["bottom"]
     assert free >= size[1] * (0.45 if size[1] > 600 else 0.25 if size[1] > 400 else 0.2)
 
 

@@ -9,6 +9,11 @@ const GAP = C.gap;  // nudged words stay this far apart
 const LEAD = 1;     // a replay starts this long before the line
 const CORRECTION = 'karaoke.correction';  // where the browser keeps the value set on the page
 const $ = id => document.getElementById(id);
+// a phone, or a window as narrow as one; player.css has the same query
+const docked = matchMedia('(max-width:700px),(pointer:coarse)');
+// the buttons that then lie at the bottom of the screen, in this order
+const DOCK = ['tap', 'earlier', 'later', 'replay', 'shorter', 'longer', 'line-earlier', 'line-later',
+              'mark', 'next', 'undo', 'save'];
 // The only player. Two, one per stem, cannot be kept in step: putting them back is heard as
 // stutter. So edit mode plays the two already mixed, and changes track to drop the vocals.
 const au = $('au');
@@ -101,7 +106,9 @@ function show() {
     w.button.setAttribute('aria-pressed', w === selected);
   }
   if (selected) $('selected').textContent = selected.data.text + ': ' + selected.data.start.toFixed(2) + ' s';
-  for (const id of ['tap', 'earlier', 'later', 'shorter', 'longer', 'replay']) $(id).disabled = !selected;
+  for (const id of ['tap', 'earlier', 'later', 'shorter', 'longer', 'line-earlier', 'line-later', 'replay']) {
+    $(id).disabled = !selected;
+  }
   const left = words.filter(isFlagged).length;
   $('flags').textContent = left ? left + ' flagged word' + (left > 1 ? 's' : '') + ' left' : 'No flagged words left';
   $('mark').disabled = !(selected && isFlagged(selected));
@@ -413,10 +420,10 @@ function scrollToSung() {
   if (i === sungLine) return;
   sungLine = i;
   const row = lines[i][0].button.parentElement, r = row.getBoundingClientRect();
-  // on a phone the buttons lie above the audio control; elsewhere their box is empty
-  const dock = $('actions').getBoundingClientRect();
-  const floor = dock.height ? dock.top : au.getBoundingClientRect().top;
-  if (r.top < $('tools').getBoundingClientRect().bottom || r.bottom > floor) {
+  // on a phone the tools lie above the list and the buttons under it; elsewhere the tools are beside it
+  const top = docked.matches ? $('tools').getBoundingClientRect().bottom : 0;
+  const floor = (docked.matches ? $('actions') : au).getBoundingClientRect().top;
+  if (r.top < top || r.bottom > floor) {
     row.scrollIntoView({block: 'center'});
   }
 }
@@ -450,6 +457,8 @@ $('correction').oninput = () => {
 // a tap counts from the press: waiting for the release would make it late
 $('tap').onpointerdown = e => { if (e.button === 0) tap(); };
 $('tap').onclick = e => { if (!e.detail) tap(); };  // pressed without a pointer, as screen readers do
+$('line-earlier').onclick = () => nudge(lines[selected.line], -1);
+$('line-later').onclick = () => nudge(lines[selected.line], 1);
 $('earlier').onclick = () => nudge([selected], -1);
 $('later').onclick = () => nudge([selected], 1);
 $('shorter').onclick = () => nudgeEnd(-1);
@@ -459,10 +468,25 @@ $('replay').onclick = replay;
 $('mark').onclick = mark;
 $('undo').onclick = undo;
 $('save').onclick = save;
+$('help').onclick = () => $('keys').showModal();
+
+// each docked button has a mark left in its section of the side panel, to come back to
+const homes = DOCK.map(id => {
+  const button = $(id), home = document.createComment(id);
+  button.before(home);
+  return [button, home];
+});
+function arrange() {
+  if (docked.matches) $('actions').append(...homes.map(([button]) => button));
+  else for (const [button, home] of homes) home.after(button);
+}
+docked.onchange = arrange;
+arrange();
 
 // capture, so the keys work and do not also seek when the audio control has focus
 addEventListener('keydown', e => {
-  if (!document.body.classList.contains('edit') || e.altKey) return;
+  // with the list of keys open, keys are for the list
+  if (!document.body.classList.contains('edit') || e.altKey || $('keys').open) return;
   // in the correction field the arrows and Ctrl+Z edit its text
   if (e.target === $('correction') && e.key !== ' ' && e.key !== 'Enter') return;
   const command = e.ctrlKey || e.metaKey;  // Ctrl+Z is the only shortcut taken with one of these
@@ -479,6 +503,8 @@ addEventListener('keydown', e => {
     if (!e.repeat) tap();  // a held key is one tap
   } else if (e.key === 'Enter') {
     nextFlagged();
+  } else if (e.key === '?') {
+    $('keys').showModal();
   } else {
     return;
   }

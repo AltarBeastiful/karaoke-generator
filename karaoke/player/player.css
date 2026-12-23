@@ -14,13 +14,35 @@
  button{touch-action:manipulation;user-select:none;-webkit-user-select:none;font:600 14px system-ui;
  padding:6px 12px;cursor:pointer} button:disabled{opacity:.4;cursor:default}
  #toggle{position:fixed;top:8px;right:8px;z-index:2} #toggle[aria-pressed=true]{border-color:var(--hi)}
- #editor{display:none;width:100%;max-width:900px}
+ #editor{display:none;width:100%}
  body.edit{display:block;height:auto;min-height:100vh;font-size:20px}
  .edit #stage,.edit #info{display:none}
- .edit #editor{display:block;margin:0 auto;padding:0 16px 100px;box-sizing:border-box}
- #tools{position:sticky;top:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#1a1030;
- margin:0 -16px 16px;padding:48px 16px 8px;font:14px system-ui}
- #status a{color:var(--hi)} #help{width:100%;opacity:.6;font-size:12px}
+ /* the lyrics, with the panel of controls on their right, staying in view above the audio control */
+ .edit #editor{display:grid;grid-template-columns:minmax(0,1fr) 360px;align-items:start;gap:0 24px;
+ padding:0 0 0 24px;box-sizing:border-box}
+ #lines{grid-column:1;grid-row:1;padding:48px 0 100px}
+ #tools{grid-column:2;grid-row:1;position:sticky;top:0;max-height:calc(100vh - 86px);overflow-y:auto;
+ box-sizing:border-box;background:#1a1030;border-radius:0 0 0 10px;padding:44px 14px 6px;font:14px system-ui}
+ #tools section{padding:6px 0 8px;border-top:1px solid #4a3a6e}
+ #tools h2{font:700 13px system-ui;margin:0 0 4px;opacity:.75}
+ #tools .buttons{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+ #tools .buttons button{padding:6px 8px}
+ #selected,#flags{display:block;margin-bottom:6px;font-size:16px}
+ #tap,#speeds{grid-column:1/-1} #speeds{display:flex;gap:6px} #speeds button{flex:1}
+ #tools label{display:block;margin-top:8px}
+ #status{display:block} #status:not(:empty){margin-top:8px} #status a{color:var(--hi)}
+ #actions{display:none}
+ /* a button with a key: its name, then the key as a keycap */
+ button[aria-keyshortcuts]{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left}
+ kbd{font:600 11px/1 system-ui;white-space:nowrap;padding:3px 5px;background:#0c0a1e;border:1px solid #6a5a92;
+ border-bottom-width:2px;border-radius:4px}
+ #help{position:absolute;top:8px;left:14px;width:30px;padding:6px 0}
+ #keys{color:#fff;background:#1a1030;border:1px solid #4a3a6e;border-radius:10px;padding:20px 24px;
+ max-width:min(440px,calc(100vw - 32px));font:14px/1.4 system-ui}
+ #keys::backdrop{background:#0c0a1ecc}
+ #keys h2{font-size:16px;margin:0 0 14px}
+ #keys dl{display:grid;grid-template-columns:auto 1fr;gap:10px 14px;align-items:baseline;margin:0 0 16px}
+ #keys dd{margin:0}
  #lines section{margin-bottom:28px} .line{display:flex;flex-wrap:wrap;gap:4px 6px;margin:6px 0}
  .line button{font:inherit;background:none;border-color:transparent;padding:2px 4px}
  .fill{background:linear-gradient(90deg,var(--hi) var(--fill,0%),#fff var(--fill,0%));
@@ -29,25 +51,36 @@
  .line button[aria-pressed=true]{background:#4a3a6e;border-color:#fff}
  audio{z-index:2}
  #tools [aria-pressed=true]{border-color:var(--hi)}
- #correction{font:inherit;padding:5px 6px;width:5em}
- #actions{display:contents} #tap{touch-action:none}
- /* a phone: the buttons are large and stay under the thumbs, above the audio control */
+ #correction{font:inherit;padding:5px 6px;width:5em} #tap{touch-action:none}
+ /* a phone: the tools stay at the top, and the buttons are large and stay under the thumbs, above the audio
+    control. player.js has the same query, to move them there. */
  @media (max-width:700px),(pointer:coarse){
-  .edit #editor{padding:0 12px 190px}
-  #tools{margin:0 -12px 12px;padding:8px 12px}
+  .edit #editor{display:block;padding:0 12px 250px}
+  #lines{padding:0}
+  #tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-height:none;overflow:visible;border-radius:0;
+   margin:0 -12px 12px;padding:8px 12px}
+  #tools section,#tools .buttons{display:contents}
+  #tools h2,#help,kbd{display:none}
+  #selected,#flags{display:inline;margin:0;font-size:14px}
   /* the first row is shared with the Edit timing button only */
-  #selected{width:calc(100% - 120px);margin-right:120px;min-height:40px;display:flex;align-items:center}
-  #help{display:none}
+  #selected{order:-1;width:calc(100% - 120px);margin-right:120px;min-height:40px;display:flex;align-items:center}
+  #tools label,#status:not(:empty){margin:0}
   #tools button{min-height:44px;min-width:44px}
+  #speeds button{flex:none}
   #correction{font-size:16px;width:4em}
-  #actions{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;position:fixed;left:0;right:0;bottom:0;
+  #actions{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;position:fixed;left:0;right:0;bottom:0;
    padding:8px 8px 70px;background:#1a1030}
-  #actions button{min-height:52px;padding:4px;line-height:1.2}
+  #actions button{display:block;text-align:center;grid-column:auto;min-height:52px;padding:4px;line-height:1.2}
   .edit audio{bottom:8px;left:8px;width:calc(100% - 16px)}
   .line{gap:6px 4px;margin:8px 0} .line button{padding:5px 6px}
  }
- /* held sideways: one row of buttons, to leave room for the lyrics */
+ @media (max-height:600px) and (pointer:coarse){ #actions button{min-height:48px} }
+ /* held sideways: fewer rows of buttons, to leave room for the lyrics */
  @media (max-height:500px) and (pointer:coarse){
+  .edit #editor{padding-bottom:200px}
+  #actions{grid-template-columns:repeat(6,1fr)}
+ }
+ @media (max-height:500px) and (pointer:coarse) and (min-width:700px){
   .edit #editor{padding-bottom:140px}
-  #actions{grid-template-columns:repeat(10,1fr)}
+  #actions{grid-template-columns:repeat(12,1fr)}
  }
