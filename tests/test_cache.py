@@ -1,4 +1,4 @@
-"""Clearing old vocals and instrumental, and rebuilding them, seen through the API and the disk."""
+"""Clearing vocals and instrumental, and rebuilding them, seen through the API and the disk."""
 import hashlib
 import json
 import os
@@ -12,7 +12,7 @@ from karaoke.api import create_app
 
 from .conftest import make_doc
 from .test_api import submit, wait
-from .test_cleanup import DAY, clean_up
+from .test_cleanup import DAY, clean_up, run_out_of_room
 
 STEMS = ("instrumental.wav", "vocals.wav")
 
@@ -83,23 +83,6 @@ def cache(client):
     return sorted(p.name for p in (client.data / "stems").iterdir())
 
 
-def test_vocals_and_instrumental_unused_for_30_days_are_cleared(client):
-    job_id = made(client)
-    clean_up(client, days_later=29.9)
-    assert files(client, job_id) >= set(STEMS) and cache(client)
-    clean_up(client, days_later=30.1)
-    assert not files(client, job_id) & set(STEMS)
-    assert cache(client) == []
-
-
-def test_everything_else_is_kept(client):
-    job_id = made(client)
-    d = client.app.state.store.dir(job_id)
-    before = {p.name for p in d.iterdir()}
-    clean_up(client, days_later=1000)
-    assert {p.name for p in d.iterdir()} == before - set(STEMS)
-
-
 def aged(client, job_id, days):
     """As if the karaoke had last been used `days` ago."""
     d = client.app.state.store.dir(job_id)
@@ -119,34 +102,31 @@ def save_timing(client, job_id):
 
 
 @pytest.mark.parametrize("use", [preview, save_timing])
-def test_using_a_karaoke_restarts_its_30_days(client, use):
-    job_id = made(client)
-    aged(client, job_id, 25)
-    use(client, job_id)
-    clean_up(client, days_later=29)
-    assert files(client, job_id) >= set(STEMS)
+def test_using_a_karaoke_makes_it_the_last_to_be_cleared(client, use):
+    used, other = made(client), made(client, song=b"ID3two")
+    aged(client, used, 25)
+    aged(client, other, 10)
+    use(client, used)
+    store = client.app.state.store
+    store.max_bytes = store.used() - 1
+    clean_up(client)
+    assert files(client, used) >= set(STEMS)
+    assert not files(client, other) & set(STEMS)
 
 
-def test_listing_and_downloading_do_not_restart_the_30_days(client):
-    job_id = made(client)
-    aged(client, job_id, 25)
+def test_listing_and_downloading_do_not_count_as_using(client):
+    looked_at, other = made(client), made(client, song=b"ID3two")
+    aged(client, looked_at, 25)
+    aged(client, other, 10)
     client.get("/jobs")
-    client.get(f"/jobs/{job_id}")
+    client.get(f"/jobs/{looked_at}")
     for name in ("karaoke.mp4", "instrumental.wav"):
-        assert client.get(f"/jobs/{job_id}/files/{name}").status_code == 200
-    clean_up(client, days_later=6)
-    assert not files(client, job_id) & set(STEMS)
-
-
-def test_a_shared_cache_entry_is_kept_while_any_of_its_karaoke_was_used_recently(client):
-    first, second = made(client), made(client)
-    aged(client, first, 100)
-    clean_up(client, days_later=29)
-    assert len(cache(client)) == 1
-    assert files(client, first) >= set(STEMS) and files(client, second) >= set(STEMS)
-    clean_up(client, days_later=31)
-    assert cache(client) == []
-    assert not (files(client, first) | files(client, second)) & set(STEMS)
+        assert client.get(f"/jobs/{looked_at}/files/{name}").status_code == 200
+    store = client.app.state.store
+    store.max_bytes = store.used() - 1
+    clean_up(client)
+    assert not files(client, looked_at) & set(STEMS)
+    assert files(client, other) >= set(STEMS)
 
 
 def test_deleting_a_karaoke_frees_its_cache_entry_unless_another_shares_it(client):
@@ -160,21 +140,10 @@ def test_deleting_a_karaoke_frees_its_cache_entry_unless_another_shares_it(clien
     assert cache(client) == []
 
 
-def test_the_cache_age_is_a_server_setting(tmp_path, monkeypatch):
-    monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
-    monkeypatch.setenv("KARAOKE_CACHE_DAYS", "2")
-    with TestClient(Stubs().app(tmp_path)) as c:
-        job_id = made(c)
-        clean_up(c, days_later=1.9)
-        assert files(c, job_id) >= set(STEMS)
-        clean_up(c, days_later=2.1)
-        assert not files(c, job_id) & set(STEMS)
-
-
 # ------------------------------------------------------------------ rebuilding
 def cleared(client):
     job_id = made(client)
-    clean_up(client, days_later=31)
+    run_out_of_room(client)
     assert not files(client, job_id) & set(STEMS)
     return job_id
 
@@ -213,7 +182,7 @@ def test_a_failed_rebuild_says_why_and_can_be_retried(client):
     preview(client, job_id)
     j = wait(client, job_id)
     assert j["status"] == "failed" and "out of memory" in j["error"]
-    clean_up(client, days_later=1000)
+    run_out_of_room(client)
     assert kept_files(client, job_id) == before
     client.stubs.rebuild_error = None
     preview(client, job_id)
@@ -224,7 +193,7 @@ def test_a_failed_rebuild_says_why_and_can_be_retried(client):
 def test_a_rebuild_does_not_hide_that_the_last_render_failed(client):
     job_id = made(client)
     client.app.state.store.update(job_id, status="failed", action="render", error="RuntimeError: no disk")
-    clean_up(client, days_later=31)
+    run_out_of_room(client)
     client.stubs.rebuild_error = "boom"
     preview(client, job_id)
     wait(client, job_id)
@@ -250,7 +219,7 @@ def test_a_rebuild_interrupted_by_a_restart_is_queued_again(tmp_path, monkeypatc
         interrupted = job_file.read_text()
         stubs.gate.set()
         wait(c, job_id)
-        clean_up(c, days_later=31)
+        run_out_of_room(c)
     job_file.write_text(interrupted)  # as a restart finds it: still pending
     with TestClient(Stubs().app(tmp_path)) as c:
         assert wait(c, job_id)["status"] == "done"
@@ -262,7 +231,7 @@ def test_the_rebuild_separates_the_uploaded_song_again_and_nothing_else(tmp_path
 
     monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
 
-    def from_cache(song, cache_dir, report=None):
+    def from_cache(song, cache_dir, model, report=None, separator=None):
         entry = cache_dir / "model-abc"
         entry.mkdir(exist_ok=True)
         for name in STEMS:
@@ -274,7 +243,7 @@ def test_the_rebuild_separates_the_uploaded_song_again_and_nothing_else(tmp_path
     stubs = Stubs()
     with TestClient(create_app(tmp_path, run=stubs.run, rerender=stubs.rerender)) as c:
         job_id = made(c)
-        clean_up(c, days_later=31)
+        run_out_of_room(c)
         before = kept_files(c, job_id)
         preview(c, job_id)
         assert wait(c, job_id)["status"] == "done"
@@ -288,11 +257,10 @@ def test_a_clean_up_during_a_timing_save_leaves_the_stems_for_the_render(client,
     from karaoke import pipeline
 
     job_id = made(client)
-    aged(client, job_id, 25)
     write, cleaning = pipeline.write_timing, []
 
     def write_while_cleaning_up(d, doc):
-        cleaning.append(threading.Thread(target=clean_up, args=(client,), kwargs={"days_later": 6}))
+        cleaning.append(threading.Thread(target=run_out_of_room, args=(client,)))
         cleaning[0].start()
         cleaning[0].join(0.5)  # it has to wait for the save to finish
         write(d, doc)
@@ -316,7 +284,7 @@ def separating(tmp_path, monkeypatch):
     linking, found = threading.Event(), threading.Event()
     linking.set()
 
-    def from_cache(song, cache_dir, report=None):
+    def from_cache(song, cache_dir, model, report=None, separator=None):
         entry = cache_dir / separation.cache_key(song)
         entry.mkdir(exist_ok=True)
         for name in STEMS:
@@ -329,7 +297,7 @@ def separating(tmp_path, monkeypatch):
     monkeypatch.setattr(media, "decode", lambda src, dst, limit: dst.write_bytes(src.read_bytes()) and 10.0)
     monkeypatch.setattr(separation, "separate", from_cache)
 
-    def run(d, cache_dir, progress, lock=None):
+    def run(d, cache_dir, progress, lock=None, separator=None, **modal):
         pipeline.separate_song(d, cache_dir, progress, lock)
         (d / "karaoke.mp4").write_bytes(b"mp4")
         return {"review": [], "changes": []}

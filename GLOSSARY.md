@@ -9,7 +9,7 @@ One song and everything made from it, ending in its video. It exists from the mo
 _Avoid_: Job (that is one run of processing), project
 
 **Making record**:
-How one karaoke was made: the app version and each step's time, model and cost. Only a full run writes it, so re-rendering leaves it as it was.
+How one karaoke was made: the app version and each step's time, model and cost. A full run writes it and separating again replaces its separation step; re-rendering leaves it as it was.
 _Avoid_: Log, history
 
 **Section**:
@@ -44,6 +44,10 @@ _Avoid_: Edit (that is one action, the thing undo takes back), pending save
 
 **Instrumental label**:
 The "♪ instrumental ♪" text shown during a long break between two sections.
+
+**Separation model**:
+The model that splits a song into vocals and instrumental, chosen for each karaoke.
+_Avoid_: Engine (that is the code that runs a model)
 
 **Instrumental**:
 The song with all the singing removed, backing vocals included.

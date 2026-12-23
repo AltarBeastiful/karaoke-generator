@@ -21,6 +21,7 @@ const num = n => n.toLocaleString('en-US');
 const opened = new Set(), known = new Map();
 const STEPS = {separate: 'Separate vocals', review_lyrics: 'Review lyrics', align: 'Align words',
                review_timing: 'Review timing', render: 'Render'};
+const WHERE = {modal: 'on Modal', server: 'on the server'};
 const video = o => [o.resolution || 'resolution not recorded', 'guide vocal ' + (o.guide_vocal ?? 'not recorded'),
   o.break_bar == null ? 'break bar not recorded' : o.break_bar ? 'break bar' : 'no break bar'].join(' · ')
   .replace('guide vocal 0 ', 'guide vocal off ');
@@ -32,8 +33,13 @@ function block(to, title, value) {
   if (value) { h.append(' '); add(h, 'span', value, 'value'); }
   return b;
 }
-function madeBlock(box, o, m) {
-  if (!m) { add(block(box, 'Made in', 'not recorded'), 'p', video(o)); return; }
+function madeBlock(box, o, m, separation) {
+  if (!m) {
+    const b = block(box, 'Made in', 'not recorded');
+    add(b, 'p', video(o));
+    if (separation) add(b, 'p', 'Separated with ' + separation);
+    return;
+  }
   if (!m.steps.length) {
     const b = block(box, 'Steps finished');
     add(b, 'p', 'No step has finished yet');
@@ -47,8 +53,9 @@ function madeBlock(box, o, m) {
     const row = add(rows, 'div');
     add(row, 'span', STEPS[s.name] || s.name);
     add(row, 'span', took(s.seconds), 'time');
-    add(row, 'span', s.name === 'render' ? video(o) : [s.model, s.cached && 'stems from cache',
+    add(row, 'span', s.name === 'render' ? video(o) : [s.model, WHERE[s.where], s.cached && 'stems from cache',
       s.cost != null && '$' + s.cost.toFixed(3)].filter(Boolean).join(' · ') || ' ');
+    if (s.fallback) add(row, 'span', 'Modal not used: ' + s.fallback, 'note');
     if (s.ai) add(row, 'span', 'AI', 'ai');
   }
   if (!made) add(b, 'p', video(o));
@@ -98,7 +105,7 @@ function draw(box, j, d) {
   const s = d.song;
   if (s) add(box, 'p', [clock(s.seconds, 0) + ' song', count(s.words, 'word'), count(s.lines, 'line'),
     count(s.sections, 'section')].join(' · '));
-  madeBlock(box, d.options, d.making);
+  madeBlock(box, d.options, d.making, d.separation);
   reviewBlock(box, j, d);
   checkBlock(box, d);
   add(block(box), 'p', 'Version ' + (d.making ? d.making.version : 'not recorded'));
@@ -165,7 +172,25 @@ function cancelButton(to, j) {
   };
 }
 
-// The "more" button: the details, fetched when opened, and for one that is not being processed, delete.
+const MODELS = {htdemucs: 'Fast', kim: 'Kim', duality: 'Duality'};  // as the form for a new one names them
+function separateControl(to, j) {
+  const group = add(to, 'div', '', 'again');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', 'Separate again');
+  add(group, 'span', 'Separate again', 'sm muted');
+  for (const [model, name] of Object.entries(MODELS)) {
+    const b = button(group, j, 'separate-' + model, name + (model === j.options.model ? ' (current)' : ''));
+    b.onclick = async () => {
+      b.disabled = true;
+      const body = new FormData();
+      body.set('model', model);
+      await refused(await fetch('jobs/' + j.id + '/separate', {method: 'POST', headers: headers(), body}),
+        'separate again');
+    };
+  }
+}
+
+// The "more" button: the details, fetched when opened, and for one that is not being processed, what can be done.
 function more(li, acts, j) {
   const b = button(acts, j, 'more', '⋯', 'quiet');
   b.setAttribute('aria-label', busy(j) ? 'More: details' : 'More: details and delete');
@@ -173,6 +198,7 @@ function more(li, acts, j) {
   all.open = true;
   add(all, 'summary', 'Details').dataset.f = j.id + ':details';
   const box = add(all, 'div');
+  if (!busy(j) && j.player) separateControl(panel, j);
   if (!busy(j) && j.status !== 'cancelled') deleteButton(panel, j);  // a cancelled one has it beside Cancelled
   const set = open => {
     panel.hidden = !open;
@@ -196,9 +222,10 @@ const PHASES = {
 function phases(j) {
   if (j.action === 'render') return ['rendering'];
   if (j.action === 'rebuild') return ['decoding', 'separating'];
+  if (j.action === 'separate') return ['decoding', 'separating', 'rendering'];
   return Object.keys(PHASES).filter(p => j.options.llm_review || !p.startsWith('reviewing'));
 }
-const KIND = {render: 'new timing', rebuild: 'rebuilding audio'};
+const KIND = {render: 'new timing', rebuild: 'rebuilding audio', separate: 'separating again'};
 const byline = j => [j.options.artist, KIND[j.action]].filter(Boolean).join(' · ');
 
 function running(box, j) {
@@ -266,6 +293,7 @@ function finished(ul, j) {
   if (j.status === 'failed') add(title, 'div', 'Failed: ' + j.error, 'sm bad');
   if (j.status === 'cancelled') add(title, 'div', 'Cancelled', 'sm muted');
   if (j.review_skipped) add(title, 'div', 'AI review skipped: ' + j.review_skipped, 'sm flag');
+  if (j.separation_fallback) add(title, 'div', 'Modal not used: ' + j.separation_fallback, 'sm flag');
   const acts = add(row, 'div', '', 'acts');
   links(acts, j);
   if (j.status === 'cancelled') deleteButton(acts, j);
@@ -287,6 +315,15 @@ function show(jobs) {
   $('waiting').hidden = !next.length;
   $('ready').hidden = !done.length;
   if (focus) document.querySelector('[data-f="' + focus + '"]')?.focus({preventScroll: true});
+}
+
+async function showUsage() {
+  try {
+    const r = await fetch('storage', {headers: headers()});
+    if (!r.ok) return;
+    const {used, limit} = await r.json(), gb = n => +(n / 1e9).toFixed(1) + ' GB';
+    $('usage').textContent = gb(used) + ' of ' + gb(limit) + ' used';
+  } catch { /* the list itself says when the server cannot be reached */ }
 }
 
 // Only the latest load counts, and only it plans the next one.
@@ -314,7 +351,7 @@ async function load() {
   }
   // rebuilt only on a change, so a button is not swapped out from under a finger
   const now = JSON.stringify([query(), jobs.map(j => ({...j, fraction: 0, elapsed: 0}))]);
-  if (now !== shown) { shown = now; show(jobs); }
+  if (now !== shown) { shown = now; show(jobs); showUsage(); }
   const current = jobs.find(j => j.status === 'running');
   if (current) showProgress(current);
   $('empty').hidden = jobs.length > 0;

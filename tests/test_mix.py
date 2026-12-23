@@ -3,7 +3,7 @@ import numpy as np
 import soundfile as sf
 
 from .test_cache import client, made  # noqa: F401  (client is a fixture)
-from .test_cleanup import clean_up
+from .test_cleanup import run_out_of_room
 
 
 def stems(client, job_id, instrumental, vocals):
@@ -39,7 +39,7 @@ def test_the_mix_goes_with_the_stems_and_does_not_count_as_one(client, tmp_path)
     client.get(f"/jobs/{job_id}/player")
     assert client.stubs.rebuilds == 0  # no mix yet is not a reason to separate again
     fetch(client, job_id, tmp_path)
-    clean_up(client, days_later=30.1)
+    run_out_of_room(client)
     assert not (d / "mix.wav").exists()
     assert client.get(f"/jobs/{job_id}/files/mix.wav").status_code == 404
 

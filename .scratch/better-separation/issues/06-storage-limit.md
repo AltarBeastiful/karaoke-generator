@@ -4,14 +4,18 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The limit is 40 GB by default and settable in the environment; the days-unused setting is gone, and failed karaoke are still removed after 7 days
-- [ ] Cleared in this order, least recently used first within each: htdemucs tracks, then the better models' tracks
-- [ ] Queued and running karaoke are left alone; videos, uploaded songs and timing are never removed automatically
-- [ ] Cleared tracks are remade with the model that made them
-- [ ] New uploads are refused with a message when what cannot be cleared reaches the limit
-- [ ] The list shows how much of the limit is used
-- [ ] The deployment and main READMEs describe the new rule
+- [x] The limit is 40 GB by default and settable in the environment; the days-unused setting is gone, and failed karaoke are still removed after 7 days
+- [x] Cleared in this order, least recently used first within each: htdemucs tracks, then the better models' tracks
+- [x] Queued and running karaoke are left alone; videos, uploaded songs and timing are never removed automatically
+- [x] Cleared tracks are remade with the model that made them
+- [x] New uploads are refused with a message when what cannot be cleared reaches the limit
+- [x] The list shows how much of the limit is used
+- [x] The deployment and main READMEs describe the new rule
 
 Spec: [better separation](../spec.md)
+
+## Answer
+
+Built. `KARAOKE_STORAGE_GB` (default 40) replaces `KARAOKE_CACHE_DAYS`. Not run with real-sized tracks.

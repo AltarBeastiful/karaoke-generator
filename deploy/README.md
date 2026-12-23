@@ -30,11 +30,33 @@ Once given, the browser keeps it in a cookie for a year. Changing the key asks e
 ## Resources
 
 - One song at a time, memory capped at 9 GB, songs up to 12 minutes (the app's default).
+- The image carries the separation models, about 2.6 GB of them for Kim and Duality. On these two cores
+  Kim takes about 7 times the song's length and needs 3.3 GB; songs behind it wait in the queue.
 - The app re-queues an interrupted job on restart, so a job that crashes it every time loops.
   Delete the job to stop it.
-- Disk: videos and uploads are kept until you delete the karaoke (from `/list`). Vocals and
-  instrumental are cleared after 30 days unused and rebuilt when the preview is opened; a failed
-  karaoke with no video is removed after 7 days (`KARAOKE_CACHE_DAYS`, `KARAOKE_FAILED_DAYS`).
+- Disk: everything in the data volume counts towards 40 GB (set `KARAOKE_STORAGE_GB` in
+  `~/karaoke-generator.env` to change it); `/list` shows how much is used. Vocals and instrumental are
+  cleared only when that runs out, `htdemucs` ones first, and remade when the preview is opened.
+  Videos, uploaded songs and timing are never removed automatically: once they alone reach the limit,
+  new uploads are refused until karaoke are deleted. A failed karaoke with no video is removed after
+  7 days (`KARAOKE_FAILED_DAYS`). The image and Docker's build cache are not counted.
+
+## Modal
+
+Kim and Duality run on a GPU at Modal when the server has a token; without one, and whenever a
+call fails, they run on the server's processor. `htdemucs` always runs on the server. Set it up once:
+
+1. Create an account at <https://modal.com> and add a payment method.
+2. Set the spending limit at <https://modal.com/settings/usage>: "Workspace usage limit" (everything,
+   free credit included) or "Workspace spend limit" (what you pay after the credit).
+3. Create a token at <https://modal.com/settings/tokens> and add it to `~/karaoke-generator.env`
+   on the server: `MODAL_TOKEN_ID=<id>` and `MODAL_TOKEN_SECRET=<secret>`.
+4. Run `deploy/deploy.sh`. It publishes the function (`karaoke/modal_app.py`) from the new image;
+   the first time, Modal builds its own image with the models, which takes a few minutes.
+
+After `deploy/deploy.sh --no-build` the function is published again too. Never put the token in the
+repository. Modal reaching the limit counts as a failed call: the karaoke is made on the server and
+the list says why.
 
 ## AI review
 

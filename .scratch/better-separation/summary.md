@@ -18,8 +18,8 @@ A cleaner **Instrumental**: less of the singing left in it, less damage to the m
 **Where they run**
 
 - On the server, and on the owner's own computer.
-- A local command separates the song, uploads it with its vocals and instrumental as a new karaoke with the same options as the form, and prints the link. The server skips separation.
-- An existing karaoke can have its separation redone, on the server or locally, keeping its lyrics and timing edits.
+- **Dropped on 2026-12-23** (Modal is used instead; uploading tracks you made yourself is deferred, see [the spec](spec.md)): a local command separates the song, uploads it with its vocals and instrumental as a new karaoke with the same options as the form, and prints the link. The server skips separation.
+- An existing karaoke can have its separation redone, on the server or locally (locally: dropped, as above), keeping its lyrics and timing edits.
 
 **Storage**
 

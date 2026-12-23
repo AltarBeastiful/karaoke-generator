@@ -1,6 +1,6 @@
 """Energy-based detection of pauses in the isolated vocal track.
 
-Plain signal processing (no model): the Demucs vocal stem is close to silent
+Plain signal processing (no model): the vocal stem is close to silent
 wherever nobody sings, so a level threshold finds the gaps between phrases.
 """
 from __future__ import annotations

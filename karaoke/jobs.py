@@ -18,17 +18,20 @@ import traceback
 from pathlib import Path
 from typing import Callable, NamedTuple
 
-from . import cancel
+from . import cancel, separate
 
 ACTIVE = ("queued", "running")
 DAY = 24 * 3600
 DECODED = "song.wav"  # the decoded copy of the upload, only needed while processing
-STEMS = ("instrumental.wav", "vocals.wav")  # cached: cleared when unused, rebuilt when needed
+STEMS = ("instrumental.wav", "vocals.wav")  # cached: cleared when space runs out, rebuilt when needed
 MIX = "mix.wav"  # the two stems as one track, for the editor: made on demand, cleared with them
 STEM_KEY = "stems.key"  # names the shared cache entry the karaoke's stems came from
+STEM_KEYS = "stems.used"  # every entry it has had tracks from, one to a line: see note_stem_key
+NEW = "new"  # where separating again makes what will replace the tracks and the video
 RUN = "run"  # the actions: the whole pipeline,
 RENDER = "render"  # the video again after a timing edit,
-REBUILD = "rebuild"  # and bringing the stems back
+REBUILD = "rebuild"  # bringing the stems back,
+SEPARATE = "separate"  # and new stems by another model, with the video again
 
 # fn(job_id, job_dir, progress), where progress(stage, fraction=None) raises if the job is cancelled
 Work = Callable[[str, Path, Callable], None]
@@ -45,6 +48,20 @@ def _outcome(job: dict) -> dict:
     return {k: job.get(k) for k in ("status", "action", "error")}
 
 
+def stem_keys(job_dir: Path) -> set[str]:
+    """The cache entries the karaoke has had tracks from, or is being given them from."""
+    keys = set()
+    for name in (STEM_KEYS, STEM_KEY):
+        if (job_dir / name).exists():
+            keys.update((job_dir / name).read_text().split())
+    return keys
+
+
+def note_stem_key(job_dir: Path, key: str) -> None:
+    """Remember an entry before the karaoke is given its tracks, so that deleting it can free every one."""
+    (job_dir / STEM_KEYS).write_text("\n".join(sorted(stem_keys(job_dir) | {key})))
+
+
 class _Running:
     """The job being processed: what is too frequent for job.json, and the way to cancel it."""
 
@@ -53,12 +70,13 @@ class _Running:
         self.stage: str | None = None
         self.fraction: float | None = None
         self.cancel = threading.Event()
+        self.since = float("inf")  # when it started, by the clock that stamps the files
 
 
 class JobStore:
-    def __init__(self, root: Path, failed_days: float = 7, cache_days: float = 30):
+    def __init__(self, root: Path, failed_days: float = 7, max_bytes: float = 40e9):
         self.failed_days = failed_days
-        self.cache_days = cache_days
+        self.max_bytes = max_bytes  # for everything under root
         self.root = Path(root)
         self.jobs_dir = self.root / "jobs"
         self.cache_dir = self.root / "stems"
@@ -115,9 +133,11 @@ class JobStore:
         with self.lock:
             if self.get(job_id)["status"] in ACTIVE:
                 raise RuntimeError("this karaoke is still running")
-            entry = self._stem_entry(job_id)
+            entries = self._entries(job_id)
             shutil.rmtree(self.dir(job_id))
-            if entry and not any(self._needs(other, entry) for other in self.list()):
+            for other in self.list():
+                entries -= self._entries(other["id"])
+            for entry in entries:
                 shutil.rmtree(entry, ignore_errors=True)
 
     def clean_up(self, now: float | None = None) -> None:
@@ -133,11 +153,12 @@ class JobStore:
                     self.delete(job["id"])
                 else:
                     (d / DECODED).unlink(missing_ok=True)
-            self._clear_cache(now)
+                    shutil.rmtree(d / NEW, ignore_errors=True)  # left by a server that stopped
+            self._make_room()
 
     # ------------------------------------------------------------- cache
     def use_stems(self, job_id: str, rebuild: Callable) -> None:
-        """Restart the days the karaoke's stems are kept for, and queue `rebuild` if they were cleared."""
+        """Count the karaoke's stems as just used, and queue `rebuild` if they were cleared."""
         with self.lock:
             job = self.get(job_id)
             job["used"] = time.time()
@@ -158,30 +179,75 @@ class JobStore:
         return next((e for e in self.cache_dir.iterdir()
                      if (e / STEMS[0]).exists() and mine.samefile(e / STEMS[0])), None)
 
-    def _needs(self, job: dict, entry: Path) -> bool:
-        """Whether the karaoke holds the entry's stems, or is being processed and may be about to."""
-        holds = job["status"] in ACTIVE or (self.dir(job["id"]) / STEMS[0]).exists()
-        return holds and self._stem_entry(job["id"]) == entry
+    def _entries(self, job_id: str) -> set[Path]:
+        """Every cache entry the karaoke may use: its tracks now, and those it could go back to."""
+        entries = {self.cache_dir / key for key in stem_keys(self.dir(job_id))}
+        if current := self._stem_entry(job_id):
+            entries.add(current)
+        return entries
 
-    def _clear_cache(self, now: float) -> None:
-        limit = self.cache_days * DAY
-        entries = {job["id"]: self._stem_entry(job["id"]) for job in self.list()}
-        unused = []
-        kept = set()
-        for job in self.list():
+    def make_room(self) -> None:
+        """Make room for what has just been stored. Failing that, the hourly clean-up tries again."""
+        with self.lock:
+            try:
+                self._make_room()
+            except Exception:
+                logging.getLogger(__name__).exception("could not make room")
+
+    def _make_room(self) -> None:
+        """Called with the lock held. While everything stored is over the limit, clear vocals and
+        instrumental: htdemucs' (the default) before the better models', the least recently used first."""
+        if self.used() <= self.max_bytes:
+            return
+        jobs = self.list()
+        # the tracks that go together: a cache entry and the karaoke linked to it, or a karaoke's own
+        tracks: dict[Path, list[dict]] = {e: [] for e in self.cache_dir.iterdir()}
+        for job in jobs:
+            tracks.setdefault(self._stem_entry(job["id"]) or self.dir(job["id"]), []).append(job)
+
+        def order(item):
+            path, holders = item
+            model = holders[0].get("options", {}).get("model", separate.DEFAULT) if path.parent == self.jobs_dir \
+                else separate.model_of_key(path.name)
             # karaoke saved before "used" existed count from their last change
-            if job["status"] in ACTIVE or now - job.get("used", job.get("updated", now)) <= limit:
-                kept.add(entries[job["id"]])
-            else:
-                unused.append(job["id"])
-        for job_id in unused:
-            if entries[job_id] is None or entries[job_id] not in kept:
+            last = max((j.get("used", j.get("updated", 0)) for j in holders), default=None)
+            return separate.MODELS[model].roformer, path.stat().st_mtime if last is None else last
+
+        for path, holders in sorted(((p, h) for p, h in tracks.items() if p.exists()), key=order):
+            if any(j["status"] in ACTIVE for j in holders):
+                continue
+            # touched since the running karaoke started: it may have only just taken it
+            if self._running and path.parent == self.cache_dir and path.stat().st_mtime >= self._running.since:
+                continue
+            for job in holders:
                 for name in (*STEMS, MIX):
-                    (self.dir(job_id) / name).unlink(missing_ok=True)
-        for entry in self.cache_dir.iterdir():
-            # its own age too: a karaoke being processed may have only just taken it
-            if entry not in kept and now - entry.stat().st_mtime > limit:
-                shutil.rmtree(entry, ignore_errors=True)
+                    (self.dir(job["id"]) / name).unlink(missing_ok=True)
+            if path.parent == self.cache_dir:
+                shutil.rmtree(path, ignore_errors=True)
+            if self.used() <= self.max_bytes:
+                return
+
+    # ------------------------------------------------------------- size
+    def used(self) -> int:
+        """The bytes everything under the data folder takes."""
+        return sum(size for _, size in self._stored())
+
+    def full(self) -> bool:
+        """Whether what can never be cleared has reached the limit on its own."""
+        return sum(size for name, size in self._stored() if name not in (*STEMS, MIX, DECODED)) >= self.max_bytes
+
+    def _stored(self):
+        """(name, size) of every file under the data folder, those linked twice counted once."""
+        seen = set()
+        for folder, _, names in os.walk(self.root):
+            for name in names:
+                try:
+                    stat = os.lstat(os.path.join(folder, name))
+                except FileNotFoundError:  # gone while walking
+                    continue
+                if (stat.st_dev, stat.st_ino) not in seen:
+                    seen.add((stat.st_dev, stat.st_ino))
+                    yield name, stat.st_size
 
     # ------------------------------------------------------------- work
     def submit(self, job_id: str, action: str, fn: Work) -> None:
@@ -239,6 +305,7 @@ class JobStore:
                 self.update(job_id, stage=stage)
 
         self.update(job_id, status="running", started=time.time())
+        running.since = (self.dir(job_id) / "job.json").stat().st_mtime
         error, stopped = None, False
         try:
             try:
@@ -254,6 +321,7 @@ class JobStore:
             trace = traceback.format_exc()[-2000:] if os.environ.get("KARAOKE_DEBUG") else None
         with self.lock:
             self._running = None
+            self.make_room()  # before the karaoke reports that it ended; it still counts as running, so its own stay
             if stopped:
                 self._end_cancelled(job_id)
             elif error:

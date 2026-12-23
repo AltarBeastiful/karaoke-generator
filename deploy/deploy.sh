@@ -33,6 +33,12 @@ if [[ "$2" == "1" ]]; then
 fi
 docker compose -f deploy/compose.yaml up -d
 docker compose -f deploy/compose.yaml exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+# publish the Modal function, from the image and with the token the app has, so it is the same code
+if grep -q '^MODAL_TOKEN_ID=.' ~/karaoke-generator.env; then
+  echo "== publishing the Modal function"
+  docker compose -f deploy/compose.yaml exec -T app modal deploy -m karaoke.modal_app ||
+    echo "WARNING: not published; until it is, Kim and Duality fall back to this server" >&2
+fi
 docker image prune -f >/dev/null
 REMOTE
 

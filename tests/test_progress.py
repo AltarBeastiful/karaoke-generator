@@ -86,7 +86,7 @@ def test_a_full_run_reports_each_step_and_the_fractions_the_models_give(tmp_path
         sf.write(path, np.zeros(8000, dtype="float32"), 8000)
         return path
 
-    def separated(song, cache, report=None):
+    def separated(song, cache, model, report=None, separator=None):
         report(0.5)
         return write_audio(cache / "inst.wav"), write_audio(cache / "voc.wav")
 
