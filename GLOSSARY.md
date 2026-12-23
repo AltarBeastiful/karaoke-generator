@@ -38,6 +38,10 @@ _Avoid_: Progress bar (that was the removed full-song bar)
 A word whose timing a person should check. It stops being flagged once someone has retimed it or confirmed it is right.
 _Avoid_: Error, wrong word (it may well be right)
 
+**Unsaved change**:
+A word whose timing, or whether it was confirmed as right, differs from what was last saved. A word counts once, however many times it was edited.
+_Avoid_: Edit (that is one action, the thing undo takes back), pending save
+
 **Instrumental label**:
 The "♪ instrumental ♪" text shown during a long break between two sections.
 
