@@ -135,28 +135,31 @@ const clock=(s,places)=>{const u=10**places,n=Math.floor(Math.round(s*u*1000)/10
 const num=n=>n.toLocaleString('en-US');
 const STEPS={separate:'Separate vocals',review_lyrics:'Review lyrics',align:'Align words',
  review_timing:'Review timing',render:'Render'};
-const video=o=>[o.resolution,'guide vocal '+(o.guide_vocal||'off'),o.break_bar?'break bar':'no break bar'].join(' · ');
+const video=o=>[o.resolution||'resolution not recorded','guide vocal '+(o.guide_vocal??'not recorded'),
+ o.break_bar==null?'break bar not recorded':o.break_bar?'break bar':'no break bar'].join(' · ')
+ .replace('guide vocal 0 ','guide vocal off ');
 function block(to,title,value){const b=add(to,'div');b.className='block';if(!title)return b;
  const h=add(b,'h3');add(h,'span',title).className='label';
  if(value){h.append(' ');add(h,'span',value).className='value'}return b}
-function madeBlock(box,j,m){
- if(!m){add(block(box,'Made in','not recorded'),'p',video(j.options));return}
- if(!m.steps.length){add(block(box,'Steps finished'),'p','No step has finished yet');return}
+function madeBlock(box,o,m){
+ if(!m){add(block(box,'Made in','not recorded'),'p',video(o));return}
+ if(!m.steps.length){const b=block(box,'Steps finished');add(b,'p','No step has finished yet');add(b,'p',video(o));return}
  const total=took(m.steps.reduce((s,x)=>s+x.seconds,0));
  const made=m.steps.some(s=>s.name==='render');
- const rows=add(block(box,made?'Made in':'Steps finished',total),'div');rows.className='steps';
+ const b=block(box,made?'Made in':'Steps finished',total),rows=add(b,'div');rows.className='steps';
  for(const s of m.steps){const row=add(rows,'div');
   add(row,'span',STEPS[s.name]||s.name);add(row,'span',took(s.seconds)).className='time';
-  add(row,'span',s.name==='render'?video(j.options):[s.model,s.cached&&'stems from cache',
+  add(row,'span',s.name==='render'?video(o):[s.model,s.cached&&'stems from cache',
    s.cost!=null&&'$'+s.cost.toFixed(3)].filter(Boolean).join(' · ')||' ');
-  if(s.ai)add(row,'span','AI').className='ai'}}
+  if(s.ai)add(row,'span','AI').className='ai'}
+ if(!made)add(b,'p',video(o))}
 function reviewBlock(box,j,d){
  const changes=d.review?d.review.changes:[],skipped=d.review&&d.review.skipped;
  if(!j.options.llm_review&&!changes.length&&!skipped){add(block(box,'AI review'),'p','Made without the AI review');return}
  const steps=(d.making?d.making.steps:[]).filter(s=>s.name.startsWith('review_'));
  const sum=k=>steps.some(s=>s[k]!=null)?steps.reduce((t,s)=>t+(s[k]||0),0):null;
- const cost=sum('cost'),tokens=sum('tokens_in');
- const b=block(box,'AI review',d.making?[cost!=null&&'$'+cost.toFixed(3)+' (API price)',
+ const cost=sum('cost'),tokens=sum('tokens_in'),partly=steps.some(s=>s.cost==null)?', not every step reported':'';
+ const b=block(box,'AI review',d.making?[cost!=null&&'$'+cost.toFixed(3)+' (API price'+partly+')',
   tokens!=null&&num(tokens)+' tokens in, '+num(sum('tokens_out'))+' out'].filter(Boolean).join(' · '):'cost not recorded');
  if(!d.review){add(b,'p',busy(j)?'No result saved yet':'No result was saved');return}
  if(skipped)add(b,'p','Skipped: '+skipped);
@@ -181,7 +184,7 @@ function draw(box,j,d){
  box.replaceChildren();const s=d.song;
  if(s)add(box,'p',[clock(s.seconds,0)+' song',count(s.words,'word'),count(s.lines,'line'),
   count(s.sections,'section')].join(' · '));
- madeBlock(box,j,d.making);reviewBlock(box,j,d);checkBlock(box,d);
+ madeBlock(box,d.options,d.making);reviewBlock(box,j,d);checkBlock(box,d);
  add(block(box),'p','Version '+(d.making?d.making.version:'not recorded'))}
 async function fill(box,j){
  const stamp=JSON.stringify([query(),j.updated]),had=known.get(j.id);

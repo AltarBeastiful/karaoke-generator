@@ -18,7 +18,7 @@ from typing import Callable, ContextManager
 
 from . import media, record, subtitles, timing
 from . import lyrics as lyr
-from .jobs import STEM_KEY, STEMS
+from .jobs import STEM_KEY
 
 MAX_SECONDS = float(os.environ.get("KARAOKE_MAX_SECONDS", str(12 * 60)))
 
@@ -94,7 +94,7 @@ def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = lambda s:
     with lock or nullcontext():
         key = separate.cache_key(song)
         (job_dir / STEM_KEY).write_text(key)
-    cached = all((cache_dir / key / n).exists() for n in STEMS)
+    cached = separate.is_cached(cache_dir / key)
     inst, voc = separate.separate(song, cache_dir)
     _link(inst, job_dir / "instrumental.wav")
     _link(voc, job_dir / "vocals.wav")
@@ -125,6 +125,7 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm
         with making.step("review_lyrics", ai=True) as step:
             raw_lyrics, ch = review.review_lyrics(raw_lyrics, llm)
             step.update(getattr(llm, "usage", {}))
+            step["changes"] = ch  # kept here too: a run that fails later saves no timing document
         changes += ch
     lines = lyr.parse(raw_lyrics)
     (job_dir / "lyrics_used.txt").write_text(lyr.to_text(lines), encoding="utf-8")
@@ -146,6 +147,7 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = lambda s: None, llm
             step.update(getattr(llm, "usage", {}))
         doc = timing.validate(doc)
     write_timing(job_dir, doc)
+    making.timed()
 
     progress("rendering")
     with making.step("render"):

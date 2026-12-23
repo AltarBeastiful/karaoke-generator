@@ -52,10 +52,26 @@ def _retimed(doc: dict) -> int | None:
     return None if None in saves else len({i for words in saves for i in words})
 
 
+def _options(job_dir: Path) -> dict:
+    """The video's options as saved: an older karaoke has no entry for one added since."""
+    try:
+        saved = json.loads((job_dir / "options.json").read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+    return {k: saved[k] for k in ("resolution", "guide_vocal", "break_bar") if k in saved}
+
+
 def details(job_dir: Path) -> dict:
+    making = record.load(job_dir)
     try:
         doc = json.loads((job_dir / "timing.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
         doc = None
+    if making and making.get("timed") is False:
+        doc = None  # an earlier run's, if it is there at all
     parts = {"song": _song, "review": _review, "flagged": _flagged, "lowest": _lowest, "retimed": _retimed}
-    return {"making": record.load(job_dir), **{name: part(doc) if doc else None for name, part in parts.items()}}
+    out = {name: part(doc) if doc else None for name, part in parts.items()}
+    reviewed = [s for s in (making or {}).get("steps", []) if "changes" in s]
+    if not doc and reviewed:
+        out["review"] = _review({"changes": [c for s in reviewed for c in s["changes"]]})
+    return {"making": making, "options": _options(job_dir), **out}

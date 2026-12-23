@@ -40,6 +40,7 @@ class Record:
         """Start afresh: what an earlier run of this karaoke recorded no longer describes it."""
         self.path = job_dir / FILE
         self.steps: list[dict] = []
+        self.has_timing = False
         self._write()
 
     @contextmanager
@@ -54,9 +55,14 @@ class Record:
         self.steps.append(entry)
         self._write()
 
+    def timed(self) -> None:
+        """This run has saved its timing document: the one beside the record is no longer an earlier run's."""
+        self.has_timing = True
+        self._write()
+
     def _write(self) -> None:
         tmp = self.path.with_name(FILE + ".tmp")
-        tmp.write_text(json.dumps({"version": VERSION, "steps": self.steps}, indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps({"version": VERSION, "timed": self.has_timing, "steps": self.steps}, indent=1), encoding="utf-8")
         tmp.replace(self.path)
 
 

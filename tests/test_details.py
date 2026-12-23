@@ -8,7 +8,7 @@ import json
 import pytest
 import soundfile as sf
 
-from karaoke import align, cli, media, record, separate
+from karaoke import align, cli, media, pipeline, record, separate
 
 from .test_api import submit, wait
 from .test_skipped_review import claude_json, client, review_command  # noqa: F401  (fixtures)
@@ -226,3 +226,45 @@ def test_command_line_saves_the_record_in_the_output_folder(client, tmp_path):
                      "-o", str(tmp_path / "out"), "--cache", str(tmp_path / "data" / "stems")]) == 0
     saved = json.loads((tmp_path / "out" / "making.json").read_text())
     assert [s["name"] for s in saved["steps"]] == ["separate", "align", "render"]
+
+
+def test_karaoke_that_failed_after_the_lyrics_review_says_why_it_was_skipped(client, monkeypatch):
+    def broken(*a, **k):
+        raise align.AlignmentError("no")
+
+    monkeypatch.setattr(align, "align", broken)
+    monkeypatch.setenv("KARAOKE_LLM_CMD", "no-such-review-command")
+    _, d = made(client, llm_review="true")
+    assert d["review"] == {"changes": [], "skipped": "AI review command not found: no-such-review-command"}
+
+
+def test_a_run_started_again_does_not_show_what_the_earlier_one_saved(client, monkeypatch):
+    job_id, _ = made(client)
+
+    def broken(*a, **k):
+        raise align.AlignmentError("no")
+
+    monkeypatch.setattr(align, "align", broken)
+    app = client.app.state.store
+    pipeline_dir = app.dir(job_id)
+    with pytest.raises(align.AlignmentError):
+        pipeline.run(pipeline_dir, app.cache_dir)  # as when a restart resumes an interrupted run
+    d = details(client, job_id)
+    assert d["song"] is None and d["review"] is None and d["flagged"] is None
+
+
+def test_video_options_are_only_the_ones_that_were_saved(client):
+    job_id, d = made(client, resolution="720p")
+    assert d["options"] == {"resolution": "720p", "guide_vocal": 0.0, "break_bar": True}
+    path = client.app.state.store.dir(job_id) / "options.json"
+    path.write_text(json.dumps({"resolution": "1080p", "guide_vocal": 0.0}))  # from before there was a break bar
+    assert details(client, job_id)["options"] == {"resolution": "1080p", "guide_vocal": 0.0}
+
+
+def test_usage_that_is_not_a_number_does_not_fail_the_karaoke(client, review_command):
+    out = answer(BOTH).replace('"total_cost_usd": 0.02', '"total_cost_usd": NaN')
+    review_command(out=out.replace('"outputTokens": 40', '"outputTokens": Infinity'))
+    job_id, d = made(client, llm_review="true")
+    assert client.get(f"/jobs/{job_id}").json()["status"] == "done"
+    s = steps(d)["review_timing"]
+    assert "cost" not in s and s["tokens_out"] == 0

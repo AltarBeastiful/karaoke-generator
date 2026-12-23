@@ -1,6 +1,6 @@
 # Details of how each karaoke was made
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 

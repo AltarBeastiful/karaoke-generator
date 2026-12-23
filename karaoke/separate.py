@@ -45,12 +45,16 @@ def cache_key(song_wav: Path) -> str:
     return f"{MODEL}-{audio_hash(song_wav)}"
 
 
+def is_cached(entry: Path) -> bool:
+    return (entry / "instrumental.wav").exists() and (entry / "vocals.wav").exists()
+
+
 def separate(song_wav: Path, cache_dir: Path) -> tuple[Path, Path]:
     """Return (instrumental.wav, vocals.wav), from the cache when possible."""
     key = cache_key(song_wav)
     d = cache_dir / key
     inst, voc = d / "instrumental.wav", d / "vocals.wav"
-    if inst.exists() and voc.exists():
+    if is_cached(d):
         os.utime(d)  # in use again: the clean-up goes by this until the karaoke links the files
         return inst, voc
 

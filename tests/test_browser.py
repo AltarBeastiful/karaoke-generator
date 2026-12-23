@@ -1179,6 +1179,12 @@ def record_making(app, *steps, job=None):
     path.write_text(json.dumps({"version": "abc1234", "steps": list(steps)}))
 
 
+def saved_options(app, **options):
+    """What was asked for when the karaoke was made: the job and the options.json beside it."""
+    app.store.update(app.job, options=options)
+    (app.store.dir(app.job) / "options.json").write_text(json.dumps(options))
+
+
 def reviewed_doc():
     doc = make_doc()
     doc["review"] = [{"line": 0, "word": 0, "reasons": ["long_word", "split_across_pause"]}]
@@ -1204,7 +1210,7 @@ MADE = [
 
 def test_details_are_closed_until_opened_and_say_how_it_was_made(serve, page):
     app = serve(reviewed_doc())
-    app.store.update(app.job, options={"llm_review": True, "resolution": "720p", "guide_vocal": 0.12})
+    saved_options(app, llm_review=True, resolution="720p", guide_vocal=0.12, break_bar=True)
     record_making(app, *MADE)
     asked = []
     page.on("request", lambda r: "/details" in r.url and asked.append(r.url))
@@ -1265,3 +1271,13 @@ def test_details_fit_a_phone(serve, phone):
     disclosure(entries(phone)).tap()
     expect(entries(phone)).to_contain_text("<b>after</b> the pause")  # as text, not markup
     assert phone.evaluate("document.documentElement.scrollWidth") <= 320
+
+
+def test_details_of_a_failed_karaoke_name_the_video_options_and_a_partial_cost(serve, page):
+    app = serve()
+    saved_options(app, llm_review=True, resolution="720p", guide_vocal=0.0)  # from before the break bar
+    record_making(app, *MADE[:2], {"name": "review_timing", "ai": True, "seconds": 180.0})
+    page.goto(app.url + "/list")
+    disclosure(entries(page)).click()
+    for text in ("720p · guide vocal off · break bar not recorded", "$0.021 (API price, not every step reported)"):
+        expect(entries(page)).to_contain_text(text)

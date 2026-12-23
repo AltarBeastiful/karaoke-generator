@@ -24,6 +24,7 @@ accepted change is recorded in the timing document's "changes" list.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shlex
@@ -57,15 +58,18 @@ def skipped(changes: list[dict]) -> str | None:
 
 def _usage(answer: dict) -> dict:
     """What Claude Code's JSON answer says about model, cost (at API prices) and tokens. All of it is optional."""
+    def is_number(x) -> bool:
+        return isinstance(x, (int, float)) and math.isfinite(x)
+
     def number(x) -> float:
-        return x if isinstance(x, (int, float)) else 0
+        return x if is_number(x) else 0
 
     out = {}
     models = answer.get("modelUsage")
     models = {k: v for k, v in models.items() if isinstance(v, dict)} if isinstance(models, dict) else {}
     if models:  # it may name a small one used on the side: the dearest did the review
         out["model"] = max(models, key=lambda m: number(models[m].get("costUSD")))
-    if isinstance(answer.get("total_cost_usd"), (int, float)):
+    if is_number(answer.get("total_cost_usd")):
         out["cost"] = answer["total_cost_usd"]
     # tokens in include those written to and read from the prompt cache
     used = answer.get("usage")
