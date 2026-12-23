@@ -90,7 +90,7 @@
  #block i::after{content:'';position:absolute;top:30%;bottom:30%;left:calc(50% - 1px);width:2px;background:#0c0a1e}
  #edge-start{right:100%;border-radius:6px 0 0 6px} #edge-end{left:100%;border-radius:0 6px 6px 0}
  #playhead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;pointer-events:none}
- #lines section{margin-bottom:28px} .line{display:flex;flex-wrap:wrap;gap:4px 6px;margin:6px 0}
+ #lines section{margin-bottom:28px} .line{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 6px;margin:6px 0}
  .line button{font:inherit;background:none;border-color:transparent;padding:2px 4px}
  .fill{background:linear-gradient(90deg,var(--hi) var(--fill,0%),#fff var(--fill,0%));
  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
