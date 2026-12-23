@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Your karaoke</title>
+<style>__CSS__</style></head><body>
+<main class="wrap">
+<header><h1>Karaoke</h1><a class="btn primary" href="new">New karaoke</a></header>
+<form id="keyform" hidden><label for="key">API key</label><input id="key" type="password" autocomplete="current-password"><button>Use key</button></form>
+<div id="msg" role="status"></div>
+<div id="list">
+<section id="now" aria-label="Being processed" hidden></section>
+<section id="waiting" hidden><h2>Up next</h2><ol></ol></section>
+<section id="ready" hidden><h2>Ready to sing</h2><ul></ul></section>
+</div>
+<div id="empty" hidden><p>No karaoke yet.</p><a class="btn primary" href="new">Make your first karaoke</a></div>
+</main>
+<script>__JS__</script></body></html>

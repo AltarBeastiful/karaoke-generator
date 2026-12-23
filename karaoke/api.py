@@ -2,6 +2,7 @@
 
 POST   /lyrics/search           artist, title and/or the audio -> lyrics found on LRCLIB
 POST   /jobs                    upload audio + lyrics -> 202 {id, ...}
+POST   /jobs/{id}/cancel        stop a queued or running job
 GET    /jobs                    list jobs
 GET    /jobs/{id}               status, stage, error, review list, file links
 GET    /jobs/{id}/timing        the timing document (JSON)
@@ -12,8 +13,10 @@ GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from
                                 rebuilds vocals and instrumental first if they were cleared
 DELETE /jobs/{id}
 GET    /health
-GET    /                        a small upload form
-GET    /list                    every karaoke: download, preview, delete
+GET    /  and  /list            every karaoke: the running and waiting ones, then the finished
+GET    /new                     the form for a new one
+GET    /fonts/{name}            the pages' fonts
+GET    /default-background.png  what a video looks like behind the lyrics when no image is uploaded
 
 Set KARAOKE_API_KEY to require an "X-API-Key" header (or ?key= for links opened in a browser).
 """
@@ -33,7 +36,7 @@ from typing import Callable
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from . import details, finder, media, pipeline, review, subtitles, timing, web
 from .jobs import ACTIVE, MIX, REBUILD, RENDER, RUN, STEMS, JobStore
@@ -151,12 +154,23 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         return {"ok": True}
 
     @app.get("/", response_class=HTMLResponse)
-    def index():
-        return web.INDEX_HTML
-
     @app.get("/list", response_class=HTMLResponse)
     def karaoke_list():
         return web.LIST_HTML
+
+    @app.get("/new", response_class=HTMLResponse)
+    def form():
+        return web.FORM_HTML
+
+    @app.get("/fonts/{name}")
+    def font(name: str):
+        if name not in web.FONTS:
+            raise HTTPException(404, "no such font")
+        return FileResponse(web.FONTS[name], media_type="font/woff2")
+
+    @app.get("/default-background.png")
+    def default_background():
+        return Response(web.default_background(), media_type="image/png")
 
     @app.post("/lyrics/search", dependencies=[Depends(auth)])
     async def search_lyrics(

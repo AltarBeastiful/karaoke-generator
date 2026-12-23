@@ -227,11 +227,12 @@ async function save() {
 async function followRender(refused) {
   rendering = true;
   show();
-  let job;
+  let job, earlier;  // when the video was last finished, as seen while the render had not ended
   for (;;) {
     try {
       job = await getJSON(C.job);
       if (job.status !== 'queued' && job.status !== 'running') break;
+      earlier = job.finished;
     } catch (e) {
       if (e.status && e.status < 500) {
         job = {status: 'failed', error: e.message};
@@ -241,8 +242,12 @@ async function followRender(refused) {
     await new Promise(done => setTimeout(done, 1000));
   }
   rendering = false;
-  renderFailed = job.status !== 'done';
-  if (renderFailed) {
+  // cancelling puts back the outcome there was before, so a video "done" then is the one from before
+  const cancelled = job.status === 'cancelled' || job.status === 'done' && earlier === job.finished;
+  renderFailed = cancelled || job.status !== 'done';
+  if (cancelled) {
+    say('The render was cancelled. Your changes are kept: save to render them.');
+  } else if (renderFailed) {
     say('Render failed: ' + job.error + '. Your changes are kept: save to try again.');
   } else if (refused) {
     say('Your changes are still not saved: you can save them now.');
@@ -384,6 +389,13 @@ addEventListener('beforeunload', e => {
 // Wait for that; false if it failed.
 async function rebuilt() {
   const info = $('info'), usual = info.textContent;
+  const stopped = why => {
+    const again = Object.assign(document.createElement('button'), {textContent: 'Try again'});
+    again.onclick = () => location.reload();
+    info.replaceChildren(why + ' ', again);
+    return false;
+  };
+  let waited = false;
   for (;;) {
     let job;
     try {
@@ -391,14 +403,14 @@ async function rebuilt() {
     } catch (e) {
       if (e.status && e.status < 500) throw e;
     }
-    if (job && job.action !== 'rebuild') break;
-    if (job?.status === 'done') break;
-    if (job?.status === 'failed') {
-      const again = Object.assign(document.createElement('button'), {textContent: 'Try again'});
-      again.onclick = () => location.reload();
-      info.replaceChildren('Rebuilding the audio failed: ' + job.error + ' ', again);
-      return false;
+    // cancelling puts back the action there was before the rebuild
+    if (job && job.action !== 'rebuild') {
+      if (waited) return stopped('Rebuilding the audio was cancelled.');
+      break;
     }
+    if (job?.status === 'done') break;
+    if (job?.status === 'failed') return stopped('Rebuilding the audio failed: ' + job.error);
+    waited ||= !!job;
     if (job) info.textContent = 'Rebuilding the audio of this karaoke. The preview starts when it is ready…';
     await new Promise(done => setTimeout(done, 1000));
   }

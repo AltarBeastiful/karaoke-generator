@@ -50,15 +50,22 @@ class App:
         self.rebuild_error = None
         self.making = threading.Event()  # clear it to hold a new song half-made
         self.making.set()
+        self.report = ("aligning", None)  # what a held job keeps reporting
         app = create_app(data, run=self._run, rerender=self._rerender, fetch_lyrics=self._fetch_lyrics,
                          rebuild=self._rebuild)
         self.store = app.state.store
         self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
 
+    def _hold(self, event, progress):
+        for _ in range(1000):
+            if event.wait(0.02):
+                return
+            progress(*self.report)
+
     def _run(self, job_id, d, progress):
-        progress("aligning")
-        self.making.wait(20)
+        progress(*self.report)
+        self._hold(self.making, progress)
         silence = np.zeros(int(self.doc["duration"] * 8000), dtype="float32")
         for stem in ("instrumental.wav", "vocals.wav"):
             sf.write(d / stem, silence, 8000)
@@ -67,7 +74,7 @@ class App:
         self.store.update(job_id, review=self.doc["review"])
 
     def _rebuild(self, job_id, d, progress):
-        self.gate.wait(20)
+        self._hold(self.gate, progress)
         if self.rebuild_error:
             raise RuntimeError(self.rebuild_error)
         self._run(job_id, d, progress)
@@ -78,7 +85,7 @@ class App:
                 for album, d, text in (("One", 200, "first words"), ("Two", 300, "other words"))]
 
     def _rerender(self, job_id, d, progress):
-        self.gate.wait(20)
+        self._hold(self.gate, progress)
         if self.render_error:
             raise RuntimeError(self.render_error)
 
@@ -961,7 +968,7 @@ def test_a_save_that_cannot_bring_the_preview_up_to_date_says_so(serve, page):
 
 def test_upload_form_finds_lyrics(page, serve):
     app = serve()
-    page.goto(app.url)
+    page.goto(app.url + "/new")
     audio, lyrics, title, artist = (page.locator(f"[name={n}]") for n in ("audio", "lyrics", "title", "artist"))
     matches = page.locator("#matches")
     one, two, own = (matches.get_by_label(n) for n in (", One)", ", Two)", "Your lyrics"))
@@ -990,7 +997,7 @@ def test_upload_form_finds_lyrics(page, serve):
 
 def test_an_uncertain_match_waits_to_be_picked(page, serve):
     app = serve()
-    page.goto(app.url)
+    page.goto(app.url + "/new")
     lyrics, matches = page.locator("[name=lyrics]"), page.locator("#matches")
 
     page.locator("[name=audio]").set_input_files(
@@ -1030,7 +1037,7 @@ def test_a_cleared_karaoke_is_rebuilt_and_the_preview_carries_on(serve, page):
 
 
 def entries(page):
-    return page.locator("#list li")
+    return page.locator("#list .entry")
 
 
 def test_list_shows_each_karaoke_newest_first(serve, page):
@@ -1042,14 +1049,14 @@ def test_list_shows_each_karaoke_newest_first(serve, page):
     app.save_old(created=0)  # from before file names were stored
     page.goto(app.url + "/list")
     expect(entries(page)).to_have_count(4)
-    expect(entries(page).locator("h2")).to_have_text(["my holiday song.mp3", "Second", "song.mp3", "untitled"])
+    expect(entries(page).locator("h3")).to_have_text(["my holiday song.mp3", "Second", "song.mp3", "untitled"])
     expect(entries(page).nth(1)).to_contain_text("The Band")
     made = app.http.get("/jobs").json()[1]["created"]
     date = page.evaluate("t => new Date(t * 1000).toLocaleDateString()", made)
     expect(entries(page).nth(1)).to_contain_text(date)
-    expect(entries(page).nth(1)).to_contain_text("done")
-    expect(entries(page).nth(1)).to_contain_text("2 flagged words")
-    expect(entries(page).nth(3)).to_contain_text("failed: boom")
+    expect(page.locator("#ready .entry")).to_have_count(4)
+    expect(entries(page).nth(1)).to_contain_text("2 to check")
+    expect(entries(page).nth(3)).to_contain_text("Failed: boom")
 
 
 def test_list_updates_while_something_is_being_made(serve, page):
@@ -1057,10 +1064,10 @@ def test_list_updates_while_something_is_being_made(serve, page):
     app.making.clear()
     app.upload(title="Slow")
     page.goto(app.url + "/list")
-    slow = entries(page).filter(has_text="Slow")
-    expect(slow).to_contain_text("running: aligning")
+    expect(page.locator("#now .entry")).to_contain_text("Slow")
     app.making.set()
-    expect(slow).to_contain_text("done", timeout=10000)
+    expect(page.locator("#ready .entry").filter(has_text="Slow")).to_be_visible(timeout=10000)
+    expect(page.locator("#now")).to_be_hidden()
 
 
 @pytest.mark.parametrize("event", ["window.dispatchEvent(new Event('focus'))",
@@ -1090,7 +1097,7 @@ def test_list_links_work_with_an_access_key(serve, page, monkeypatch):
     app = serve()
     key = "?key=" + quote("s3cret &?", safe="")
     page.goto(app.url + "/list" + key)
-    download = page.get_by_role("link", name="Download video")
+    download = page.get_by_role("link", name="Download")
     expect(download).to_have_attribute("href", re.compile(re.escape(f"/jobs/{app.job}/files/karaoke.mp4{key}") + "$"))
     preview = page.get_by_role("link", name="Preview")
     expect(preview).to_have_attribute("href", re.compile(re.escape(f"/jobs/{app.job}/player{key}") + "$"))
@@ -1116,6 +1123,7 @@ def test_list_asks_for_the_access_key(serve, page, monkeypatch):
 def test_list_asks_before_deleting(serve, page):
     app = serve()
     page.goto(app.url + "/list")
+    more(entries(page)).click()
     asked = []
 
     def answer(accept):
@@ -1124,7 +1132,7 @@ def test_list_asks_before_deleting(serve, page):
             dialog.accept() if accept else dialog.dismiss()
 
         page.once("dialog", handle)
-        page.get_by_role("button", name="Delete").click()
+        page.get_by_role("button", name="Delete", exact=True).click()
 
     answer(False)
     expect(entries(page)).to_have_count(1)
@@ -1135,17 +1143,13 @@ def test_list_asks_before_deleting(serve, page):
     assert len(asked) == 2 and all("song.mp3" in m for m in asked)
 
 
-def test_form_and_list_link_to_each_other(serve, page, monkeypatch):
-    monkeypatch.setenv("KARAOKE_API_KEY", "s3cret")
+def test_form_and_list_link_to_each_other(serve, page):
     app = serve()
-    page.goto(app.url + "/?key=s3cret")
-    page.get_by_role("link", name="Your karaoke").click()
+    page.goto(app.url)
+    page.get_by_role("link", name="New karaoke").click()
+    expect(page).to_have_url(app.url + "/new")
+    page.get_by_role("link", name="Back to list").click()
     expect(entries(page)).to_have_count(1)
-    page.get_by_role("link", name="Make a karaoke").click()
-    expect(page.locator("input[name=key]")).to_have_value("s3cret")
-    page.locator("input[name=key]").fill("other")
-    page.get_by_role("link", name="Your karaoke").click()
-    expect(page).to_have_url(app.url + "/list?key=other")
 
 
 def test_list_fits_a_phone(serve, phone):
@@ -1169,7 +1173,7 @@ def test_list_says_a_review_was_skipped_and_why(serve, page):
 @pytest.mark.parametrize("untick", [False, True])
 def test_form_has_the_ai_review_ticked_and_it_can_be_unticked(serve, page, untick):
     app = serve()
-    page.goto(app.url + "/")
+    page.goto(app.url + "/new")
     box = page.get_by_role("checkbox", name="AI review")
     expect(box).to_be_checked()
     if untick:
@@ -1177,17 +1181,16 @@ def test_form_has_the_ai_review_ticked_and_it_can_be_unticked(serve, page, untic
     page.locator("input[name=audio]").set_input_files(
         {"name": "new.mp3", "mimeType": "audio/mpeg", "buffer": b"ID3fake"})
     page.locator("textarea[name=lyrics]").fill("some words")
-    page.get_by_role("checkbox", name="rights").check()
     page.get_by_role("button", name="Make karaoke").click()
-    expect(page.locator("#status")).to_contain_text("Done.")
+    expect(page).to_have_url(app.url + "/")
     assert app.http.get("/jobs").json()[0]["options"]["llm_review"] is not untick
 
 
 # --------------------------------------------------------------- a karaoke's details
 
 
-def disclosure(entry):
-    return entry.locator("summary", has_text="Details")
+def more(entry):
+    return entry.get_by_role("button", name="More")
 
 
 def record_making(app, *steps, job=None):
@@ -1235,7 +1238,7 @@ def test_details_are_closed_until_opened_and_say_how_it_was_made(serve, page):
     entry = entries(page)
     expect(entry.get_by_text("Version abc1234")).to_be_hidden()
     assert not asked
-    disclosure(entry).click()
+    more(entry).click()
     for text in ("0:20 song · 15 words · 4 lines · 2 sections", "Made in 2 min 10 s", "Separate vocals", "47 s",
                  "htdemucs · stems from cache", "claude-sonnet-5-6 · $0.021", "720p · guide vocal 0.12 · break bar",
                  "$0.055 (API price) · 8,412 tokens in, 903 out", "Lyrics re-split: 3 → 4 lines",
@@ -1250,7 +1253,7 @@ def test_details_are_closed_until_opened_and_say_how_it_was_made(serve, page):
 def test_details_of_an_older_karaoke_say_what_was_not_recorded(serve, page):
     app = serve()
     page.goto(app.url + "/list")
-    disclosure(entries(page)).click()
+    more(entries(page)).click()
     for text in ("0:20 song", "Made in not recorded", "1080p · guide vocal off · break bar",
                  "Made without the AI review", "Version not recorded"):
         expect(entries(page)).to_contain_text(text)
@@ -1263,18 +1266,18 @@ def test_details_stay_open_and_keep_up_while_the_list_changes(serve, page):
     record_making(app, job=slow)
     page.goto(app.url + "/list")
     entry = entries(page).filter(has_text="Slow")
-    disclosure(entry).click()
+    more(entry).click()
     expect(entry).to_contain_text("No step has finished yet")
     record_making(app, MADE[0], job=slow)
     app.store.update(slow, stage="reviewing lyrics")  # as the pipeline does after a step
     expect(entry).to_contain_text("Steps finished 47 s")
-    expect(entry.locator("details")).to_have_attribute("open", "")
-    expect(disclosure(entry)).to_be_focused()  # opened from there, and the entry was rebuilt around it
+    expect(entry.locator("details")).to_be_visible()
+    expect(more(entry)).to_be_focused()  # opened from there, and the entry was rebuilt around it
     app.add(title="From elsewhere")
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(entries(page)).to_have_count(3)
-    expect(entry.locator("details")).to_have_attribute("open", "")
-    expect(entries(page).filter(has_text="From elsewhere").locator("details")).not_to_have_attribute("open", "")
+    expect(entry.locator("details")).to_be_visible()
+    expect(entries(page).filter(has_text="From elsewhere").locator("details")).to_be_hidden()
 
 
 def test_details_fit_a_phone(serve, phone):
@@ -1285,7 +1288,7 @@ def test_details_fit_a_phone(serve, phone):
     record_making(app, *MADE, {"name": "review_timing", "ai": True, "model": "m" * 90, "seconds": 3600})
     phone.set_viewport_size({"width": 320, "height": 640})
     phone.goto(app.url + "/list")
-    disclosure(entries(phone)).tap()
+    more(entries(phone)).tap()
     expect(entries(phone)).to_contain_text("<b>after</b> the pause")  # as text, not markup
     assert phone.evaluate("document.documentElement.scrollWidth") <= 320
 
@@ -1295,6 +1298,290 @@ def test_details_of_a_failed_karaoke_name_the_video_options_and_a_partial_cost(s
     saved_options(app, llm_review=True, resolution="720p", guide_vocal=0.0)  # from before the break bar
     record_making(app, *MADE[:2], {"name": "review_timing", "ai": True, "seconds": 180.0})
     page.goto(app.url + "/list")
-    disclosure(entries(page)).click()
+    more(entries(page)).click()
     for text in ("720p · guide vocal off · break bar not recorded", "$0.021 (API price, not every step reported)"):
         expect(entries(page)).to_contain_text(text)
+
+
+# --------------------------------------------------------------- the queue on the list
+
+
+def now(page):
+    return page.locator("#now .entry")
+
+
+def steps_shown(page):
+    return now(page).locator(".track li")
+
+
+def held(app, title, stage="separating", fraction=0.62, **data):
+    """A new song held half-made at `stage`."""
+    app.report = (stage, fraction)
+    app.making.clear()
+    return app.upload(title=title, **data)
+
+
+def test_the_running_karaoke_shows_its_steps_how_far_and_for_how_long(serve, page):
+    app = serve()
+    held(app, "Harbour", artist="The Ferries")
+    page.goto(app.url)
+    expect(now(page).locator("h3")).to_have_text("Harbour")
+    expect(steps_shown(page)).to_have_text(["Decoded", "Separating vocals 62 %", "Aligning words", "Rendering"])
+    expect(steps_shown(page).nth(0)).to_have_css("color", "rgb(195, 232, 192)")
+    expect(steps_shown(page).nth(1)).to_have_css("color", "rgb(255, 200, 64)")
+    expect(now(page).get_by_role("progressbar")).to_have_attribute("aria-valuenow", "62")
+    assert now(page).evaluate("e => e.style.getPropertyValue('--p')") == "62%"
+    expect(now(page)).to_contain_text(re.compile(r"\d+ s elapsed"))
+    app.report = ("separating", 0.8)
+    expect(steps_shown(page).nth(1)).to_have_text("Separating vocals 80 %")
+
+
+def test_a_step_that_cannot_be_measured_shows_no_percentage(serve, page):
+    app = serve()
+    held(app, "Harbour", stage="reviewing lyrics", fraction=None, llm_review="true")
+    page.goto(app.url)
+    expect(steps_shown(page)).to_have_text(["Decoded", "Vocals separated", "Reviewing lyrics", "Aligning words",
+                                            "Reviewing timing", "Rendering"])
+    expect(now(page).get_by_role("progressbar")).to_be_hidden()
+    expect(now(page)).not_to_contain_text("%")
+
+
+def test_waiting_karaoke_are_numbered_in_the_order_they_will_run(serve, page):
+    app = serve()
+    held(app, "Running")
+    app.upload(title="Next")
+    app.upload(title="Later")
+    assert app.http.put(f"/jobs/{app.job}/timing", json=make_doc()).status_code == 202
+    page.goto(app.url)
+    waiting = page.locator("#waiting .entry")
+    expect(waiting.locator("h3")).to_have_text(["song.mp3", "Next", "Later"])
+    expect(waiting.first).to_contain_text("new timing")
+    expect(waiting.first.get_by_role("link", name="Download")).to_be_visible()  # the earlier video
+
+
+def answer_next_dialog(page, accept):
+    asked = []
+
+    def handle(dialog):
+        asked.append(dialog.message)
+        dialog.accept() if accept else dialog.dismiss()
+
+    page.once("dialog", handle)
+    return asked
+
+
+def test_cancelling_asks_only_for_the_running_job(serve, page):
+    app = serve()
+    running = held(app, "Running")
+    waiting = app.upload(title="Waiting")
+    page.goto(app.url)
+    page.locator("#waiting").get_by_role("button", name="Cancel").click()  # no dialog: playwright would dismiss it
+    cancelled = page.locator("#ready .entry").filter(has_text="Waiting")
+    expect(cancelled).to_contain_text("Cancelled")
+    expect(cancelled.get_by_role("button", name="Delete", exact=True)).to_be_visible()
+    assert app.http.get(f"/jobs/{waiting}").json()["status"] == "cancelled"
+
+    asked = answer_next_dialog(page, False)
+    now(page).get_by_role("button", name="Cancel").click()
+    page.wait_for_timeout(300)
+    assert "Running" in asked[0] and app.http.get(f"/jobs/{running}").json()["status"] == "running"
+    answer_next_dialog(page, True)
+    now(page).get_by_role("button", name="Cancel").click()
+    expect(page.locator("#ready .entry").filter(has_text="Running")).to_contain_text("Cancelled")
+
+
+def test_a_job_slow_to_stop_says_it_is_cancelling(serve, page):
+    app = serve()
+    held(app, "Running")
+    page.route(re.compile(r"/jobs$"), lambda route: route.fulfill(
+        json=[{**j, "cancelling": True} for j in route.fetch().json()]))
+    page.goto(app.url)
+    expect(now(page).get_by_role("button", name="Cancelling")).to_be_disabled()
+
+
+def test_an_empty_list_invites_a_first_karaoke(serve, page):
+    app = serve()
+    assert app.http.delete(f"/jobs/{app.job}").status_code == 204
+    page.goto(app.url)
+    page.get_by_role("link", name="Make your first karaoke").click()
+    expect(page).to_have_url(app.url + "/new")
+
+
+# --------------------------------------------------------------- the access key
+
+
+def test_the_access_key_is_typed_once(serve, page, monkeypatch):
+    monkeypatch.setenv("KARAOKE_API_KEY", "s3cret")
+    app = serve()
+    page.goto(app.url + "/new")
+    page.get_by_label("API key").fill("wrong")
+    page.get_by_label("API key").press("Enter")
+    expect(page.get_by_label("API key")).to_be_visible()
+    page.get_by_label("API key").fill("s3cret")
+    page.get_by_label("API key").press("Enter")
+    expect(page.get_by_label("API key")).to_be_hidden()
+    page.get_by_role("link", name="Back to list").click()
+    expect(entries(page)).to_have_count(1)
+    expect(page.get_by_label("API key")).to_be_hidden()
+    href = page.get_by_role("link", name="Download").get_attribute("href")
+    assert href.endswith("?key=s3cret")
+
+
+def test_a_key_from_a_link_is_remembered(serve, page, monkeypatch):
+    monkeypatch.setenv("KARAOKE_API_KEY", "s3cret")
+    app = serve()
+    page.goto(app.url + "/?key=s3cret")
+    expect(entries(page)).to_have_count(1)
+    page.goto(app.url)
+    expect(entries(page)).to_have_count(1)
+
+
+# --------------------------------------------------------------- the form
+
+
+SONG = {"name": "new.mp3", "mimeType": "audio/mpeg", "buffer": b"ID3fake"}
+
+
+def png(tmp_path):
+    from PIL import Image
+
+    path = tmp_path / "beach.png"
+    Image.new("RGB", (64, 36), (10, 90, 200)).save(path)
+    return path
+
+
+def test_video_options_are_folded_and_show_the_background_to_be_used(serve, page, tmp_path):
+    app = serve()
+    page.goto(app.url + "/new")
+    image, resolution = page.locator("#bgimg"), page.get_by_text("720p")
+    expect(resolution).to_be_hidden()
+    page.get_by_text("Video options").click()
+    expect(resolution).to_be_visible()
+    expect(image).to_have_attribute("src", "default-background.png")
+    assert image.evaluate("i => i.decode().then(() => i.naturalWidth)") == 640
+    reset = page.get_by_role("button", name="Use default")
+    expect(reset).to_be_hidden()
+    page.locator("input[name=background]").set_input_files(png(tmp_path))
+    expect(page.locator("#bgname")).to_have_text("beach.png")
+    assert image.evaluate("i => i.decode().then(() => i.naturalWidth)") == 64
+    reset.click()
+    expect(page.locator("#bgname")).to_have_text("Default background")
+    expect(image).to_have_attribute("src", "default-background.png")
+    assert page.locator("input[name=background]").evaluate("i => i.files.length") == 0
+
+
+def test_submitting_lands_on_the_list_with_the_song_in_the_queue(serve, page, tmp_path):
+    app = serve()
+    held(app, "Running")
+    page.goto(app.url + "/new")
+    page.locator("input[name=audio]").set_input_files(SONG)
+    page.locator("textarea[name=lyrics]").fill("some words")
+    page.locator("input[name=title]").fill("Mine")
+    page.get_by_text("Louder").click()
+    page.get_by_text("Video options").click()
+    page.get_by_text("720p").click()
+    page.locator("input[name=background]").set_input_files(png(tmp_path))
+    page.get_by_role("button", name="Make karaoke").click()
+    expect(page).to_have_url(app.url + "/")
+    expect(page.locator("#waiting .entry h3")).to_have_text(["Mine"])
+    made = app.http.get("/jobs").json()[0]
+    assert (made["options"]["guide_vocal"], made["options"]["resolution"]) == (0.3, "720p")
+    assert list(app.store.dir(made["id"]).glob("background_upload.png"))
+
+
+def test_a_refused_submit_says_why_and_keeps_what_was_typed(serve, page):
+    app = serve()
+    page.goto(app.url + "/new")
+    page.locator("input[name=audio]").set_input_files(SONG)
+    page.locator("textarea[name=lyrics]").fill("[Chorus]")
+    page.locator("input[name=title]").fill("Mine")
+    page.get_by_role("button", name="Make karaoke").click()
+    expect(page.locator("#status")).to_contain_text("Error:")
+    expect(page.locator("textarea[name=lyrics]")).to_have_value("[Chorus]")
+    expect(page.locator("input[name=title]")).to_have_value("Mine")
+    expect(page.get_by_role("button", name="Make karaoke")).to_be_enabled()
+
+
+def test_a_song_can_be_dropped_on_the_form(serve, page):
+    app = serve()
+    page.goto(app.url + "/new")
+    data = page.evaluate_handle("""() => { const d = new DataTransfer();
+        d.items.add(new File(['ID3'], 'Band - Song.mp3', {type: 'audio/mpeg'})); return d; }""")
+    page.locator("textarea[name=lyrics]").dispatch_event("drop", {"dataTransfer": data})
+    expect(page.locator("#songname")).to_have_text("Band - Song.mp3")
+    expect(page.locator("input[name=title]")).to_have_value("Song")  # the lyric finder ran
+
+
+def test_the_form_is_reached_by_keyboard(serve, page):
+    app = serve()
+    page.goto(app.url + "/new")
+    reached = set()
+    for _ in range(20):
+        page.keyboard.press("Tab")
+        reached.add(page.evaluate("document.activeElement.name || document.activeElement.textContent.trim()"))
+    assert {"Back to list", "Find lyrics", "lyrics", "audio", "title", "artist", "guide_vocal", "llm_review",
+            "Video options", "Make karaoke"} <= reached
+
+
+def test_the_form_fits_a_desktop_screen(serve, browser):
+    app = serve()
+    context = browser.new_context(viewport={"width": 1280, "height": 720})
+    page = context.new_page()
+    page.goto(app.url + "/new")
+    assert page.evaluate("document.documentElement.scrollHeight") <= 720
+    lyrics, song = box(page.locator("textarea[name=lyrics]")), box(page.locator("#drop"))
+    assert lyrics["right"] <= song["left"]
+    context.close()
+
+
+@pytest.mark.parametrize("path", ["/", "/new"])
+def test_the_pages_fit_a_phone_in_one_column(serve, phone, path):
+    app = serve()
+    held(app, "A" * 120, artist="B" * 120)
+    app.upload(title="C" * 120)
+    phone.goto(app.url + path)
+    if path == "/new":
+        phone.get_by_text("Video options").tap()
+        assert box(phone.locator("textarea[name=lyrics]"))["bottom"] <= box(phone.locator("#drop"))["top"]
+    else:
+        expect(now(phone)).to_be_visible()
+    assert phone.evaluate("document.documentElement.scrollWidth") <= 390
+
+
+@pytest.mark.parametrize("path", ["/", "/new"])
+def test_the_pages_ask_nothing_of_a_third_party(serve, page, path):
+    app = serve()
+    asked = []
+    page.on("request", lambda r: asked.append(r.url))
+    page.goto(app.url + path)
+    page.evaluate("document.fonts.ready.then(() => 0)")
+    assert page.evaluate("[...document.fonts].filter(f => f.status === 'loaded').map(f => f.family)")
+    assert all(url.startswith((app.url, "data:")) for url in asked), asked
+
+
+# --------------------------------------------------------------- cancelling seen from the preview page
+
+
+def test_the_preview_says_a_render_was_cancelled_and_offers_save_again(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "there", "ArrowRight", 1)
+    app.gate.clear()
+    save_button(page).click()
+    expect(status(page)).to_contain_text("Rendering")
+    assert app.http.post(f"/jobs/{app.job}/cancel").status_code == 200
+    expect(status(page)).to_contain_text("cancelled")
+    expect(status(page)).not_to_contain_text("New video ready")
+    expect(save_button(page)).to_be_enabled()
+
+
+def test_the_preview_says_a_rebuild_was_cancelled(serve, page):
+    app = serve()
+    app.store.clean_up(now=time.time() + 31 * 24 * 3600)
+    app.gate.clear()
+    page.goto(app.player)
+    info = page.locator("#info")
+    expect(info).to_contain_text("Rebuilding")
+    assert app.http.post(f"/jobs/{app.job}/cancel").status_code == 200
+    expect(info).to_contain_text("cancelled")
+    expect(page.get_by_role("button", name="Try again")).to_be_visible()

@@ -37,7 +37,7 @@ karaoke make song.mp3 lyrics.txt -o out --title "My Song" --artist "Me" --guide 
 # edit out/timing.json by hand, then re-render without re-running the models
 karaoke render out
 
-# the web API (with an upload form at http://127.0.0.1:8000/)
+# the web app and API (your karaoke at http://127.0.0.1:8000/)
 karaoke serve --port 8000
 ```
 
@@ -67,7 +67,8 @@ The image includes the Claude Code CLI for the optional AI review. To let it use
 | `GET` | `/jobs/{id}/details` | how it was made (`making`: each step's time, model, and the AI review's cost and tokens), what the review changed, the video options as saved, the song's numbers, flagged words by reason, the lowest-confidence word and how many words you retimed. `null` where nothing was saved |
 | `GET` | `/jobs/{id}/files/{name}` | `karaoke.mp4`, `karaoke.ass`, `timing.json`, `instrumental.wav`, `vocals.wav`, `mix.wav` (the two together), `lyrics_used.txt` |
 | `GET` | `/jobs/{id}/player` | instant browser preview: instrumental + live lyrics from `timing.json`, flagged words outlined, the break bar at the same times as in the video. **Edit timing** lists every line so you can move word starts and re-render |
-| `GET` | `/list` | a page of every karaoke, newest first, saying when its AI review was skipped: download its video, open its preview or delete it, and open its **Details** (what `/jobs/{id}/details` returns). Takes `?key=` |
+| `GET` | `/` (also `/list`) | the list: the karaoke being processed (its steps, how far the current one is, the time elapsed), the waiting ones in order, then the finished ones, newest first. Cancel what is queued or running; download, preview, and under **⋯** the **Details** (what `/jobs/{id}/details` returns) and delete. Takes `?key=`, which the browser remembers |
+| `GET` | `/new` | the form for a new karaoke |
 | `GET` | `/jobs` · `DELETE /jobs/{id}` · `GET /health` | |
 
 ```bash

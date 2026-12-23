@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>New karaoke</title>
+<style>__CSS__</style></head><body>
+<main class="wrap wide">
+<header><h1>New karaoke</h1><a class="btn quiet" href="./">Back to list</a></header>
+<form id="keyform" hidden><label for="key">API key</label><input id="key" type="password" autocomplete="current-password"><button>Use key</button></form>
+<form id="f" class="cols">
+ <div class="lyrics">
+  <div class="row"><label for="lyrics" class="grow sm muted">Lyrics, one sung line per line</label><button type="button" id="find">Find lyrics</button></div>
+  <div id="matches" role="radiogroup" aria-label="Lyrics found" hidden></div>
+  <div id="found" class="sm" role="status"></div>
+  <textarea id="lyrics" name="lyrics" required></textarea>
+ </div>
+ <div class="stack">
+  <label class="drop" id="drop"><b id="songname">Choose a song</b><span class="sm muted">or drop it here</span><input class="vh" type="file" name="audio" accept="audio/*" required></label>
+  <div class="two"><label class="f">Title<input name="title"></label><label class="f">Artist<input name="artist"></label></div>
+  <fieldset><legend>Guide vocal</legend><div class="seg">
+   <label><input class="vh" type="radio" name="guide_vocal" value="0" checked>Off</label>
+   <label><input class="vh" type="radio" name="guide_vocal" value="0.12">Quiet</label>
+   <label><input class="vh" type="radio" name="guide_vocal" value="0.3">Louder</label></div></fieldset>
+  <label class="check"><input type="checkbox" name="llm_review" value="true" checked> AI review of lyrics and timings</label>
+  <details class="video"><summary>Video options</summary><div class="stack">
+   <fieldset><legend>Resolution</legend><div class="seg">
+    <label><input class="vh" type="radio" name="resolution" value="1080p" checked>1080p</label>
+    <label><input class="vh" type="radio" name="resolution" value="720p">720p</label></div></fieldset>
+   <div><div class="sm muted">Background</div><div class="row"><img id="bgimg" src="default-background.png" alt="Background of the video">
+    <div><div class="sm" id="bgname">Default background</div>
+     <label class="btn">Choose another<input class="vh" type="file" name="background" accept=".png,.jpg,.jpeg,.webp"></label>
+     <button type="button" class="quiet" id="bgreset" hidden>Use default</button></div></div></div>
+   <input type="hidden" name="break_bar" value="false">
+   <label class="check"><input type="checkbox" name="break_bar" value="true" checked> Break bar during a long intro or break</label>
+  </div></details>
+  <input type="hidden" name="rights_confirmed" value="true">
+  <div id="status" role="status"></div>
+  <button class="primary" id="make">Make karaoke</button>
+ </div>
+</form>
+</main>
+<script>__JS__</script></body></html>

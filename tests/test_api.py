@@ -176,7 +176,7 @@ def browser_fields(html, name, checked):
 
 @pytest.mark.parametrize("checked", [True, False])
 def test_upload_form_break_bar_checkbox(client, checked):
-    html = client.get("/").text
+    html = client.get("/new").text
     assert re.search(r'<input type="checkbox" name="break_bar"[^>]* checked', html)  # on by default
     sent = browser_fields(html, "break_bar", checked)
     assert sent, "an unchecked box must still send an off value"

@@ -1,0 +1,328 @@
+const add = (to, tag, text, cls) => {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  to.append(e);
+  return e;
+};
+const busy = j => j.status === 'queued' || j.status === 'running';
+const nameOf = j => j.options.title || j.filename || 'untitled';
+const count = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
+const took = s => s < 1 ? '<1 s' : (s = Math.round(s)) < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + s % 60 + ' s';
+// minutes:seconds, to `places` decimals of a second
+const clock = (s, places) => {
+  const u = 10 ** places, n = Math.floor(Math.round(s * u * 1000) / 1000), m = Math.floor(n / (60 * u));
+  return m + ':' + ((n - m * 60 * u) / u).toFixed(places).padStart(places ? places + 3 : 2, '0');
+};
+const num = n => n.toLocaleString('en-US');
+
+// ------------------------------------------------- a karaoke's details
+// Fetched when opened, and again once it has changed since.
+const opened = new Set(), known = new Map();
+const STEPS = {separate: 'Separate vocals', review_lyrics: 'Review lyrics', align: 'Align words',
+               review_timing: 'Review timing', render: 'Render'};
+const video = o => [o.resolution || 'resolution not recorded', 'guide vocal ' + (o.guide_vocal ?? 'not recorded'),
+  o.break_bar == null ? 'break bar not recorded' : o.break_bar ? 'break bar' : 'no break bar'].join(' · ')
+  .replace('guide vocal 0 ', 'guide vocal off ');
+function block(to, title, value) {
+  const b = add(to, 'div', '', 'block');
+  if (!title) return b;
+  const h = add(b, 'h3');
+  add(h, 'span', title, 'label');
+  if (value) { h.append(' '); add(h, 'span', value, 'value'); }
+  return b;
+}
+function madeBlock(box, o, m) {
+  if (!m) { add(block(box, 'Made in', 'not recorded'), 'p', video(o)); return; }
+  if (!m.steps.length) {
+    const b = block(box, 'Steps finished');
+    add(b, 'p', 'No step has finished yet');
+    add(b, 'p', video(o));
+    return;
+  }
+  const total = took(m.steps.reduce((s, x) => s + x.seconds, 0));
+  const made = m.steps.some(s => s.name === 'render');
+  const b = block(box, made ? 'Made in' : 'Steps finished', total), rows = add(b, 'div', '', 'timings');
+  for (const s of m.steps) {
+    const row = add(rows, 'div');
+    add(row, 'span', STEPS[s.name] || s.name);
+    add(row, 'span', took(s.seconds), 'time');
+    add(row, 'span', s.name === 'render' ? video(o) : [s.model, s.cached && 'stems from cache',
+      s.cost != null && '$' + s.cost.toFixed(3)].filter(Boolean).join(' · ') || ' ');
+    if (s.ai) add(row, 'span', 'AI', 'ai');
+  }
+  if (!made) add(b, 'p', video(o));
+}
+function reviewBlock(box, j, d) {
+  const changes = d.review ? d.review.changes : [], skipped = d.review && d.review.skipped;
+  if (!j.options.llm_review && !changes.length && !skipped) {
+    add(block(box, 'AI review'), 'p', 'Made without the AI review');
+    return;
+  }
+  const steps = (d.making ? d.making.steps : []).filter(s => s.name.startsWith('review_'));
+  const sum = k => steps.some(s => s[k] != null) ? steps.reduce((t, s) => t + (s[k] || 0), 0) : null;
+  const cost = sum('cost'), tokens = sum('tokens_in'),
+    partly = steps.some(s => s.cost == null) ? ', not every step reported' : '';
+  const b = block(box, 'AI review', d.making ? [cost != null && '$' + cost.toFixed(3) + ' (API price' + partly + ')',
+    tokens != null && num(tokens) + ' tokens in, ' + num(sum('tokens_out')) + ' out'].filter(Boolean).join(' · ')
+    : 'cost not recorded');
+  if (!d.review) { add(b, 'p', busy(j) ? 'No result saved yet' : 'No result was saved'); return; }
+  if (skipped) add(b, 'p', 'Skipped: ' + skipped);
+  for (const c of changes) {
+    if (c.field === 'lyrics') {
+      add(b, 'p', c.rejected ? 'Lyrics split rejected: ' + c.rejected
+        : 'Lyrics re-split: ' + c.old_lines + ' → ' + c.new_lines + ' lines');
+    } else if (c.field === 'timing') add(b, 'p', 'Timing review rejected: ' + c.rejected);
+  }
+  const fixes = changes.filter(c => c.field === 'start'), no = fixes.filter(c => c.rejected).length;
+  if (fixes.length) add(b, 'p', (fixes.length - no) + ' timing fix' + (fixes.length - no === 1 ? '' : 'es')
+    + (no ? ', ' + no + ' rejected' : ''));
+  for (const c of fixes) {
+    const row = add(b, 'div', '', 'fix');
+    if (c.text != null) add(row, 'span', '“' + c.text + '”');
+    if (c.rejected) add(row, 'span', 'rejected: ' + c.rejected);
+    else { add(row, 'span', clock(c.old, 2) + ' → ' + clock(c.new, 2), 'time'); add(row, 'span', c.why); }
+  }
+  if (!changes.length && !skipped) add(b, 'p', 'No changes');
+}
+function checkBlock(box, d) {
+  if (!d.flagged) return;
+  const b = block(box, 'To check'), why = Object.entries(d.flagged.reasons).map(([r, n]) => n + ' ' + r.replaceAll('_', ' '));
+  add(b, 'p', d.flagged.words ? d.flagged.words + ' flagged: ' + why.join(', ') : 'Nothing flagged');
+  const w = d.lowest;
+  if (w) add(b, 'p', 'Lowest aligner confidence: “' + w.text + '” at ' + clock(w.start, 0) + ' (' + w.confidence.toFixed(2) + ')');
+  add(b, 'p', 'Retimed by you: ' + (d.retimed == null ? 'not recorded' : count(d.retimed, 'word')));
+}
+function draw(box, j, d) {
+  box.replaceChildren();
+  const s = d.song;
+  if (s) add(box, 'p', [clock(s.seconds, 0) + ' song', count(s.words, 'word'), count(s.lines, 'line'),
+    count(s.sections, 'section')].join(' · '));
+  madeBlock(box, d.options, d.making);
+  reviewBlock(box, j, d);
+  checkBlock(box, d);
+  add(block(box), 'p', 'Version ' + (d.making ? d.making.version : 'not recorded'));
+}
+async function fill(box, j) {
+  const stamp = JSON.stringify([query(), j.updated]), had = known.get(j.id);
+  if (had) { draw(box, j, had.d); if (had.stamp === stamp) return; }  // drawn at once, so the page does not jump
+  try {
+    const r = await fetch('jobs/' + j.id + '/details', {headers: headers()}), d = await r.json();
+    if (!r.ok) throw new Error(d.detail || r.status);
+    known.set(j.id, {stamp, d});
+    draw(box, j, d);
+  } catch (e) {
+    box.replaceChildren();
+    add(box, 'p', 'Could not load the details: ' + e.message);
+  }
+}
+
+// ------------------------------------------------- what can be done with a karaoke
+// data-f names a control, so that focus survives the list being rebuilt around it
+function button(to, j, name, text, cls) {
+  const b = add(to, 'button', text, cls);
+  b.type = 'button';
+  b.dataset.f = j.id + ':' + name;
+  return b;
+}
+function links(to, j) {
+  if (j.files['karaoke.mp4']) {
+    const a = add(to, 'a', 'Download', 'btn');
+    a.href = j.files['karaoke.mp4'] + query();
+    a.dataset.f = j.id + ':download';
+  }
+  if (j.player) {
+    const a = add(to, 'a', 'Preview', 'btn');
+    a.href = j.player + query();
+    a.target = '_blank';
+    a.dataset.f = j.id + ':preview';
+  }
+}
+async function refused(r, what) {
+  await load();
+  if (!r.ok && r.status !== 404) $('msg').textContent = 'Could not ' + what + ': ' + (await r.json()).detail;
+}
+function deleteButton(to, j) {
+  button(to, j, 'delete', 'Delete').onclick = async () => {
+    if (!confirm('Delete "' + nameOf(j) + '"? Its video and timing are removed for good.')) return;
+    await refused(await fetch('jobs/' + j.id, {method: 'DELETE', headers: headers()}), 'delete');
+  };
+}
+function cancelButton(to, j) {
+  const b = button(to, j, 'cancel', j.cancelling ? 'Cancelling…' : 'Cancel', j.status === 'queued' ? 'quiet' : '');
+  b.disabled = j.cancelling;
+  b.onclick = async () => {
+    // it may have started since the page was drawn
+    let status = j.status;
+    try {
+      status = (await (await fetch('jobs/' + j.id, {headers: headers()})).json()).status;
+    } catch { /* go by what is shown */ }
+    const loses = j.action === 'run' ? 'The work done so far is thrown away.'
+      : 'The earlier video and your saved timing stay.';
+    if (status === 'running' && !confirm('Cancel "' + nameOf(j) + '"? ' + loses)) return;
+    b.disabled = true;
+    await refused(await fetch('jobs/' + j.id + '/cancel', {method: 'POST', headers: headers()}), 'cancel');
+  };
+}
+
+// The "more" button: the details, fetched when opened, and for one that is not being processed, delete.
+function more(li, acts, j) {
+  const b = button(acts, j, 'more', '⋯', 'quiet');
+  b.setAttribute('aria-label', busy(j) ? 'More: details' : 'More: details and delete');
+  const panel = add(li, 'div', '', 'panel'), all = add(panel, 'details');
+  all.open = true;
+  add(all, 'summary', 'Details').dataset.f = j.id + ':details';
+  const box = add(all, 'div');
+  if (!busy(j) && j.status !== 'cancelled') deleteButton(panel, j);  // a cancelled one has it beside Cancelled
+  const set = open => {
+    panel.hidden = !open;
+    b.setAttribute('aria-expanded', open);
+    if (open) { opened.add(j.id); fill(box, j); }
+    else opened.delete(j.id);
+  };
+  set(opened.has(j.id));
+  b.onclick = () => { all.open = true; set(panel.hidden); };
+}
+
+// ------------------------------------------------- the running karaoke
+const PHASES = {
+  decoding: ['Decoding', 'Decoded'],
+  separating: ['Separating vocals', 'Vocals separated'],
+  'reviewing lyrics': ['Reviewing lyrics', 'Lyrics reviewed'],
+  aligning: ['Aligning words', 'Words aligned'],
+  'reviewing timing': ['Reviewing timing', 'Timing reviewed'],
+  rendering: ['Rendering', 'Rendered'],
+};
+function phases(j) {
+  if (j.action === 'render') return ['rendering'];
+  if (j.action === 'rebuild') return ['decoding', 'separating'];
+  return Object.keys(PHASES).filter(p => j.options.llm_review || !p.startsWith('reviewing'));
+}
+const KIND = {render: 'new timing', rebuild: 'rebuilding audio'};
+const byline = (j, ...more) => [j.options.artist, KIND[j.action], ...more].filter(Boolean).join(' · ');
+
+function running(box, j) {
+  const li = add(add(box, 'ul'), 'li', '', 'entry');
+  li.dataset.id = j.id;
+  const top = add(li, 'div', '', 'row'), title = add(top, 'div', '', 'grow');
+  add(title, 'h3', nameOf(j), 'fill');
+  add(title, 'div', byline(j), 'muted');
+  const acts = add(top, 'div', '', 'acts');
+  links(acts, j);
+  cancelButton(acts, j);
+  const bar = add(li, 'div', '', 'bar');
+  bar.setAttribute('role', 'progressbar');
+  bar.setAttribute('aria-label', 'Current step');
+  add(bar, 'i');
+  const track = add(li, 'ol', '', 'track'), all = phases(j), at = all.indexOf(j.stage);
+  all.forEach((p, i) => {
+    const step = add(track, 'li', PHASES[p][i < at ? 1 : 0], i < at ? 'done' : i === at ? 'current' : '');
+    if (i === at) step.setAttribute('aria-current', 'step');
+  });
+  add(li, 'div', '', 'sm muted elapsed');
+  more(li, acts, j);
+}
+// What changes on every report is set in place, so that the rest of the page holds still.
+let since = null;  // {elapsed, at}: the running job's time when last heard of
+function moving(j) {
+  const li = $('now').querySelector('.entry');
+  if (!li) return;
+  const percent = j.fraction == null ? null : Math.floor(j.fraction * 100);
+  li.style.setProperty('--p', (percent ?? 0) + '%');
+  const bar = li.querySelector('.bar');
+  bar.hidden = percent == null;
+  if (percent != null) bar.setAttribute('aria-valuenow', percent);
+  const step = li.querySelector('.current');
+  if (step) step.textContent = PHASES[j.stage][0] + (percent == null ? '' : ' ' + percent + ' %');
+  since = j.elapsed == null ? null : {elapsed: j.elapsed, at: performance.now()};
+  time();
+}
+function time() {
+  const at = $('now').querySelector('.elapsed');
+  if (at) at.textContent = since ? took(since.elapsed + (performance.now() - since.at) / 1000) + ' elapsed' : '';
+}
+setInterval(time, 1000);
+
+// ------------------------------------------------- the rest
+function waiting(ol, j) {
+  const li = add(ol, 'li', '', 'entry');
+  li.dataset.id = j.id;
+  const title = add(li, 'div', '', 'grow');
+  add(title, 'h3', nameOf(j));
+  add(title, 'div', byline(j), 'sm muted');
+  const acts = add(li, 'div', '', 'acts');
+  links(acts, j);
+  cancelButton(acts, j);
+  more(li, acts, j);
+}
+function finished(ul, j) {
+  const li = add(ul, 'li', '', 'entry'), o = j.options, n = (j.review || []).length;
+  li.dataset.id = j.id;
+  const row = add(li, 'div', '', 'row'), title = add(row, 'div', '', 'grow');
+  add(title, 'h3', nameOf(j));
+  const line = add(title, 'div', [o.artist, new Date(j.created * 1000).toLocaleDateString()].filter(Boolean).join(' · '),
+    'sm muted');
+  if (n) { line.append(' · '); add(line, 'span', n + ' to check', 'flag'); }
+  if (j.status === 'failed') add(title, 'div', 'Failed: ' + j.error, 'sm bad');
+  if (j.status === 'cancelled') add(title, 'div', 'Cancelled', 'sm muted');
+  if (j.review_skipped) add(title, 'div', 'AI review skipped: ' + j.review_skipped, 'sm flag');
+  const acts = add(row, 'div', '', 'acts');
+  links(acts, j);
+  if (j.status === 'cancelled') deleteButton(acts, j);
+  more(li, acts, j);
+}
+
+function show(jobs) {
+  const now = jobs.filter(j => j.status === 'running');
+  const next = jobs.filter(j => j.status === 'queued').sort((a, b) => a.position - b.position);
+  const done = jobs.filter(j => !busy(j));  // newest first, as they come
+  const focus = document.activeElement.dataset.f;
+  $('now').replaceChildren();
+  $('waiting').querySelector('ol').replaceChildren();
+  $('ready').querySelector('ul').replaceChildren();
+  now.forEach(j => running($('now'), j));
+  next.forEach(j => waiting($('waiting').querySelector('ol'), j));
+  done.forEach(j => finished($('ready').querySelector('ul'), j));
+  $('now').hidden = !now.length;
+  $('waiting').hidden = !next.length;
+  $('ready').hidden = !done.length;
+  if (focus) document.querySelector('[data-f="' + focus + '"]')?.focus({preventScroll: true});
+}
+
+// Only the latest load counts, and only it plans the next one.
+let asked = 0, timer, shown = '';
+async function load() {
+  const n = ++asked;
+  clearTimeout(timer);
+  let r, jobs;
+  try {
+    r = await fetch('jobs', {headers: headers()});
+    jobs = await r.json();
+  } catch {
+    if (n === asked) { $('msg').textContent = 'Could not reach the server, trying again...'; timer = setTimeout(load, 5000); }
+    return;
+  }
+  if (n !== asked) return;
+  askForKey(r.status === 401);
+  if (!r.ok) {
+    show([]);
+    shown = '';
+    $('empty').hidden = true;
+    $('msg').textContent = 'Error: ' + (jobs.detail || r.status);
+    timer = setTimeout(load, 30000);
+    return;
+  }
+  // rebuilt only on a change, so a button is not swapped out from under a finger
+  const now = JSON.stringify([query(), jobs.map(j => ({...j, fraction: 0, elapsed: 0}))]);
+  if (now !== shown) { shown = now; show(jobs); }
+  const current = jobs.find(j => j.status === 'running');
+  if (current) moving(current);
+  $('empty').hidden = jobs.length > 0;
+  $('msg').textContent = '';
+  // slowly when nothing is going on: a rebuild or an upload may be started elsewhere
+  timer = setTimeout(load, jobs.some(busy) ? 2000 : 30000);
+}
+onKey(load);
+onfocus = load;
+document.onvisibilitychange = () => { if (!document.hidden) load(); };
+load();
