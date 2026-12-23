@@ -58,7 +58,7 @@ The image includes the Claude Code CLI for the optional AI review. To let it use
 
 | Method | Path | |
 |---|---|---|
-| `POST` | `/lyrics/search` | multipart form, all optional: `audio` (file), `title`, `artist`. Returns the `artist` and `title` searched for (yours, else from the file's tags, else from its `Artist - Title` name) and up to 8 `matches` with their `lyrics`, the one closest to the audio's duration first. Only the artist and title are sent to LRCLIB |
+| `POST` | `/lyrics/search` | multipart form, all optional: `audio` (file), `title`, `artist`. Returns the `artist` and `title` searched for (yours, else from the file's tags, else from its `Artist - Title` name) and up to 8 `matches` with their `lyrics`: those under that artist and title first, then by closeness to the audio's duration. A match is `exact` when the names agree and the duration is within 5 s; the upload form fills in only an exact one and otherwise lists them to pick from. Only the artist and title are sent to LRCLIB |
 | `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `background` (image file). Returns `202` with the job. |
 | `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`), `stage`, `error`, `review` (flagged words), `changes`, `review_skipped` (why the AI review could not run, else `null`), `files`, `player` |
 | `GET` | `/jobs/{id}/timing` | the timing document |

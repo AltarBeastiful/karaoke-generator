@@ -20,6 +20,8 @@ INDEX_HTML = """<!DOCTYPE html>
  textarea{height:220px} .row{display:flex;gap:12px}.row>div{flex:1} .check{display:flex;gap:8px;align-items:center}
  .check input{width:auto} button{margin-top:18px;background:#ffc840;color:#120c1c;border:0;border-radius:6px;
  padding:10px 18px;font-weight:700;cursor:pointer} .find{display:flex;gap:12px;margin-top:8px}.find button{margin:0;flex:none}
+ #matches{max-height:11em;overflow-y:auto;margin-top:8px;border:1px solid #3a2d55;border-radius:6px}
+ #matches label{display:flex;gap:8px;margin:0;padding:6px 8px;cursor:pointer}#matches input{width:auto}
  #status{margin-top:18px;white-space:pre-wrap} a{color:#ffc840}
 </style></head><body>
 <h1>Karaoke generator</h1>
@@ -28,7 +30,8 @@ INDEX_HTML = """<!DOCTYPE html>
 <form id="f">
  <label>Audio file</label><input type="file" name="audio" accept="audio/*" required>
  <label>Lyrics (one sung line per line)</label><textarea name="lyrics" required></textarea>
- <div class="find"><button type="button" id="find">Find lyrics</button><select id="matches" hidden></select></div>
+ <div class="find"><button type="button" id="find">Find lyrics</button></div>
+ <div id="matches" role="radiogroup" aria-label="Lyrics found" hidden></div>
  <div id="found" role="status"></div>
  <div class="row"><div><label>Title</label><input name="title"></div><div><label>Artist</label><input name="artist"></div></div>
  <div class="row"><div><label>Guide vocal</label><select name="guide_vocal"><option value="0">off</option>
@@ -46,7 +49,7 @@ INDEX_HTML = """<!DOCTYPE html>
 <script>
 const f=document.getElementById('f'),st=document.getElementById('status');
 // The lyric finder. It only replaces what it filled in itself: typing makes a field yours.
-const el=n=>f.elements[n],sel=document.getElementById('matches'),msg=document.getElementById('found');
+const el=n=>f.elements[n],list=document.getElementById('matches'),msg=document.getElementById('found');
 const FOUND=['title','artist','lyrics'];let matches=[],asked=0,own='';
 FOUND.forEach(n=>el(n).addEventListener('input',()=>delete el(n).dataset.auto));
 const fill=(n,v)=>{const i=el(n);if(v&&(!i.value||i.dataset.auto)){i.value=v;i.dataset.auto=1}};
@@ -56,7 +59,7 @@ async function find(){
  const n=++asked,fd=new FormData(),file=el('audio').files[0],key=el('key').value;
  for(const k of ['title','artist'])if(!el(k).dataset.auto)fd.append(k,el(k).value);
  if(file)fd.append('audio',file);
- sel.hidden=true;msg.textContent='Looking for lyrics...';
+ list.hidden=true;msg.textContent='Looking for lyrics...';
  let r,j;
  try{r=await fetch('lyrics/search',{method:'POST',body:fd,headers:key?{'X-API-Key':key}:{}});j=await r.json()}
  catch(e){if(n===asked)msg.textContent='Lyric search failed: '+e.message;return}
@@ -65,12 +68,23 @@ async function find(){
  fill('title',j.title);fill('artist',j.artist);matches=j.matches;
  if(!matches.length){msg.textContent=j.title?'No lyrics found. Check the title and artist, or paste the lyrics.':
   'Type a title, or choose an audio file.';return}
- const keep=el('lyrics').value&&!el('lyrics').dataset.auto;own=keep?el('lyrics').value:'';
- sel.replaceChildren(...matches.map((m,i)=>new Option(m.artist+' - '+m.title+' ('+time(m.duration)+
-  (m.album?', '+m.album:'')+')',i)));
- if(keep){sel.prepend(new Option('Your lyrics (kept)',-1));sel.value=-1}else use(matches[0]);
- sel.hidden=false;msg.textContent='Read the lyrics through and fix anything that differs from your recording.'}
-sel.onchange=()=>{if(matches[sel.value])use(matches[sel.value]);else{el('lyrics').value=own;delete el('lyrics').dataset.auto}};
+ const lyrics=el('lyrics');
+ // a match that is not certainly this recording is left for the uploader to pick
+ if(lyrics.dataset.auto&&!matches[0].exact){lyrics.value='';delete lyrics.dataset.auto}
+ const keep=lyrics.value&&!lyrics.dataset.auto;own=keep?lyrics.value:'';
+ const take=!keep&&matches[0].exact;
+ list.replaceChildren(...(keep?[row(-1,'Your lyrics (kept)',true)]:[]),...matches.map((m,i)=>
+  row(i,m.artist+' - '+m.title+' ('+time(m.duration)+(m.album?', '+m.album:'')+')',take&&!i)));
+ if(take)use(matches[0]);
+ list.hidden=take&&matches.length===1;
+ msg.textContent=keep||take?'Read the lyrics through and fix anything that differs from your recording.':
+  'Not certain these are your song. Pick one from the list, or paste the lyrics.'}
+// no form owns the radio buttons, so they are not sent with the job
+function row(i,text,checked){
+ const l=document.createElement('label'),r=document.createElement('input');
+ r.type='radio';r.name='match';r.value=i;r.checked=checked;r.setAttribute('form','none');
+ l.append(r,text);return l}
+list.onchange=e=>{const m=matches[e.target.value];if(m)use(m);else{el('lyrics').value=own;delete el('lyrics').dataset.auto}};
 document.getElementById('find').onclick=find;
 // The access key comes from ?key= or its field, and goes on to the list.
 const link=()=>{const k=el('key').value;document.getElementById('list').href='list'+(k?'?key='+encodeURIComponent(k):'')};
