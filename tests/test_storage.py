@@ -158,3 +158,16 @@ def test_how_much_of_the_limit_is_used(tmp_path, monkeypatch):
         assert empty == {"used": 0, "limit": 40_000_000_000}
         made(c)
         assert 2 * MB < c.get("/storage").json()["used"] < 3 * MB
+
+
+def test_an_upload_makes_room_at_once(tmp_path, monkeypatch):
+    held = Held()
+    with open_app(tmp_path, monkeypatch, run=held.run) as c:
+        done = made(c, "a")
+        running = upload(c, "held").json()["id"]
+        assert held.started.wait(5)
+        limit(c, 0.003)
+        upload(c, "next")  # nothing has ended since the limit was passed
+        assert kept(c, done) == [False]
+        held.release.set()
+        wait(c, running)

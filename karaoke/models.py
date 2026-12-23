@@ -7,13 +7,29 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import NamedTuple
 
 DEMUCS_MODEL = os.environ.get("KARAOKE_DEMUCS_MODEL", "htdemucs")  # which Demucs the default choice runs
-# short name: (file that audio-separator knows it by, name in a karaoke's details)
-ROFORMERS = {
-    "kim": ("vocals_mel_band_roformer.ckpt", "Kim Mel-Band RoFormer"),
-    "duality": ("melband_roformer_instvox_duality_v2.ckpt", "InstVoc Duality v2"),
+
+
+class Model(NamedTuple):
+    """One choice of separation model."""
+
+    name: str  # in a karaoke's details
+    file: str | None = None  # what audio-separator knows a RoFormer model by; None is Demucs
+
+    @property
+    def roformer(self) -> bool:
+        """One of the better, much slower models, rather than Demucs."""
+        return self.file is not None
+
+
+MODELS = {  # by short name
+    "htdemucs": Model(DEMUCS_MODEL),
+    "kim": Model("Kim Mel-Band RoFormer", "vocals_mel_band_roformer.ckpt"),
+    "duality": Model("InstVoc Duality v2", "melband_roformer_instvox_duality_v2.ckpt"),
 }
+ROFORMER_FILES = tuple(m.file for m in MODELS.values() if m.roformer)
 
 
 def roformer_dir() -> Path:
@@ -34,7 +50,7 @@ def fetch() -> None:
     MMS_FA.get_model()  # the alignment model
     roformer_dir().mkdir(parents=True, exist_ok=True)
     engine = Separator(model_file_dir=str(roformer_dir()))
-    for file, _ in ROFORMERS.values():
+    for file in ROFORMER_FILES:
         engine.download_model_and_data(file)
 
 

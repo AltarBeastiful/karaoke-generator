@@ -12,6 +12,7 @@ import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
+from karaoke import media
 from karaoke.api import create_app
 
 from .test_api import wait
@@ -61,7 +62,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
     stub_the_rest(monkeypatch)
     separator, remote = StandIn(), FakeModal()
-    with TestClient(create_app(tmp_path, separator=separator, remote=remote)) as c:
+    with TestClient(create_app(tmp_path, separator=separator, modal_function=remote)) as c:
         c.separator, c.remote, c.data = separator, remote, tmp_path
         yield c
         remote.hold = False
@@ -167,3 +168,47 @@ def test_separating_again_says_where_the_new_tracks_were_made(client):
     done, step = again("kim")
     assert done["separation_fallback"] == "RuntimeError: gone"
     assert (step["where"], step["fallback"]) == ("server", "RuntimeError: gone")
+
+
+def broken(*a, **k):
+    raise RuntimeError("no disk")
+
+
+def test_why_modal_was_not_used_is_said_even_if_a_later_step_fails(client, monkeypatch):
+    client.remote.error = RuntimeError("no")
+    monkeypatch.setattr(media, "render_video", broken)
+    j = made(client, model="kim")
+    assert j["status"] == "failed"
+    assert j["separation_fallback"] == "RuntimeError: no"
+
+
+def test_separating_again_keeps_why_across_a_failed_render_and_a_retry(client, monkeypatch):
+    j = made(client)
+    render = media.render_video
+
+    def again():
+        assert client.post(f"/jobs/{j['id']}/separate", data={"model": "kim"}).status_code == 202
+        return wait(client, j["id"])
+
+    client.remote.error = RuntimeError("no")
+    monkeypatch.setattr(media, "render_video", broken)
+    failed = again()
+    assert failed["status"] == "failed" and failed["separation_fallback"] == "RuntimeError: no"
+
+    monkeypatch.setattr(media, "render_video", render)
+    done = again()  # takes the tracks of the first try from the cache
+    step = separation(client, done)
+    assert done["separation_fallback"] == step["fallback"] == "RuntimeError: no"
+    assert (step["cached"], step["where"]) == (True, "server")
+
+
+def test_remaking_cleared_tracks_updates_the_details(client):
+    client.remote.error = RuntimeError("no")
+    j = made(client, model="kim")
+    client.remote.error = None
+    run_out_of_room(client)
+    assert client.get(f"/jobs/{j['id']}/player").status_code == 200
+    done = wait(client, j["id"])
+    step = separation(client, done)
+    assert step["where"] == "modal" and "fallback" not in step
+    assert done["separation_fallback"] is None

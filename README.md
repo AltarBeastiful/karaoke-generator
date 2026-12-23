@@ -119,7 +119,7 @@ Stems are cached by model and a hash of the decoded audio, so re-timing or re-st
 
 Everything in the data folder counts towards a limit of 40 GB (`KARAOKE_STORAGE_GB`), and the list shows how much of it is used. Vocals and instrumental are kept while there is room. When there is not, they are cleared: those made by `htdemucs` first, then those of Kim and Duality, the least recently used first within each. Those of queued and running karaoke are left alone. Opening the preview of a cleared karaoke makes them again with the same model. Videos, uploaded songs and timing are never removed automatically; once they alone reach the limit, new uploads are refused until you delete a karaoke. A failed karaoke with no video is still removed after 7 days.
 
-Each full run also writes `making.json` beside the timing document: the app version and, per step, its duration and model, and for the separation where it ran. Re-rendering and rebuilding leave it alone.
+Each full run also writes `making.json` beside the timing document: the app version and, per step, its duration and model, and for the separation where it ran. Re-rendering leaves it alone; separating again and remaking cleared tracks replace the separation step.
 
 ## The timing document and the review list
 

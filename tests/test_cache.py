@@ -297,7 +297,7 @@ def separating(tmp_path, monkeypatch):
     monkeypatch.setattr(media, "decode", lambda src, dst, limit: dst.write_bytes(src.read_bytes()) and 10.0)
     monkeypatch.setattr(separation, "separate", from_cache)
 
-    def run(d, cache_dir, progress, lock=None, separator=None):
+    def run(d, cache_dir, progress, lock=None, separator=None, **modal):
         pipeline.separate_song(d, cache_dir, progress, lock)
         (d / "karaoke.mp4").write_bytes(b"mp4")
         return {"review": [], "changes": []}

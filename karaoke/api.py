@@ -43,9 +43,8 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from . import details, finder, media, pipeline, record, review, separate, subtitles, timing, web
-from . import remote as modal_remote
-from .jobs import ACTIVE, MIX, REBUILD, RENDER, RUN, SEPARATE, STEM_KEY, STEMS, JobStore
+from . import details, finder, media, pipeline, record, remote, review, separate, subtitles, timing, web
+from .jobs import ACTIVE, MIX, REBUILD, RENDER, RUN, SEPARATE, STEMS, JobStore
 from .lyrics import LyricsError, parse
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif"}
@@ -72,19 +71,25 @@ COOKIE = "karaoke_key"
 def create_app(data_dir: str | Path | None = None, run: Runner | None = None, rerender: Runner | None = None,
                fetch_lyrics: Callable | None = None,
                clean_every: float = 3600, rebuild: Runner | None = None,
-               separator: separate.Separator | None = None, remote=None) -> FastAPI:
+               separator: separate.Separator | None = None, modal_function=None) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
     store = JobStore(data, failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")),
                      max_bytes=float(os.environ.get("KARAOKE_STORAGE_GB", "40")) * 1e9)
 
-    if remote := remote or modal_remote.from_env():
-        separator = modal_remote.OnModal(remote, separator or separate.run_model)
+    if function := modal_function or remote.from_env():
+        separator = remote.OnModal(function, separator or separate.run_model)
 
-    def note_fallback(job_id, origin):
-        store.update(job_id, separation_fallback=origin.get("fallback"))
+    def about_modal(job_id) -> dict:
+        """What a separation of this karaoke is given about Modal: see `pipeline.separate_song`."""
+        return {"tried": store.get(job_id).get("fallback_key"),
+                "fell_back": lambda key, why: store.update(job_id, separation_fallback=why, fallback_key=key)}
+
+    def note_fallback(job_id, step):
+        """The tracks are now those of this separation step: say why they are not from Modal, if so."""
+        store.update(job_id, separation_fallback=step.get("fallback"))
 
     def default_run(job_id, d, progress):
-        doc = pipeline.run(d, store.cache_dir, progress, lock=store.lock, separator=separator)
+        doc = pipeline.run(d, store.cache_dir, progress, lock=store.lock, separator=separator, **about_modal(job_id))
         store.update(job_id, review=doc["review"], changes=doc["changes"],
                      review_skipped=review.skipped(doc["changes"]))
         steps = (record.load(d) or {}).get("steps", [])
@@ -95,13 +100,15 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         pipeline.render(d, doc, progress=progress)
 
     def default_rebuild(job_id, d, progress):
-        pipeline.separate_song(d, store.cache_dir, progress, lock=store.lock, separator=separator)
-        note_fallback(job_id, separate.origin(store.cache_dir / (d / STEM_KEY).read_text()))
+        step = pipeline.rebuild(d, store.cache_dir, progress, lock=store.lock, separator=separator,
+                                **about_modal(job_id))
+        note_fallback(job_id, step)
 
     def separate_again(job_id, d, progress):
         made = pipeline.separate_again(d, store.cache_dir, store.get(job_id)["separate_model"], progress,
                                        lock=store.lock, separator=separator,
-                                       switched=lambda opts: store.update(job_id, options=opts.to_dict()))
+                                       switched=lambda opts: store.update(job_id, options=opts.to_dict()),
+                                       **about_modal(job_id))
         note_fallback(job_id, made)
 
     actions = {RUN: run or default_run, RENDER: rerender or default_rerender,
@@ -298,6 +305,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         store.save({"id": job_id, "status": "queued", "created": now, "updated": now, "options": opts.to_dict(),
                     "filename": Path(audio.filename).name})
         store.submit(job_id, RUN, actions[RUN])
+        await run_in_threadpool(store.make_room)
         return public(store.get(job_id), request)
 
     @app.get("/jobs", dependencies=[Depends(auth)])

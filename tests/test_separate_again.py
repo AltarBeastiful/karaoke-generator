@@ -185,3 +185,26 @@ def test_the_preview_points_at_audio_the_browser_has_not_cached(client):
     after = client.get(f"/jobs/{job_id}/player").text
     for name in ("instrumental.wav", "mix.wav"):
         assert f"{name}?v=htdemucs" in before and f"{name}?v=kim" in after
+
+
+def entries(client):
+    return sorted(p.name.split("-")[0] for p in (client.data / "stems").iterdir())
+
+
+def test_deleting_frees_the_tracks_of_the_models_it_had_before(client):
+    job_id = made(client)
+    redone(client, job_id, "kim")
+    redone(client, job_id, "duality")
+    assert client.delete(f"/jobs/{job_id}").status_code == 204
+    assert entries(client) == []
+
+
+def test_deleting_keeps_the_earlier_tracks_another_karaoke_uses(client):
+    job_id, other = made(client), made(client)  # the same song: one cache entry
+    redone(client, job_id, "kim")
+    assert client.delete(f"/jobs/{job_id}").status_code == 204
+    assert entries(client) == ["htdemucs"]
+    redone(client, other, "duality")
+    third = made(client)  # takes the entry `other` has moved away from
+    assert client.delete(f"/jobs/{third}").status_code == 204
+    assert entries(client) == ["duality", "htdemucs"]  # `other` can still go back to it

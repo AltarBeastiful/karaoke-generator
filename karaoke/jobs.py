@@ -26,6 +26,7 @@ DECODED = "song.wav"  # the decoded copy of the upload, only needed while proces
 STEMS = ("instrumental.wav", "vocals.wav")  # cached: cleared when space runs out, rebuilt when needed
 MIX = "mix.wav"  # the two stems as one track, for the editor: made on demand, cleared with them
 STEM_KEY = "stems.key"  # names the shared cache entry the karaoke's stems came from
+STEM_KEYS = "stems.used"  # every entry it has had tracks from, one to a line: see note_stem_key
 NEW = "new"  # where separating again makes what will replace the tracks and the video
 RUN = "run"  # the actions: the whole pipeline,
 RENDER = "render"  # the video again after a timing edit,
@@ -45,6 +46,20 @@ class _Queued(NamedTuple):
 def _outcome(job: dict) -> dict:
     """How the karaoke's last processing ended, to be put back later."""
     return {k: job.get(k) for k in ("status", "action", "error")}
+
+
+def stem_keys(job_dir: Path) -> set[str]:
+    """The cache entries the karaoke has had tracks from, or is being given them from."""
+    keys = set()
+    for name in (STEM_KEYS, STEM_KEY):
+        if (job_dir / name).exists():
+            keys.update((job_dir / name).read_text().split())
+    return keys
+
+
+def note_stem_key(job_dir: Path, key: str) -> None:
+    """Remember an entry before the karaoke is given its tracks, so that deleting it can free every one."""
+    (job_dir / STEM_KEYS).write_text("\n".join(sorted(stem_keys(job_dir) | {key})))
 
 
 class _Running:
@@ -118,9 +133,11 @@ class JobStore:
         with self.lock:
             if self.get(job_id)["status"] in ACTIVE:
                 raise RuntimeError("this karaoke is still running")
-            entry = self._stem_entry(job_id)
+            entries = self._entries(job_id)
             shutil.rmtree(self.dir(job_id))
-            if entry and not any(self._needs(other, entry) for other in self.list()):
+            for other in self.list():
+                entries -= self._entries(other["id"])
+            for entry in entries:
                 shutil.rmtree(entry, ignore_errors=True)
 
     def clean_up(self, now: float | None = None) -> None:
@@ -162,19 +179,24 @@ class JobStore:
         return next((e for e in self.cache_dir.iterdir()
                      if (e / STEMS[0]).exists() and mine.samefile(e / STEMS[0])), None)
 
-    def _needs(self, job: dict, entry: Path) -> bool:
-        """Whether the karaoke holds the entry's stems, or is being processed and may be about to."""
-        holds = job["status"] in ACTIVE or (self.dir(job["id"]) / STEMS[0]).exists()
-        return holds and entry in (self._stem_entry(job["id"]), self._new_entry(job["id"]))
+    def _entries(self, job_id: str) -> set[Path]:
+        """Every cache entry the karaoke may use: its tracks now, and those it could go back to."""
+        entries = {self.cache_dir / key for key in stem_keys(self.dir(job_id))}
+        if current := self._stem_entry(job_id):
+            entries.add(current)
+        return entries
 
-    def _new_entry(self, job_id: str) -> Path | None:
-        """The cache entry of the stems that separating again is about to give the karaoke."""
-        key = self.dir(job_id) / NEW / STEM_KEY
-        return self.cache_dir / key.read_text() if key.exists() else None
+    def make_room(self) -> None:
+        """Make room for what has just been stored. Failing that, the hourly clean-up tries again."""
+        with self.lock:
+            try:
+                self._make_room()
+            except Exception:
+                logging.getLogger(__name__).exception("could not make room")
 
     def _make_room(self) -> None:
         """Called with the lock held. While everything stored is over the limit, clear vocals and
-        instrumental: the current model's before the better models', the least recently used first."""
+        instrumental: htdemucs' (the default) before the better models', the least recently used first."""
         if self.used() <= self.max_bytes:
             return
         jobs = self.list()
@@ -185,11 +207,11 @@ class JobStore:
 
         def order(item):
             path, holders = item
-            model = holders[0].get("options", {}).get("model") if path.parent == self.jobs_dir \
-                else path.name.split("-")[0]
+            model = holders[0].get("options", {}).get("model", separate.DEFAULT) if path.parent == self.jobs_dir \
+                else separate.model_of_key(path.name)
             # karaoke saved before "used" existed count from their last change
             last = max((j.get("used", j.get("updated", 0)) for j in holders), default=None)
-            return model in separate.ROFORMERS, path.stat().st_mtime if last is None else last
+            return separate.MODELS[model].roformer, path.stat().st_mtime if last is None else last
 
         for path, holders in sorted(((p, h) for p, h in tracks.items() if p.exists()), key=order):
             if any(j["status"] in ACTIVE for j in holders):
@@ -299,10 +321,7 @@ class JobStore:
             trace = traceback.format_exc()[-2000:] if os.environ.get("KARAOKE_DEBUG") else None
         with self.lock:
             self._running = None
-            try:  # before the karaoke reports that it ended; it still counts as running, so its own stay
-                self._make_room()
-            except Exception:  # the hourly clean-up tries again
-                logging.getLogger(__name__).exception("could not make room")
+            self.make_room()  # before the karaoke reports that it ended; it still counts as running, so its own stay
             if stopped:
                 self._end_cancelled(job_id)
             elif error:

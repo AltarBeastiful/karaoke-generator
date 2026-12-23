@@ -40,15 +40,16 @@ class OnModal:
         self.function, self.local = function, local
 
     def __call__(self, song_wav: Path, model: str, report=None):
-        if model not in separate.ROFORMERS:
+        if not separate.MODELS[model].roformer:
             return self.local(song_wav, model, report)
         try:
-            return (*self._there(song_wav, model), {"where": "modal"})
+            return separate.Separated(*self._there(song_wav, model), {"where": "modal"})
         except Exception as e:  # not a cancellation, which is no Exception
             logging.getLogger(__name__).warning("separation on Modal failed", exc_info=True)
             why = " ".join(f"{type(e).__name__}: {e}".split()).rstrip(":")[:200]
         cancel.check()
-        return (*self.local(song_wav, model, report), {"where": "server", "fallback": why})
+        here = separate.Separated(*self.local(song_wav, model, report))
+        return here._replace(origin={"where": "server", "fallback": why})
 
     def _there(self, song_wav: Path, model: str):
         audio, sr = sf.read(song_wav, dtype="int16", always_2d=True)

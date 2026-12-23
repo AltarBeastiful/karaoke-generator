@@ -1,8 +1,8 @@
 """The making record: how one karaoke was made, in making.json beside its timing document.
 
 A full run of the pipeline writes it, and rewrites it after each step, so a failed
-karaoke keeps the steps that finished. Separating again replaces its separation step.
-Re-rendering and rebuilding the stems leave it alone.
+karaoke keeps the steps that finished. Separating again, and remaking cleared tracks, replace
+its separation step. Re-rendering leaves it alone.
 """
 from __future__ import annotations
 
@@ -36,6 +36,17 @@ def app_version() -> str:
 VERSION = app_version()  # of the code that is running, whatever is checked out later
 
 
+@contextmanager
+def step(name: str, model: str | None = None, ai: bool = False):
+    """The entry for one step, timed if it finishes. The block may add to it."""
+    entry = {"name": name, "ai": ai or model is not None}
+    if model is not None:
+        entry["model"] = model
+    t0 = time.monotonic()
+    yield entry
+    entry["seconds"] = round(time.monotonic() - t0, 3)
+
+
 class Record:
     def __init__(self, job_dir: Path):
         """Start afresh: what an earlier run of this karaoke recorded no longer describes it."""
@@ -47,12 +58,8 @@ class Record:
     @contextmanager
     def step(self, name: str, model: str | None = None, ai: bool = False):
         """Time one step, and record it if it finishes. The block may add to the entry it is given."""
-        entry = {"name": name, "ai": ai or model is not None}
-        if model is not None:
-            entry["model"] = model
-        t0 = time.monotonic()
-        yield entry
-        entry["seconds"] = round(time.monotonic() - t0, 3)
+        with step(name, model, ai) as entry:
+            yield entry
         self.steps.append(entry)
         self._write()
 
@@ -65,13 +72,12 @@ class Record:
         _save(self.path, {"version": VERSION, "timed": self.has_timing, "steps": self.steps})
 
 
-def separated_again(job_dir: Path, model: str, seconds: float, cached: bool, origin: dict) -> None:
-    """Put the new separation in the place of the recorded one. Does nothing without a record."""
+def replace(job_dir: Path, entry: dict) -> None:
+    """Put a step in the place of the recorded one of its name. Does nothing without a record."""
     making = load(job_dir)
     if not making:
         return
-    step = {"name": "separate", "ai": True, "model": model, "cached": cached, "seconds": seconds, **origin}
-    making["steps"] = [step if s["name"] == "separate" else s for s in making["steps"]]
+    making["steps"] = [entry if s["name"] == entry["name"] else s for s in making["steps"]]
     _save(job_dir / FILE, making)
 
 

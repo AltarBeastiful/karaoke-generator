@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import time
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
@@ -19,7 +18,7 @@ from typing import Callable, ContextManager
 
 from . import media, record, separate, subtitles, timing
 from . import lyrics as lyr
-from .jobs import MIX, NEW, STEM_KEY, STEMS
+from .jobs import MIX, NEW, STEM_KEY, STEMS, note_stem_key
 
 MAX_SECONDS = float(os.environ.get("KARAOKE_MAX_SECONDS", str(12 * 60)))
 
@@ -87,12 +86,16 @@ def _silent(stage: str, fraction: float | None = None) -> None:
 def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = _silent,
                   lock: ContextManager | None = None,
                   separator: separate.Separator | None = None,
-                  model: str | None = None, out: Path | None = None) -> tuple[float, bool]:
+                  model: str | None = None, out: Path | None = None, tried: str | None = None,
+                  fell_back: Callable[[str, str], None] | None = None) -> tuple[float, dict]:
     """Put instrumental.wav and vocals.wav in job_dir, from the uploaded song and with the model in its options.
 
     Separating again names another `model`, and an `out` folder for the tracks to wait in.
 
-    Returns its duration and whether the stems came from the cache.
+    Returns its duration, and how the tracks were made: whether they came from the cache, where they were
+    made, and why not on Modal if it was tried for them. `fell_back(entry name, why)` is told that at once,
+    so that it is known even if a later step fails; `tried` is the entry name this karaoke was last told of,
+    so that trying again, from the cache, still says why.
 
     `lock` is the one deletion holds, so that the cache entry is claimed either before it looks or after it is done.
     """
@@ -106,6 +109,7 @@ def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = _silent,
         progress("separating")
         with lock or nullcontext():
             key = separate.cache_key(song, model)
+            note_stem_key(job_dir, key)
             (out / STEM_KEY).write_text(key)
         cached = separate.is_cached(cache_dir / key)
         inst, voc = separate.separate(song, cache_dir, model, report=lambda f: progress("separating", f),
@@ -114,21 +118,16 @@ def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = _silent,
         _link(voc, out / "vocals.wav")
     finally:
         song.unlink(missing_ok=True)
-    return duration, cached
-
-
-def _origin(cache_dir: Path, job_dir: Path, cached: bool) -> dict:
-    """Where the tracks named in job_dir were made, and why not on Modal if this run tried there."""
-    if not (job_dir / STEM_KEY).exists():
-        return {}
-    origin = separate.origin(cache_dir / (job_dir / STEM_KEY).read_text())
-    if cached:
-        origin.pop("fallback", None)  # this run did not try
-    return origin
+    made = {"cached": cached, **separate.origin(cache_dir / key)}
+    if cached and key != tried:
+        made.pop("fallback", None)  # this karaoke did not try
+    if "fallback" in made and fell_back:
+        fell_back(key, made["fallback"])
+    return duration, made
 
 
 def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
-        lock: ContextManager | None = None, separator: separate.Separator | None = None) -> dict:
+        lock: ContextManager | None = None, separator: separate.Separator | None = None, **modal) -> dict:
     """Run the whole pipeline in job_dir (which holds input.*, lyrics.txt, options.json)."""
     import soundfile as sf
 
@@ -140,8 +139,8 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
     changes: list[dict] = []
 
     with making.step("separate", separate.model_name(opts.model)) as step:
-        duration, step["cached"] = separate_song(job_dir, cache_dir, progress, lock, separator)
-        step.update(_origin(cache_dir, job_dir, step["cached"]))
+        duration, made = separate_song(job_dir, cache_dir, progress, lock, separator, **modal)
+        step.update(made)
 
     if opts.llm_review:
         from . import review
@@ -182,12 +181,12 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
 
 def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progress = _silent,
                    lock: ContextManager | None = None, separator: separate.Separator | None = None,
-                   switched: Callable[[Options], None] = lambda opts: None) -> dict:
+                   switched: Callable[[Options], None] = lambda opts: None, **modal) -> dict:
     """New tracks by another model, and the video again with them. The timing is not touched.
 
     Both are made in a folder of their own and take the place of the earlier ones together, at the end:
     a failure or a cancel leaves the karaoke as it was. `switched` is told the new options under `lock`.
-    Returns where the new tracks were made (see `_origin`).
+    Returns the new separation step. `modal` is `tried` and `fell_back`, as for `separate_song`.
     """
     opts = replace(Options.load(job_dir), model=model).check()
     doc = json.loads((job_dir / "timing.json").read_text(encoding="utf-8"))
@@ -195,12 +194,11 @@ def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progres
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir()
     try:
-        t0 = time.monotonic()
-        _, cached = separate_song(job_dir, cache_dir, progress, lock, separator, model=model, out=new)
-        seconds = round(time.monotonic() - t0, 3)
+        with record.step("separate", separate.model_name(model)) as step:
+            _, made = separate_song(job_dir, cache_dir, progress, lock, separator, model=model, out=new, **modal)
+        step.update(made)
         for image in job_dir.glob("background_upload.*"):
             _link(image, new / image.name)
-        origin = _origin(cache_dir, new, cached)
         render(new, doc, opts, progress)
         with lock or nullcontext():
             for name in (*STEMS, STEM_KEY, "background.png", "karaoke.ass", "karaoke.mp4"):
@@ -209,11 +207,21 @@ def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progres
             (job_dir / MIX).unlink(missing_ok=True)
             (new / "options.json").write_text(json.dumps(opts.to_dict(), indent=1))
             (new / "options.json").replace(job_dir / "options.json")
-            record.separated_again(job_dir, separate.model_name(model), seconds, cached, origin)
+            record.replace(job_dir, step)
             switched(opts)
     finally:
         shutil.rmtree(new, ignore_errors=True)
-    return origin
+    return step
+
+
+def rebuild(job_dir: Path, cache_dir: Path, progress: Progress = _silent, lock: ContextManager | None = None,
+            separator: separate.Separator | None = None, **modal) -> dict:
+    """Make cleared tracks again, with the model in the options, and record how. Returns that step."""
+    with record.step("separate", separate.model_name(Options.load(job_dir).model)) as step:
+        _, made = separate_song(job_dir, cache_dir, progress, lock, separator, **modal)
+    step.update(made)
+    record.replace(job_dir, step)
+    return step
 
 
 def write_timing(job_dir: Path, doc: dict) -> None:

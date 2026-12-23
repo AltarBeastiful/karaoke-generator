@@ -12,7 +12,7 @@ from pathlib import Path
 
 import modal
 
-from .models import ROFORMERS
+from .models import ROFORMER_FILES
 from .remote import APP, FUNCTION
 
 MODELS = "/models"
@@ -27,7 +27,7 @@ image = (
     # the models are part of the image, so a call downloads nothing; fetched by command line,
     # so that a change to this package does not fetch them again
     .run_commands(f"mkdir -p {MODELS}", *(f"audio-separator --model_filename {file} --model_file_dir {MODELS}"
-                                          " --download_model_only" for file, _ in ROFORMERS.values()))
+                                          " --download_model_only" for file in ROFORMER_FILES))
     .add_local_python_source("karaoke")
 )
 app = modal.App(APP, image=image)
@@ -36,7 +36,6 @@ app = modal.App(APP, image=image)
 @app.function(name=FUNCTION, gpu=GPU, timeout=1800, retries=0, scaledown_window=10)
 def run(audio: bytes, model: str) -> dict:
     """FLAC of the song in; FLAC of the vocals and of the instrumental out."""
-    import numpy as np
     import soundfile as sf
 
     from . import separate
@@ -47,9 +46,7 @@ def run(audio: bytes, model: str) -> dict:
         samples, sr = sf.read(io.BytesIO(audio), dtype="int16", always_2d=True)
         sf.write(song, samples, sr, subtype="PCM_16")
         vocals, instrumental, rate = separate.run_model(song, model)
-    peak = max(np.abs(vocals).max(), np.abs(instrumental).max())
-    if peak > 0.99:  # FLAC would clip it; the server rescales the same way
-        vocals, instrumental = vocals * (0.99 / peak), instrumental * (0.99 / peak)
+    vocals, instrumental = separate.rescaled(vocals, instrumental)  # FLAC would clip it
     out = {}
     for name, track in (("vocals", vocals), ("instrumental", instrumental)):
         packed = io.BytesIO()
