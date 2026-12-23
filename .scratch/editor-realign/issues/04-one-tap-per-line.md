@@ -4,11 +4,15 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Spec: [../spec.md](../spec.md)
 
-- [ ] One press sets the start of the selected word's line's first word and selects the next line's first word
-- [ ] Overtaken words are pushed and flagged; the reaction correction applies
-- [ ] One press is one undo step
-- [ ] The button is in the panel and in the phone's bottom buttons, and the list of keyboard controls names L
+- [x] One press sets the start of the selected word's line's first word and selects the next line's first word
+- [x] Overtaken words are pushed and flagged; the reaction correction applies
+- [x] One press is one undo step
+- [x] The button is in the panel and in the phone's bottom buttons, and the list of keyboard controls names L
+
+## Answer
+
+Built on branch `editor-realign` and merged into `main`, with the code review fixes in c6cd427.
