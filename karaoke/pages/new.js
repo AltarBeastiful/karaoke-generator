@@ -7,7 +7,8 @@ const FOUND = ['title', 'artist', 'lyrics'];
 let matches = [], asked = 0, own = '';
 FOUND.forEach(n => el(n).addEventListener('input', () => delete el(n).dataset.auto));
 const fill = (n, v) => { const i = el(n); if (v && (!i.value || i.dataset.auto)) { i.value = v; i.dataset.auto = 1; } };
-const use = m => { el('lyrics').value = m.lyrics; el('lyrics').dataset.auto = 1; };
+// a match also names the artist, where the file did not; what was typed stays
+const use = m => { el('lyrics').value = m.lyrics; el('lyrics').dataset.auto = 1; fill('artist', m.artist); };
 const time = s => s ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '?';
 async function find() {
   const n = ++asked, fd = new FormData(), file = el('audio').files[0];

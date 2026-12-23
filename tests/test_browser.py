@@ -1087,6 +1087,19 @@ def test_an_uncertain_match_waits_to_be_picked(page, serve):
     expect(lyrics).to_have_value("other words")
 
 
+def test_picking_a_match_gives_the_song_its_artist(page, serve):
+    app = serve()
+    page.goto(app.url + "/new")
+    title, artist = page.locator("[name=title]"), page.locator("[name=artist]")
+
+    # no tags and no "Artist - Title" name: only the match knows the artist
+    page.locator("[name=audio]").set_input_files({"name": "Song.mp3", "mimeType": "audio/mpeg", "buffer": b"ID3fake"})
+    expect(title).to_have_value("Song")
+    expect(artist).to_have_value("")
+    page.locator("#matches").get_by_label(", One)").check()
+    expect(artist).to_have_value("Band")
+
+
 def test_a_cleared_karaoke_is_rebuilt_and_the_preview_carries_on(serve, page):
     app = serve()
     app.store.clean_up(now=time.time() + 31 * 24 * 3600)
