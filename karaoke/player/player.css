@@ -120,7 +120,7 @@
   #pending button{min-height:44px}
   #as-saved{width:100%;text-align:center}
   /* the first row is shared with the Back to preview button only */
-  #selected{order:-1;width:calc(100% - 165px);margin-right:165px;min-height:40px;display:flex;align-items:center}
+  #selected{order:-1;width:calc(100% - 175px);margin-right:175px;min-height:40px;display:flex;align-items:center}
   #tools label{margin:0}
   #tools button{min-height:44px;min-width:44px}
   #speeds button{flex:none}
@@ -148,7 +148,8 @@
   .line{gap:6px 4px;margin:8px 0} .line button{padding:5px 6px}
  }
  /* a phone held upright: the count, without its last words, shares the row of the flagged words */
- @media (max-width:500px){ #tools #flags{flex:1 1 0;min-width:5em;line-height:1.2} #count .long{display:none} }
+ @media (max-width:500px){ #tools #flags{flex:1 1 0;min-width:5em;line-height:1.2} #count .long{display:none}
+  #wave-switch span{display:none} #wave-switch{text-transform:capitalize} }
  /* a very narrow one: the flagged words leave theirs out too */
  @media (max-width:359px){
   #tools{padding:8px;margin:0 -12px 12px;column-gap:4px}
@@ -165,7 +166,7 @@
     name, which the timeline shows */
  @media (max-width:500px) and (max-height:600px) and (pointer:coarse){
   #tools #selected{display:none}
-  #tools label{order:-1;width:calc(100% - 165px);margin-right:165px;min-height:44px;font-size:13px}
+  #tools label{order:-1;width:calc(100% - 175px);margin-right:175px;min-height:44px;font-size:13px}
   #tools #timeline{row-gap:4px}
   /* one row for the sound and the unsaved count: "Sound wave" is cut to "Wave", and the flagged words get a
      thin row of their own, after that one */
