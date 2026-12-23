@@ -4,10 +4,14 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Each entry has its own revert
-- [ ] A tap and the words it pushed are one entry
-- [ ] When other words must revert too, to keep order and the minimum distance, the entry names them before the click
-- [ ] A revert can be undone; Undo still takes back one action at a time
-- [ ] Browser tests cover a plain revert, a pushed group, a dependent revert, and what is then saved
+- [x] Each entry has its own revert
+- [x] A tap and the words it pushed are one entry
+- [x] When other words must revert too, to keep order and the minimum distance, the entry names them before the click
+- [x] A revert can be undone; Undo still takes back one action at a time
+- [x] Browser tests cover a plain revert, a pushed group, a dependent revert, and what is then saved
+
+## Answer
+
+Each entry has its own revert; actions that share a word are one entry.

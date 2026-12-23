@@ -1,6 +1,6 @@
 # Timing editor redesign: clear controls, visible unsaved changes and a timeline
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 

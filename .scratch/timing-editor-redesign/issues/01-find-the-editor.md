@@ -4,11 +4,15 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Every karaoke with a Preview link also has a pencil icon link, named "Edit timing" on hover and to screen readers
-- [ ] The pencil icon opens the page in edit mode; Preview still opens the plain preview
-- [ ] "N to check" opens the editor when the karaoke has a player page
-- [ ] With an access key set, the pencil icon works like the Preview link
-- [ ] The top-right button label follows the mode, and going back keeps unsaved changes without asking
-- [ ] Browser tests cover both links and the label
+- [x] Every karaoke with a Preview link also has a pencil icon link, named "Edit timing" on hover and to screen readers
+- [x] The pencil icon opens the page in edit mode; Preview still opens the plain preview
+- [x] "N to check" opens the editor when the karaoke has a player page
+- [x] With an access key set, the pencil icon works like the Preview link
+- [x] The top-right button label follows the mode, and going back keeps unsaved changes without asking
+- [x] Browser tests cover both links and the label
+
+## Answer
+
+Pencil link and "N to check" open the page with #edit; the top-right button label follows the mode.

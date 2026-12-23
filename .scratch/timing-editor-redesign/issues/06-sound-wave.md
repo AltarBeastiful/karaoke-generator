@@ -4,10 +4,14 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A new route returns one peak loudness value of the vocals per 10 ms, and asks for the access key like a karaoke's other routes
-- [ ] A missing vocals file gives a clear error, and the timeline then works without the wave
-- [ ] The page fetches it once and does not download or decode the vocals audio to draw it
-- [ ] A "Sound wave" switch under Playback is on by default and remembered by the browser
-- [ ] API tests cover the length, a silent and a loud stretch, the key and the missing file; a browser test covers the switch
+- [x] A new route returns one peak loudness value of the vocals per 10 ms, and asks for the access key like a karaoke's other routes
+- [x] A missing vocals file gives a clear error, and the timeline then works without the wave
+- [x] The page fetches it once and does not download or decode the vocals audio to draw it
+- [x] A "Sound wave" switch under Playback is on by default and remembered by the browser
+- [x] API tests cover the length, a silent and a loud stretch, the key and the missing file; a browser test covers the switch
+
+## Answer
+
+GET /jobs/{id}/wave returns one peak per 10 ms; drawn behind the blocks, with a remembered switch.
