@@ -10,12 +10,22 @@ const fill = (n, v) => { const i = el(n); if (v && (!i.value || i.dataset.auto))
 // a match also names the artist, where the file did not; what was typed stays
 const use = m => { el('lyrics').value = m.lyrics; el('lyrics').dataset.auto = 1; fill('artist', m.artist); };
 const time = s => s ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '?';
+// nothing the search may fill can be typed in meanwhile; only the latest search ends the wait
+function busy(on) {
+  FOUND.forEach(k => { el(k).inert = on; });
+  $('spin').hidden = !on;
+}
 async function find() {
-  const n = ++asked, fd = new FormData(), file = el('audio').files[0];
+  const n = ++asked;
+  busy(true);
+  try { await search(n); } finally { if (n === asked) busy(false); }
+}
+async function search(n) {
+  const fd = new FormData(), file = el('audio').files[0];
   for (const k of ['title', 'artist']) if (!el(k).dataset.auto) fd.append(k, el(k).value);
   if (file) fd.append('audio', file);
   list.hidden = true;
-  msg.textContent = 'Looking for lyrics...';
+  msg.textContent = '';
   let r, j;
   try {
     r = await fetch('lyrics/search', {method: 'POST', body: fd, headers: headers()});
@@ -31,8 +41,7 @@ async function find() {
   fill('artist', j.artist);
   matches = j.matches;
   if (!matches.length) {
-    msg.textContent = j.title ? 'No lyrics found. Check the title and artist, or paste the lyrics.'
-      : 'Type a title, or choose an audio file.';
+    msg.textContent = j.title ? 'No lyrics found.' : 'No title to search for.';
     return;
   }
   const lyrics = el('lyrics');
@@ -45,8 +54,6 @@ async function find() {
     row(i, m.artist + ' - ' + m.title + ' (' + time(m.duration) + (m.album ? ', ' + m.album : '') + ')', take && !i)));
   if (take) use(matches[0]);
   list.hidden = take && matches.length === 1;
-  msg.textContent = keep || take ? 'Read the lyrics through and fix anything that differs from your recording.'
-    : 'Not certain these are your song. Pick one from the list, or paste the lyrics.';
 }
 // no form owns the radio buttons, so they are not sent with the job
 function row(i, text, checked) {

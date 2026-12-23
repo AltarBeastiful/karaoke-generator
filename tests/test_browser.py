@@ -1163,6 +1163,25 @@ def test_upload_form_finds_lyrics(page, serve):
     expect(lyrics).to_have_value("my own words")
 
 
+def test_the_lyrics_show_a_spinner_while_they_are_looked_for(page, serve):
+    app = serve()
+    held = []
+    page.route(re.compile(r"/lyrics/search$"), held.append)
+    page.goto(app.url + "/new")
+    spinner = page.get_by_role("status", name="Looking for lyrics")
+    fields = [page.locator(f"[name={n}]") for n in ("title", "artist", "lyrics")]
+
+    page.get_by_role("button", name="Find lyrics").click()
+    expect(spinner).to_be_visible()
+    for field in fields:
+        expect(field).to_have_js_property("inert", True)
+
+    held[0].continue_()
+    expect(spinner).to_be_hidden()
+    for field in fields:
+        expect(field).to_have_js_property("inert", False)
+
+
 def test_an_uncertain_match_waits_to_be_picked(page, serve):
     app = serve()
     page.goto(app.url + "/new")
@@ -1170,7 +1189,6 @@ def test_an_uncertain_match_waits_to_be_picked(page, serve):
 
     page.locator("[name=audio]").set_input_files(
         {"name": "Nobody - Song.mp3", "mimeType": "audio/mpeg", "buffer": b"ID3fake"})
-    expect(page.locator("#found")).to_contain_text("Pick one")
     expect(matches.get_by_role("radio")).to_have_count(2)
     expect(lyrics).to_have_value("")
     matches.get_by_label(", Two)").check()

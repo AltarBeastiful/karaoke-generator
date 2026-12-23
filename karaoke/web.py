@@ -37,7 +37,7 @@ def list_html(better: bool) -> str:
 
 def form_html(better: bool) -> str:
     """The form for a new karaoke; `better` as in `list_html`."""
-    note = "High quality and Alternative sound better and take longer." if better else NEEDS_MODAL
+    note = "" if better else NEEDS_MODAL
     html = _FORM_HTML.replace("__NOBETTER__", "" if better else "disabled").replace("__MODELNOTE__", note)
     preferred = 'value="duality"' if better else 'value="htdemucs"'
     return html.replace(preferred, preferred + " checked")

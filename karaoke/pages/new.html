@@ -8,7 +8,7 @@
 <form id="keyform" hidden><label for="key">API key</label><input id="key" type="password" autocomplete="current-password"><button>Use key</button></form>
 <form id="f" class="cols">
  <div class="stack">
-  <label class="drop" id="drop"><b id="songname">Choose a song</b><span class="sm muted">or drop it here</span><input class="vh" type="file" name="audio" accept="audio/*" required></label>
+  <label class="drop" id="drop"><b id="songname">Choose a song</b><input class="vh" type="file" name="audio" accept="audio/*" required></label>
   <div class="two"><label class="f">Title<input name="title"></label><label class="f">Artist<input name="artist"></label></div>
   <fieldset><legend>Guide vocal</legend><div class="seg">
    <label><input class="vh" type="radio" name="guide_vocal" value="0" checked>Off</label>
@@ -36,10 +36,11 @@
   <button class="primary" id="make">Make karaoke</button>
  </div>
  <div class="lyrics">
-  <div class="row"><label for="lyrics" class="grow sm muted">Lyrics, one sung line per line</label><button type="button" id="find">Find lyrics</button></div>
+  <div class="row"><label for="lyrics" class="grow sm muted">Lyrics</label><button type="button" id="find">Find lyrics</button></div>
   <div id="matches" role="radiogroup" aria-label="Lyrics found" hidden></div>
   <div id="found" class="sm" role="status"></div>
-  <textarea id="lyrics" name="lyrics" required></textarea>
+  <div class="box"><textarea id="lyrics" name="lyrics" required></textarea>
+   <span class="spin" id="spin" role="status" aria-label="Looking for lyrics" hidden></span></div>
  </div>
 </form>
 </main>

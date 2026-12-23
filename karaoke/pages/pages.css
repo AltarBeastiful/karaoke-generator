@@ -71,6 +71,13 @@ input,textarea{font:inherit;color:var(--text);background:var(--surface);border:1
 .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
 .stack,.lyrics{display:flex;flex-direction:column;gap:12px}
 .lyrics{gap:8px}.lyrics textarea{flex:1;min-height:320px;resize:vertical}
+/* while the lyrics are looked for: what the search may fill is greyed, under a spinner */
+.box{position:relative;flex:1;display:flex;flex-direction:column}
+.box [inert],label.f:has([inert]){opacity:.4}
+.spin{position:absolute;top:calc(50% - 18px);left:calc(50% - 18px);width:36px;height:36px;border-radius:50%;
+ border:3px solid var(--line);border-top-color:var(--amber);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
 label.f{display:block;font-size:13px;color:var(--muted)} label.f input{display:block;margin-top:3px;font-size:15px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .drop{display:block;border:1.5px dashed var(--line);border-radius:10px;padding:14px;text-align:center;cursor:pointer}
@@ -91,7 +98,7 @@ fieldset{border:0;min-width:0} legend{font-size:13px;color:var(--muted);margin-b
 #bgimg.chosen{filter:brightness(.45) blur(.5px)} /* as the video darkens and softens it */
 #matches{max-height:9em;overflow-y:auto;border:1px solid var(--line);border-radius:8px}
 #matches label{display:flex;gap:8px;padding:6px 8px;cursor:pointer}#matches input{width:auto}
-#found:empty,#status:empty{display:none}
+#found:empty,#status:empty,#modelnote:empty{display:none}
 
 @media(max-width:720px){.cols{grid-template-columns:minmax(0,1fr)}.fill{font-size:26px}
  .lyrics textarea{min-height:240px}}
