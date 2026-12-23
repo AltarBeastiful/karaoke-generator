@@ -91,16 +91,18 @@ def test_countdown_sits_clear_of_the_lyrics_above_the_start_of_its_line(tmp_path
 @needs_ffmpeg
 @pytest.mark.parametrize("text", ["Hello", "And", "wonderful " * 12,
                                   "Whatever turns you on my darling, whatever keeps you up at night"])  # short, and shrunk
-def test_slide_in_arrives_touching_the_first_letter(tmp_path, doc, text):
+def test_run_up_arrives_touching_the_first_letter(tmp_path, doc, text):
     doc["lines"][0]["words"][0]["text"] = text.strip()
     first = doc["lines"][0]["words"][0]["start"]
     ass = subtitles.build_ass(doc)
     letters = _ink(tmp_path, ass, "Lyric", first - 0.1)[:270]  # the top line only
-    start = _ink(tmp_path, ass, "SlideIn", first - 1.5)
-    end = _ink(tmp_path, ass, "SlideIn", first - 0.1)  # 8 px short of arriving
-    assert start.any() and start.sum() == pytest.approx(end.sum(), rel=0.05)  # whole, on screen
+    start = _ink(tmp_path, ass, "RunUp", first - 1.5)
+    end = _ink(tmp_path, ass, "RunUp", first - 0.1)  # a fifteenth short of arriving
     rows, cols = end.nonzero()
+    middle = _ink(tmp_path, ass, "RunUp", first - 0.75)
+    assert start.sum() < middle.sum() < end.sum()  # it grows
+    assert middle.nonzero()[1].min() == cols.min() >= 0  # from a left end that stays put, on screen
     gap = letters[rows.min():rows.max() + 1].any(axis=0).nonzero()[0].min() - cols.max() - 1
-    gap -= 8  # what is left to travel
+    gap -= round(subtitles.RUNUP_LEN / 15)  # what is left to grow
     # measured to the letter's fill: the front edge arrives within its outline
     assert abs(gap) <= subtitles.LYRIC_OUTLINE + 2

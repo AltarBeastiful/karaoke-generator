@@ -14,3 +14,7 @@
 - [x] It ends on the same instant as the last countdown dot
 - [x] Frames checked at the start, middle and end of a slide
 - [x] The README matches the behaviour
+
+## Comments
+
+2026-12-23: the moving block became a run-up bar that extends to the word, as in KaraFun.

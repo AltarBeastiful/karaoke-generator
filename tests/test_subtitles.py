@@ -72,7 +72,7 @@ def test_no_full_song_progress_bar(doc):
     _delay(doc["lines"], 20)  # a long intro, so there is a break bar
     _delay(doc["lines"][2:], 20)  # and one between the sections
     doc["duration"] = 70.0
-    drawn = [l for l in subtitles.build_ass(doc).splitlines() if (r"\p1" in l or r"\clip" in l) and ",SlideIn," not in l]
+    drawn = [l for l in subtitles.build_ass(doc).splitlines() if (r"\p1" in l or r"\clip" in l) and ",RunUp," not in l]
     assert drawn and all(",BreakBar," in l for l in drawn)
     assert all(e - s < 30 for s, e, _ in _events("\n".join(drawn), "BreakBar"))
 
@@ -329,38 +329,40 @@ def test_break_bar_stays_clear_of_everything_on_screen_with_it():
     assert any("instrumental" in t for _, _, t in _events(ass, "Sub"))
 
 
-def _slides(ass):
-    return [(round(s, 2), round(e, 2)) for s, e, _ in _events(ass, "SlideIn")]
+def _run_ups(ass):
+    return [(round(s, 2), round(e, 2)) for s, e, _ in _events(ass, "RunUp")]
 
 
-def test_slide_in_before_every_line_after_a_pause_and_no_other():
+def test_run_up_before_every_line_after_a_pause_and_no_other():
     # 1.5 s of silence before the first word, then 1.49 s, 1.5 s and none
     doc = _song([(1.5, 3.0), (4.49, 6.0), (7.5, 9.0), (9.0, 11.0)])
-    assert _slides(subtitles.build_ass(doc)) == [(0.0, 1.5), (6.0, 7.5)]
-    assert _slides(subtitles.build_ass(_song([(1.4, 3.0)]))) == []
+    assert _run_ups(subtitles.build_ass(doc)) == [(0.0, 1.5), (6.0, 7.5)]
+    assert _run_ups(subtitles.build_ass(_song([(1.4, 3.0)]))) == []
 
 
-def _move(text):
-    """(x0, y0, x1, y1, t0 ms, t1 ms) of an event's movement."""
-    return tuple(int(v) for v in re.search(r"\\move\(([^)]*)\)", text).group(1).split(","))
+def _growth(text):
+    """(x, y, ms taken, drawn length) of a bar that grows rightwards from a fixed left end."""
+    x, y = map(int, re.search(r"\\pos\((\d+),(\d+)\)", text).groups())
+    ms = int(re.search(r"\\fscx0\\t\(0,(\d+),\\fscx100\)", text).group(1))
+    return x, y, ms, int(re.search(r"m 0 0 l (\d+) 0", text).group(1))
 
 
-def test_slide_in_always_takes_a_second_and_a_half_at_the_same_speed():
+def test_run_up_bar_grows_for_a_second_and_a_half_to_the_start_of_the_line():
     short, long = _song([(10, 12)]), _song([(20.333, 22)])
     long["lines"][0]["words"][0]["text"] = "a much much longer line than the other one"
-    moves = []
+    lengths = []
     for doc in (short, long):
-        (t0, t1, text), = _events(subtitles.build_ass(doc), "SlideIn")
-        x0, y0, x1, y1, m0, m1 = _move(text)
-        assert round(t1 - t0, 2) == 1.5 and (m0, m1) == (0, 1500)  # moving from start to finish
-        assert y0 == y1
-        moves.append(x1 - x0)
-    assert moves[0] == moves[1] > 0  # left to right, the same distance
+        (t0, t1, text), = _events(subtitles.build_ass(doc), "RunUp")
+        x, _, ms, length = _growth(text)
+        assert round(t1 - t0, 2) == 1.5 and ms == 1500  # growing from start to finish
+        assert "\\move" not in text and x > 0  # the left end stays put, on screen
+        lengths.append(length)
+    assert lengths[0] == lengths[1] > 0  # the same length, so always the same speed
 
 
-def test_slide_in_ends_with_the_last_countdown_dot(doc):
+def test_run_up_ends_with_the_last_countdown_dot(doc):
     ass = subtitles.build_ass(doc)
-    assert max(e for _, e, _ in _events(ass, "Count")[-3:]) == _events(ass, "SlideIn")[-1][1] == 13.0
+    assert max(e for _, e, _ in _events(ass, "Count")[-3:]) == _events(ass, "RunUp")[-1][1] == 13.0
 
 
 def test_line_is_on_screen_for_its_whole_slide():
@@ -370,9 +372,9 @@ def test_line_is_on_screen_for_its_whole_slide():
                  (16.5, 16.7)])
     ass = subtitles.build_ass(doc)
     lyric = _events(ass, "Lyric")
-    slides = _events(ass, "SlideIn")
-    assert [e for _, e, _ in slides] == [10.0, 12.7, 14.6, 16.5]
-    for start, end, _ in slides:
+    bars = _events(ass, "RunUp")
+    assert [e for _, e, _ in bars] == [10.0, 12.7, 14.6, 16.5]
+    for start, end, _ in bars:
         show, hide, _ = next(l for l, ln in zip(lyric, doc["lines"]) if ln["words"][0]["start"] == end)
         assert show + subtitles.FADE <= start + 0.011 and hide >= end  # faded in before it sets off
     _assert_no_position_is_shared(doc)

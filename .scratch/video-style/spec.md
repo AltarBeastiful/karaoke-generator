@@ -15,17 +15,17 @@ Agreed on 2026-12-22 after comparing two videos: an earlier output of this gener
 
 Times are before the first word after the silence.
 
-| Silence before the word | Slide-in | Countdown | Break bar |
+| Silence before the word | Run-up bar | Countdown | Break bar |
 |---|---|---|---|
 | under 1.5 s | no | no | no |
 | 1.5 s or more, start of a line | yes | no | no |
 | 3.5 s or more | yes | yes | no |
 | a break of 5 s or more | yes | yes | yes |
 
-- **Slide-in:** a small block that slides in from the left of a line. It always takes 1.5 s, at the same speed, and its front edge touches the first letter exactly when that word starts. Never in the middle of a line.
+- **Run-up bar:** a short bar anchored left of a line that extends towards it. It always takes 1.5 s, at the same speed, and its front edge touches the first letter exactly when that word starts. Never in the middle of a line. (Until 2026-12-23 this was a "run-up bar", a moving block: a misreading of KaraFun.)
 - **Countdown:** unchanged: three dots above the start of the line, one per second, the last gone on the first word. Not synced to the beat.
 - **Break bar:** fills until the **first word**, not until the lyrics appear as it does today. It applies to the intro and between sections. It stays on screen with the lyrics during the lead-in, so it must sit clear of both lines (today's position is on the lower one). Today's 4 s minimum visible time and its start delay must not remove it from a 5 s break.
-- At the first word, the bar is full, the last dot goes and the slide-in touches the letter, all at once.
+- At the first word, the bar is full, the last dot goes and the run-up bar touches the letter, all at once.
 
 ## Layout
 
@@ -41,5 +41,5 @@ Times are before the first word after the silence.
 
 ## Unchanged and not decided
 
-- The preview page keeps showing the break bar at the same times as the video. Whether it also gets pairs and the slide-in was not discussed.
+- The preview page keeps showing the break bar at the same times as the video. Whether it also gets pairs and the run-up bar was not discussed.
 - `break_bar` off still removes only the bar.

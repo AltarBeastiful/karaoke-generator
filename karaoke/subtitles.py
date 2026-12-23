@@ -5,7 +5,7 @@ then bottom, the pairs alternating between the upper and lower half of the scree
 and the line being sung fills word by word (\\kf). The next pair comes up early,
 while the current one is sung; a sung pair leaves once the next has started, or
 shortly after its last word before a break. A line sung after a silence
-(SLIDE_MIN_SILENCE) gets a slide-in: a block that slides in from the left and reaches its first letter as that
+(RUNUP_MIN_SILENCE) gets a run-up bar: a bar that grows rightwards and reaches its first letter as that
 word starts. After a break the lines come up first
 (LEAD_IN), then countdown dots sit above the start of the line to be sung and vanish
 one per second in place, the last one exactly when the first word starts. A title card
@@ -34,19 +34,18 @@ FADE = 0.25  # seconds a lyric line takes to fade in or out
 NEXT_EARLY = 1.0  # seconds a pair is fully visible before its first word, where the singing allows
 LINGER = 1.2  # seconds a pair stays after its last word when there is no next pair to wait for
 AFTER_LAST_WORD = 0.05  # seconds a pair stays after its last word, at the very least
-BEFORE_FIRST_WORD = 0.2  # seconds the pair two back is gone before a pair without a slide-in is sung
+BEFORE_FIRST_WORD = 0.2  # seconds the pair two back is gone before a pair without a run-up bar is sung
 TOLERANCE = 0.001  # seconds, for float word times at a silence threshold
 COUNT_DOTS = 3  # countdown dots, one per second, over the last seconds before singing
 COUNT_MIN_GAP = 3.5  # a line sung after at least this much silence gets a countdown
 COUNT_SIZE = 56
 COUNT_STEP = 62  # px between dots
 COUNT_ABOVE = 84  # px from the centre of a line up to its dots
-SLIDE_TIME = 1.5  # seconds the slide-in takes
-SLIDE_MIN_SILENCE = SLIDE_TIME  # a line gets one after this much silence, so it never starts over singing
-SLIDE_DIST = 120  # px it travels, the same for every line, so it always moves at one speed
-SLIDE_W, SLIDE_H = 24, 56
-# a line with a slide-in is kept narrow enough for the block to set off from on screen
-SLIDE_TEXT_W = min(MAX_TEXT_W, W - 2 * (SLIDE_DIST + SLIDE_W + 8))
+RUNUP_TIME = 1.5  # seconds the run-up bar takes to grow
+RUNUP_MIN_SILENCE = RUNUP_TIME  # a line gets one after this much silence, so it never starts over singing
+RUNUP_LEN, RUNUP_H = 144, 20  # px: its full length, the same for every line, so it grows at one speed
+# a line with a run-up bar is kept narrow enough for the whole bar to be on screen
+RUNUP_TEXT_W = min(MAX_TEXT_W, W - 2 * (RUNUP_LEN + 8))
 BAR_DELAY = 0.3  # seconds between the last line clearing and the break bar
 BAR_INTRO_START = 0.3  # the intro bar comes up with the title card
 BAR_MIN_BREAK = 5.0  # seconds of silence before a section that earn a bar
@@ -124,8 +123,8 @@ def _silence_before(lines: list[dict], i: int) -> float:
     return lines[i]["words"][0]["start"] - end
 
 
-def _has_slide_in(lines: list[dict], i: int) -> bool:
-    return _silence_before(lines, i) >= SLIDE_MIN_SILENCE - TOLERANCE
+def _has_run_up(lines: list[dict], i: int) -> bool:
+    return _silence_before(lines, i) >= RUNUP_MIN_SILENCE - TOLERANCE
 
 
 def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
@@ -142,9 +141,9 @@ def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
     first = [lines[p[0]]["words"][0]["start"] for p in pairs]
     end = [lines[p[-1]]["words"][-1]["end"] for p in pairs]
     section = [lines[p[0]].get("section", 0) for p in pairs]
-    slide_in = [_has_slide_in(lines, p[0]) for p in pairs]
-    # how long before its first word a pair must have faded in: a slide-in needs its line up
-    up_before = [SLIDE_TIME if s else NEXT_EARLY for s in slide_in]
+    run_up = [_has_run_up(lines, p[0]) for p in pairs]
+    # how long before its first word a pair must have faded in: a run-up bar needs its line up
+    up_before = [RUNUP_TIME if s else NEXT_EARLY for s in run_up]
 
     show: list[float] = []
     hide: list[float] = []
@@ -160,7 +159,7 @@ def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
             # the earliest it may leave: the next pair has started, or before a break, its last word
             floor = end[n - 2] + AFTER_LAST_WORD
             if section[n - 2] == section[n - 1]:
-                latest = first[n] - (SLIDE_TIME + FADE if slide_in[n] else BEFORE_FIRST_WORD)
+                latest = first[n] - (RUNUP_TIME + FADE if run_up[n] else BEFORE_FIRST_WORD)
                 floor = max(floor, min(first[n - 1] + FADE, latest))
             up = max(up, floor, min(hide[n - 2], first[n] - up_before[n] - FADE))
             hide[n - 2] = min(hide[n - 2], up)
@@ -225,7 +224,7 @@ Style: Lyric,{family},{LYRIC_SIZE},{hi},{tx},{ol},&H80000000,-1,0,0,0,100,100,1,
 Style: Title,{family},112,{tx},{tx},{ol},&H80000000,-1,0,0,0,100,100,2,0,1,5,3,5,60,60,0,1
 Style: Sub,{family},54,{sub},{sub},{ol},&H80000000,0,0,0,0,100,100,6,0,1,3,2,5,60,60,0,1
 Style: Count,{family},{COUNT_SIZE},{hi},{hi},{ol},&H80000000,-1,0,0,0,100,100,0,0,1,4,2,5,60,60,0,1
-Style: SlideIn,{family},20,{hi},{hi},{ol},&H80000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: RunUp,{family},20,{hi},{hi},{ol},&H80000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 Style: BreakBar,{family},20,{hi},{hi},{ol},&H80000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
 [Events]
@@ -277,8 +276,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         plain = " ".join(w["text"] for w in words)
         width = _text_width(plain, LYRIC_SIZE, font_file)
         size = ""
-        slide = _has_slide_in(lines, i)
-        max_w = SLIDE_TEXT_W if slide else MAX_TEXT_W
+        run_up = _has_run_up(lines, i)
+        max_w = RUNUP_TEXT_W if run_up else MAX_TEXT_W
         if width > max_w:  # the letter spacing (1 px each) does not shrink with the font
             fs = int(LYRIC_SIZE * (max_w - len(plain)) / (width - len(plain)))
             size = r"\fs%d" % fs
@@ -291,13 +290,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             for k in range(COUNT_DOTS):
                 add(max(show, first - COUNT_DOTS), first - k, "Count",
                     r"{\an5\pos(%d,%d)}●" % (round(left + k * COUNT_STEP), y), layer=2)
-        if slide:
-            # its front edge reaches the start of the line exactly on the first word
-            x = round(W / 2 - width / 2) - SLIDE_W
-            y = SLOT_Y[slot] - SLIDE_H // 2
-            t0 = first - SLIDE_TIME
-            add(t0, first, "SlideIn", r"{\an7\move(%d,%d,%d,%d,0,%d)\p1}m 0 0 l %d 0 %d %d 0 %d{\p0}" % (
-                x - SLIDE_DIST, y, x, y, (_cs(first) - _cs(t0)) * 10, SLIDE_W, SLIDE_W, SLIDE_H, SLIDE_H), layer=2)
+        if run_up:
+            # anchored at its left end, it grows until it touches the line exactly on the first word
+            x = round(W / 2 - width / 2) - RUNUP_LEN
+            y = SLOT_Y[slot] - RUNUP_H // 2
+            t0 = first - RUNUP_TIME
+            add(t0, first, "RunUp", r"{\an7\pos(%d,%d)\fscx0\t(0,%d,\fscx100)\p1}m 0 0 l %d 0 %d %d 0 %d{\p0}" % (
+                x, y, (_cs(first) - _cs(t0)) * 10, RUNUP_LEN, RUNUP_LEN, RUNUP_H, RUNUP_H), layer=2)
         text = r"{\an5\pos(960,%d)\fad(%d,%d)%s}" % (SLOT_Y[slot], FADE * 1000, FADE * 1000, size)
         text += r"{\k%d}" % _cs(words[0]["start"] - show)
         for j, w in enumerate(words):

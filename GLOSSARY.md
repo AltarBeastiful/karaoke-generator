@@ -25,9 +25,9 @@ The time a section's first lines are on screen before singing starts.
 **Countdown**:
 The dots above a line that vanish one by one until its first word. It can follow any long silence, not only a break.
 
-**Slide-in**:
-The small block that slides towards the start of a line after a pause and touches its first letter as that word starts.
-_Avoid_: Cursor, arrow
+**Run-up bar**:
+The short bar that grows towards the start of a line after a silence and touches its first letter as that word starts.
+_Avoid_: Slide-in (it was a moving block), cursor, arrow
 
 **Break bar**:
 A bar that fills during a break and is full when singing starts.
