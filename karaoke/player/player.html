@@ -54,6 +54,7 @@ __CSS__</style></head><body>
    <h2 id="h-align">Aligner</h2>
    <div class="buttons">
     <button id="align" disabled>Align again</button>
+    <button id="edit-lyrics" aria-haspopup="dialog" disabled>Edit lyrics</button>
     <button id="align-cancel" hidden>Cancel</button>
    </div>
   </section>
@@ -111,6 +112,12 @@ __CSS__</style></head><body>
   <dt><kbd>?</kbd></dt><dd>Show this list</dd>
  </dl>
  <form method="dialog"><button>Close</button></form>
+</dialog>
+<dialog id="lyrics" aria-labelledby="h-lyrics">
+ <h2 id="h-lyrics">Edit lyrics</h2>
+ <p id="lyrics-help">One sung line per line, with a blank line between sections. Applying a change aligns the words again.</p>
+ <textarea id="lyrics-text" aria-label="Lyrics" aria-describedby="lyrics-help" spellcheck="false"></textarea>
+ <div class="buttons"><button id="lyrics-apply">Apply</button><button id="lyrics-close">Close</button></div>
 </dialog>
 <audio id="au" controls></audio>
 <script type="application/json" id="config">__CONFIG__</script>

@@ -2,6 +2,7 @@
 import json
 import threading
 import time
+from difflib import SequenceMatcher
 
 import numpy as np
 import pytest
@@ -16,10 +17,12 @@ from .test_api import submit, wait
 
 
 class Aligner:
-    """Stands in for `align.align`: every unpinned word comes out `shift` seconds later than in `doc`."""
+    """Stands in for `align.align`: every unpinned word comes out `shift` seconds later than in `doc`. A word
+    that is not in `doc` comes out shortly after the one before it."""
 
     def __init__(self, doc):
         self.old = [w["start"] for line in doc["lines"] for w in line["words"]]
+        self.texts = [w["text"] for line in doc["lines"] for w in line["words"]]
         self.shift = 0.1
         self.error = None
         self.flags = {}  # by word's place in the song
@@ -35,11 +38,18 @@ class Aligner:
             report(0.5)
         if self.error:
             raise self.error
+        texts = [w.text for line in lines for w in line.words]
+        starts = [None] * len(texts)
+        for a, b, n in SequenceMatcher(None, self.texts, texts, autojunk=False).get_matching_blocks():
+            starts[b:b + n] = self.old[a:a + n]
+        for k, start in enumerate(starts):
+            if start is None:
+                starts[k] = round((starts[k - 1] if k else 0) + 0.2, 3)
         out, i = [], 0
         for line in lines:
             out.append([])
             for w in line.words:
-                start = pins[i] if i in pins else round(self.old[i] + self.shift, 3)
+                start = pins[i] if i in pins else round(starts[i] + self.shift, 3)
                 out[-1].append(align.TimedWord(w.text, start, start + 0.3, 0.9, list(self.flags.get(i, []))))
                 i += 1
         return out
@@ -155,6 +165,7 @@ def test_new_lyrics_keep_the_pins_of_unchanged_words_and_flag_the_new_ones(clien
     assert client.aligner.asked[-1][1] == {2: 4.7}
     assert words[1]["text"] == "brave" and words[1]["flags"] == ["added"] and "was" not in words[1]
     assert words[2]["was"] == 1 and words[2]["checked"] and words[2]["flags"] == []
+    assert words[2]["was_saved"] == 1 and "was_saved" not in words[1]
 
 
 def test_without_new_lyrics_the_recorded_ones_are_aligned_with_their_blocks(client):
@@ -244,7 +255,7 @@ def test_saving_a_result_does_not_take_the_aligners_ends_for_set_by_hand(client)
     proposal = aligned(client, job_id, doc)
     assert flat(proposal)[0]["end"] == 4.5  # stored: 4.4
     for w in flat(proposal):
-        w.pop("was")
+        del w["was"], w["was_saved"]
     r = client.put(f"/jobs/{job_id}/timing", json=proposal)
     assert r.status_code == 202, r.text
     wait(client, job_id)

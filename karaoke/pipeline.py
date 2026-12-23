@@ -229,7 +229,8 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
     """Time the words again around the pinned ones, and return that as a new timing document. Nothing is stored.
 
     `page` is the document as the editor has it, `stored` the saved one, and `lyrics` the new text if it was
-    edited. Each word of the result that was in `page` says where, in "was": counted through the song.
+    edited. Each word of the result that was in `page` says where, in "was": counted through the song. One that
+    is in `stored` says where there in "was_saved", which is what a page that has since been reloaded goes by.
     """
     import soundfile as sf
 
@@ -240,8 +241,11 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
     texts = [{"text": text} for text in lyr.words_of(lines)]
     pins, keep = {}, {}
     was = {id(w): i for i, w in enumerate(w for ln in page["lines"] for w in ln["words"])}
+    was_saved = {id(w): i for i, w in enumerate(w for ln in stored["lines"] for w in ln["words"])}
     for i, (old, saved) in enumerate(zip(timing.earlier_selves(texts, page), timing.earlier_selves(texts, stored))):
         keep[i] = {} if old is None else {"was": was[id(old)]}
+        if saved is not None:
+            keep[i]["was_saved"] = was_saved[id(saved)]
         if old is not None and old.get("checked"):
             pins[i] = old["start"]
             keep[i] |= {"checked": True, "flags": [], "confidence": old.get("confidence")}

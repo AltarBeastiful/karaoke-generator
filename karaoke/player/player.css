@@ -70,6 +70,14 @@
  #keys h2{font-size:16px;margin:0 0 14px}
  #keys dl{display:grid;grid-template-columns:auto 1fr;gap:10px 14px;align-items:baseline;margin:0 0 16px}
  #keys dd{margin:0}
+ #lyrics{color:#fff;background:#1a1030;border:1px solid #4a3a6e;border-radius:10px;padding:16px;
+ box-sizing:border-box;width:min(560px,calc(100vw - 24px));font:14px/1.4 system-ui}
+ #lyrics::backdrop{background:#0c0a1ecc}
+ #lyrics h2{font-size:16px;margin:0 0 8px} #lyrics p{margin:0 0 8px;opacity:.75}
+ #lyrics textarea{display:block;box-sizing:border-box;width:100%;height:min(440px,55vh);resize:vertical;
+ color:#fff;background:#0c0a1e;border:1px solid #4a3a6e;border-radius:6px;padding:8px;font:16px/1.5 system-ui}
+ #lyrics .buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+ #lyrics button{min-height:44px;min-width:88px}
  /* the timeline: the times of the selected word and their steps, then a stretch of the song as blocks */
  #timeline{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;
  padding:8px 10px 10px;background:#1a1030;border-radius:0 0 10px 10px;font:14px system-ui}
