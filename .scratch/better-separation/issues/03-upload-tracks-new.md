@@ -4,7 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** needs-triage
+
+**Deferred** by the owner on 2026-12-23: Modal is used for now. Do not start it without being asked.
 
 - [ ] Both files are needed, or neither
 - [ ] A track more than 1 s longer or shorter than the song is refused with a message

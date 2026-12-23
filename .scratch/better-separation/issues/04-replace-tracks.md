@@ -4,7 +4,9 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** needs-triage
+
+**Deferred** by the owner on 2026-12-23: Modal is used for now. Do not start it without being asked.
 
 - [ ] The same checks as for a new karaoke apply
 - [ ] The video re-renders without any model running, and the timing document is unchanged

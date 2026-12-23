@@ -68,6 +68,8 @@ Storage
 40. As the owner, I want new uploads refused with a message when those alone reach the limit, so that I know to delete something.
 41. As the owner, I want the list to show how much of the limit is used, so that I see it coming.
 
+**Deferred on 2026-12-23:** uploading your own tracks (stories 19 to 26, 36 and 37) is not built for now; Modal covers the need. The decisions about it below are kept for later.
+
 ## Implementation Decisions
 
 **Separator**
