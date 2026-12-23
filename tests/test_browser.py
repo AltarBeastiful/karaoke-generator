@@ -1154,7 +1154,7 @@ def test_the_buttons_wait_for_something_to_work_on(serve, phone):
         expect(button(phone, name)).to_be_disabled()
 
 
-ACTIONS = ("Start word now", "Line earlier", "Line later", "Replay line",
+ACTIONS = ("Start word now", "Move here", "Line earlier", "Line later", "Replay line",
            "Mark as right", "Next flagged", "Undo", "Save")
 
 
@@ -3270,3 +3270,139 @@ def test_on_a_phone_a_swipe_scrolls_a_pinch_zooms_and_a_tap_plays(serve, phone, 
     phone.touchscreen.tap(x_of(phone, 5.2), y)  # on "my"
     expect(selected(phone)).to_have_text("my: 5.00 s")
     expect_playing_from(phone, 5.15)
+
+
+def block_of(page, text):
+    return page.locator("#track .block, #block:not([hidden])").filter(has_text=text)
+
+
+def per_second(page):
+    """How many px of the timeline a second of the song takes."""
+    return box(page.locator("#track"))["width"] / float(page.locator("#zoom").inner_text().split()[0])
+
+
+def hold_block(page, text, seconds):
+    """Press on the block of the word `text` and drag it by that much of the song, without letting go.
+    Returns where the pointer is."""
+    block = box(block_of(page, text))
+    x, y = block["left"] + block["width"] / 2, block["top"] + block["height"] / 2
+    scale = per_second(page)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + seconds * scale, y, steps=8)
+    return x + seconds * scale, y
+
+
+def drag_block(page, text, seconds):
+    hold_block(page, text, seconds)
+    page.mouse.up()
+
+
+def test_dragging_a_whole_block_sets_the_words_start_pins_it_and_selects_it(serve, page):
+    app = serve()
+    edit(page, app)
+    button(page, "Zoom out").click(click_count=2)  # 16 s: the first line is well within the view
+    expect(block_of(page, "hello")).to_be_visible()
+    before = x_of(page, 4.0)
+    drag_block(page, "friend", 0.5)  # from 5.5 s, with room after it
+    expect(selected(page)).to_have_text("friend: 6.00 s")
+    expect(word(page, "friend")).to_have_attribute("aria-description", "pinned, unsaved change")
+    assert x_of(page, 4.0) == pytest.approx(before, abs=2)  # the view stays where it is
+    expect_playing_from(page, 3.0)  # the line, 1 s before it
+    save(page)
+    assert starts(app)[:4] == [4.0, 4.5, 5.0, 6.0]
+    assert pins(app) == ["friend"]
+
+
+def test_a_dragged_block_pushes_the_words_in_its_way_as_one_undo_step(serve, page):
+    app = serve()
+    edit(page, app)
+    button(page, "Zoom out").click(click_count=2)
+    x, y = hold_block(page, "there", 1.5)  # from 4.5 s, past "my" at 5.0 s and "friend" at 5.5 s
+    expect(selected(page)).to_have_text("there: 6.00 s")
+    expect(word(page, "friend")).to_have_class(re.compile(r"\bf\b"))
+    page.mouse.move(x - 1.3 * per_second(page), y, steps=4)  # back: "my" and "friend" are no longer in the way
+    expect(selected(page)).to_have_text("there: 4.70 s")
+    expect(word(page, "friend")).not_to_have_class(re.compile(r"\bf\b"))
+    page.mouse.move(x - 2.5 * per_second(page), y, steps=4)  # and past "hello" at 4.0 s
+    expect(selected(page)).to_have_text("there: 3.50 s")
+    page.mouse.up()
+    expect(total(page)).to_have_text("2 unsaved changes")
+    button(page, "Undo").click()
+    expect(total(page)).to_have_text("No unsaved changes")
+    expect(button(page, "Undo")).to_be_disabled()
+
+    drag_block(page, "there", 1.5)
+    save(page)
+    assert starts(app)[:5] == [4.0, 6.0, 6.12, 6.24, 6.5]
+    assert pins(app) == ["there"]
+    assert [w["flags"] for w in stored(app)[1:4]] == [[], ["pushed"], ["pushed"]]
+
+
+def test_the_view_scrolls_while_a_block_is_held_at_its_edge(serve, page):
+    app = serve(short_long_doc())  # word N starts at 5 + 2N s
+    edit(page, app)
+    word(page, "word10").click()  # 25 s: 4 s are shown
+    track = box(page.locator("#track"))
+    x, y = hold_block(page, "word10", 0.1)
+    page.mouse.move(track["right"] - 2, y, steps=4)
+    # carried on well past what was shown, with the pointer held still
+    page.wait_for_function("+document.getElementById('start').textContent > 33")
+    page.mouse.move(track["left"] + 2, y, steps=4)
+    page.wait_for_function("+document.getElementById('start').textContent < 20")
+    page.mouse.up()
+    start = float(page.locator("#start").inner_text())
+    expect_in_track(page, "word10")
+    save(page)
+    assert starts(app)[10] == start
+
+
+def test_move_here_puts_the_selected_word_at_the_playhead_playing_or_paused(serve, page):
+    app = serve()
+    edit(page, app)
+    expect(button(page, "Move here")).to_be_disabled()
+    word(page, "there").click()  # at 4.5 s
+    seek(page, 15.6)  # far past its neighbours, paused
+    button(page, "Move here").click()
+    expect(selected(page)).to_have_text("there: 15.60 s")  # no reaction correction
+    expect(word(page, "friend")).to_have_class(re.compile(r"\bf\b"))
+    button(page, "Undo").click()
+    expect(selected(page)).to_have_text("there: 4.50 s")
+    expect(total(page)).to_have_text("No unsaved changes")
+    expect(button(page, "Undo")).to_be_disabled()
+
+    page.evaluate("document.getElementById('au').pause()")
+    seek(page, 2.0)
+    play(page)
+    pressed_at = page.evaluate("document.getElementById('au').currentTime")
+    button(page, "Move here").click()
+    moved = float(page.locator("#start").inner_text())
+    assert pressed_at - 0.01 <= moved < pressed_at + 0.4
+    save(page)
+    assert starts(app)[1] == pytest.approx(moved, abs=0.005)  # as the page writes it, to 10 ms
+    assert starts(app)[0] == pytest.approx(starts(app)[1] - 0.12)  # "hello", pushed back
+    assert pins(app) == ["there"]
+    assert stored(app)[0]["flags"] == ["pushed"]
+
+
+def test_on_a_phone_a_finger_drags_a_block_and_move_here_is_under_the_thumb(serve, phone):
+    app = serve()
+    edit(phone, app)
+    finger = fingers(phone)
+    word(phone, "friend").tap()  # the timeline shows 2 s about it
+    block = box(block_of(phone, "friend"))
+    x, y, scale = block["left"] + block["width"] / 2, block["top"] + block["height"] / 2, per_second(phone)
+    scrolled = phone.evaluate("scrollY")
+    finger("touchStart", (x, y))
+    for i in range(1, 6):
+        finger("touchMove", (x + 0.1 * i * scale, y - 4 * i))
+    finger("touchEnd")
+    expect(selected(phone)).to_contain_text("6.00")
+    assert phone.evaluate("scrollY") == scrolled
+    expect_playing_from(phone, 3.0)  # the line's replay
+    assert box(button(phone, "Move here"))["top"] >= box(phone.locator("#actions"))["top"]
+    phone.evaluate("document.getElementById('au').pause()")
+    seek(phone, 6.2)
+    phone.wait_for_timeout(500)  # Chromium makes no click of a tap that comes right after a drag
+    button(phone, "Move here").tap()
+    expect(selected(phone)).to_contain_text("6.20")

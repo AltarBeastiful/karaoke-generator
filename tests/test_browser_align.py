@@ -2,8 +2,8 @@
 from karaoke import align
 
 from .test_browser import (  # noqa: F401  (the fixtures)
-    browser, button, edit, expect, expect_filled, flags_left, flagged_doc, nudge, page, phone, press, save,
-    save_button, seek, selected, serve, status, tap_at, total, unsaved, warns_before_leaving, word, make_doc,
+    browser, button, drag_block, edit, expect, expect_filled, flags_left, flagged_doc, nudge, page, phone, press,
+    save, save_button, seek, selected, serve, status, tap_at, total, unsaved, warns_before_leaving, word, make_doc,
 )
 
 
@@ -102,6 +102,23 @@ def test_editing_is_locked_while_it_runs_and_playback_is_not(serve, page):
     expect(status(page)).to_contain_text("Aligned again")
     expect(cancel_button(page)).to_be_hidden()
     expect(button(page, "Line later")).to_be_enabled()
+
+
+def test_no_word_is_moved_far_while_it_runs(serve, page):
+    app = serve()
+    edit(page, app)
+    word(page, "there").click()
+    app.aligner.gate.clear()
+    align_button(page).click()
+    expect(status(page)).to_contain_text("Aligning… 50 %")
+    expect(button(page, "Move here")).to_be_disabled()
+    seek(page, 6.0)
+    drag_block(page, "there", 1.0)  # it scrolls the timeline, as a drag on the background does
+    expect(selected(page)).to_have_text("there: 4.50 s")
+    expect(total(page)).to_have_text("No unsaved changes")
+    app.aligner.gate.set()
+    expect(status(page)).to_contain_text("Aligned again")
+    expect(button(page, "Move here")).to_be_enabled()
 
 
 def test_cancel_gives_the_editor_back_as_it_was(serve, page):
