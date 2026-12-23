@@ -1,6 +1,6 @@
 // The preview page: two lines of lyrics, and an edit mode that lists every
 // line and moves word starts and ends.
-// the page carries its settings as JSON: URLs, break bar times and fade, the gap between words
+// the page carries its settings as JSON: URLs, break bar times and fades, the gap between words
 const config = page => JSON.parse(page.getElementById('config').textContent);
 const C = config(document);
 const STEP = 0.05;  // one nudge
@@ -296,10 +296,10 @@ function preview(t) {
   const end = l => Math.max(l[l.length - 1].data.start, l[l.length - 1].data.end);
   let i = lines.findIndex(l => end(l) + 0.3 > t);
   if (i < 0) i = lines.length;
-  // lines after the next break (from upTo on) stay off the page until its lead-in; the line before it
+  // lines after the next break (from upTo on) stay off the page until its bar is full; the line before it
   // stays up until it clears, then there are no lyrics at all
-  const next = C.bars.find(b => t < b.lyrics_from),
-    after = next ? lines.findIndex(l => l[0].data.start >= next.lyrics_from) : -1,
+  const next = C.bars.find(b => t < b.end),
+    after = next ? lines.findIndex(l => l[0].data.start >= next.end) : -1,
     upTo = after < 0 ? lines.length : after, hidden = !!next && t >= next.hide_from;
   if (next && !hidden && i >= upTo) i = upTo - 1;
   const slots = [$('a'), $('b')];
@@ -307,10 +307,11 @@ function preview(t) {
     const s = slots[(k % 2 + 2) % 2];
     s.replaceChildren(...(k < upTo && lines[k] ? lines[k].map(w => w.span) : []));
   });
-  const bar = C.bars.find(b => t >= b.start && t < b.end), box = $('bar');
+  const bar = C.bars.find(b => t >= b.start && t < b.end + C.fadeOut), box = $('bar');
   slots.forEach(s => s.style.visibility = hidden ? 'hidden' : 'visible');
-  box.style.opacity = bar ? Math.min(1, (t - bar.start) / C.fade) : 0;  // no fade out, as in the video
-  if (bar) $('fill').style.width = 100 * (t - bar.start) / (bar.end - bar.start) + '%';
+  // in, then out as the lyrics come, as in the video
+  box.style.opacity = bar ? Math.min(1, (t - bar.start) / C.fadeIn, (bar.end + C.fadeOut - t) / C.fadeOut) : 0;
+  if (bar) $('fill').style.width = 100 * Math.min(1, (t - bar.start) / (bar.end - bar.start)) + '%';
 }
 
 // put the track in the player, keeping the place in the song and whether it is playing

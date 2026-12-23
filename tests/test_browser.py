@@ -456,29 +456,28 @@ def test_break_bar_in_the_preview_follows_a_saved_edit(serve, page):
     expect(nudge(page, "second", "Shift+ArrowRight", 100)).to_have_text("second: 35.00 s")  # was 30 s
     save(page)
     page.get_by_role("button", name="Edit timing").click()
-    seek(page, 26.0)  # the bar used to end at 25 s, when these lyrics appeared
+    seek(page, 26.0)  # the bar used to be full at 23 s, when these lyrics appeared
     expect(page.locator("#bar")).to_have_css("opacity", "1")
 
 
-def test_preview_shows_the_lyrics_with_the_bar_during_the_lead_in(serve, page):
+def test_preview_shows_the_break_bar_alone_then_the_lyrics(serve, page):
     doc = make_doc(duration=60.0)
-    for ln in doc["lines"][2:]:  # a long break: lyrics at 25 s, singing at 30 s
+    for ln in doc["lines"][2:]:  # a long break: lyrics back at 28 s, singing at 30 s
         for w in ln["words"]:
             w.update(start=w["start"] + 17, end=w["end"] + 17)
     page.goto(serve(doc).player)
     expect(page.get_by_role("button", name="Edit timing")).to_be_enabled()
     first, bar = page.locator(".l").first, page.locator("#bar")
-    seek(page, 20.0)
-    expect(bar).to_have_css("opacity", "1")
-    expect(first).to_be_hidden()
     seek(page, 27.0)
     expect(bar).to_have_css("opacity", "1")
-    expect(first).to_be_visible()
+    expect(first).to_be_hidden()
+    seek(page, 28.125)  # half way through the hand-over
+    expect(bar).to_have_css("opacity", "0.5")
     expect(first).to_have_text("second part begins")
-    boxes = sorted((page.locator(s).bounding_box() for s in (".l >> nth=0", "#bar", ".l >> nth=1")),
-                   key=lambda b: b["y"])
-    assert boxes[1]["height"] < boxes[0]["height"]  # the bar is the middle one
-    assert all(a["y"] + a["height"] <= b["y"] for a, b in zip(boxes, boxes[1:]))
+    expect(first).to_be_visible()
+    seek(page, 28.5)
+    expect(bar).to_have_css("opacity", "0")
+    expect(first).to_be_visible()
 
 
 def flagged_doc():

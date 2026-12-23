@@ -34,8 +34,10 @@ def test_job_saved_before_the_option_existed_gets_a_break_bar(rerender):
     assert ",BreakBar," in rerender({"title": "T"})
 
 
-def test_break_bar_off_removes_the_bar_and_nothing_else(rerender):
+def test_break_bar_off_removes_the_bar_and_keeps_the_lyrics_around_it(rerender):
     on = rerender({"break_bar": True})
     off = rerender({"break_bar": False})
-    assert off == "".join(l for l in on.splitlines(True) if ",BreakBar," not in l)
+    assert ",BreakBar," in on and ",BreakBar," not in off
+    # without a bar the second section's lyrics come up 5 s before its first word (25 s), not 2 s
+    assert "0:00:23.00,0:00:30.10,Lyric" in on and "0:00:20.00,0:00:30.10,Lyric" in off
     assert "instrumental" in off

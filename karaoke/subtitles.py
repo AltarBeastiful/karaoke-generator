@@ -9,8 +9,8 @@ after its last word before a break. A line sung after a silence
 (RUNUP_MIN_SILENCE) gets a run-up bar: a short bar that slides towards the line, touches its first letter
 as that word starts, then shrinks into it. After a break the lines come up first
 (LEAD_IN). A title card covers a long intro and the outro, and an "instrumental" label
-covers long breaks. A break bar fills during a break of BAR_MIN_BREAK or more, stays up with the lyrics
-through the lead-in and is full when singing starts. Coordinates are for 1920x1080; libass scales them to the real
+covers long breaks. A break bar fills during a break of BAR_MIN_BREAK or more, alone on screen: it is
+full BAR_LEAD before the first word and fades out as the lyrics fade in. Coordinates are for 1920x1080; libass scales them to the real
 video size.
 """
 from __future__ import annotations
@@ -48,12 +48,12 @@ RUNUP_PER_CAP = 80 / 76  # its height next to the capitals, measured on a KaraFu
 RUNUP_TEXT_W = min(MAX_TEXT_W, W - 2 * (RUNUP_TRAVEL + 8))
 BAR_DELAY = 0.3  # seconds between the last line clearing and the break bar
 BAR_INTRO_START = 0.3  # the intro bar comes up with the title card
-BAR_MIN_BREAK = 5.0  # seconds of silence before a section that earn a bar
-BAR_FADE = 500  # ms, in only: the bar leaves, full, as singing starts
+BAR_MIN_BREAK = 7.0  # seconds of silence before a section that earn a bar
+BAR_LEAD = 2.0  # seconds before the first word that the bar is full and the lyrics start to fade in
+BAR_FADE = 500  # ms the bar takes to fade in; it fades out as a lyric line fades in (FADE)
 BAR_W, BAR_H = 800, 14
-# centre line, between the lower two lines: clear of them, of the title card's artist name and of
-# the instrumental label
-BAR_Y = 684
+BAR_Y = 610  # centre line, clear of the instrumental label
+BAR_TITLE_Y = 650  # under a title card: clear of the artist name
 
 
 @dataclass
@@ -145,7 +145,13 @@ def _has_run_up(lines: list[dict], i: int) -> bool:
     return _silence_before(lines, i) >= RUNUP_MIN_SILENCE - TOLERANCE
 
 
-def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
+def _has_break_bar(lines: list[dict], i: int) -> bool:
+    """Whether line i opens a section after a break long enough for a bar."""
+    opens = not i or lines[i].get("section", 0) != lines[i - 1].get("section", 0)
+    return opens and _silence_before(lines, i) >= BAR_MIN_BREAK - TOLERANCE
+
+
+def line_windows(lines: list[dict], break_bar: bool = True) -> list[tuple[float, float, int]]:
     """(show, hide, slot) for every line, with no two lines in the same slot at once.
 
     Lines go up in pairs (the last of an odd section alone), and each pair takes the
@@ -166,7 +172,8 @@ def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
     opening = 0.0  # when the current section's first pair is due
     for n in range(len(pairs)):
         if not n or section[n] != section[n - 1]:
-            opening = up = first[n] - LEAD_IN
+            alone = break_bar and _has_break_bar(lines, pairs[n][0])  # after the bar, not with it
+            opening = up = first[n] - (BAR_LEAD if alone else LEAD_IN)
         else:  # just in time, so that the singer usually reads two lines
             up = max(opening, first[n] - NEXT_EARLY - FADE)
         stays = n + 1 < len(pairs) and section[n + 1] == section[n]
@@ -223,10 +230,9 @@ def _run_up_events(word_start: float, x: int, y: int, h: int, fill: str, edge: s
 
 class BreakBar(NamedTuple):
     start: float
-    end: float  # when singing starts again
+    end: float  # when it is full and the lyrics after the break start to appear
     intro: bool
     hide_from: float  # when the lyrics before the break have cleared; 0 for the intro
-    lyrics_from: float  # when the lyrics after the break appear
 
 
 def break_bars(doc: dict) -> list[BreakBar]:
@@ -236,14 +242,12 @@ def break_bars(doc: dict) -> list[BreakBar]:
     win = line_windows(lines)
     bars = []
     for i in range(len(lines)):
-        if i and lines[i].get("section", 0) == lines[i - 1].get("section", 0):
+        if not _has_break_bar(lines, i):
             continue
-        end = lines[i]["words"][0]["start"]
-        if _silence_before(lines, i) < BAR_MIN_BREAK - TOLERANCE:
-            continue
+        end = lines[i]["words"][0]["start"] - BAR_LEAD
         cleared = max((hide for _, hide, _ in win[:i]), default=0.0)
         start = cleared + BAR_DELAY if i else BAR_INTRO_START
-        bars.append(BreakBar(start, end, not i, cleared, min(show for show, _, _ in win[i:])))
+        bars.append(BreakBar(start, end, not i, cleared))
     return bars
 
 
@@ -305,16 +309,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     x0, x1 = (W - BAR_W) // 2, (W + BAR_W) // 2
     pill = _pill(BAR_W, BAR_H)
-    for t0, t1, *_ in break_bars(doc) if break_bar else []:
-        top, bottom = BAR_Y - BAR_H // 2, BAR_Y + BAR_H // 2
-        place = r"\an7\pos(%d,%d)\fad(%d,0)" % (x0, top, BAR_FADE)
-        fill_ms = (_cs(t1) - _cs(t0)) * 10  # on the same centisecond grid as the event times
+    for t0, full, intro, _ in break_bars(doc) if break_bar else []:
+        cy = BAR_TITLE_Y if title_card and intro else BAR_Y
+        top, bottom = cy - BAR_H // 2, cy + BAR_H // 2
+        t1 = full + FADE  # it stays, full, while it fades out
+        place = r"\an7\pos(%d,%d)\fad(%d,%d)" % (x0, top, BAR_FADE, FADE * 1000)
+        fill_ms = (_cs(full) - _cs(t0)) * 10  # on the same centisecond grid as the event times
         reveal = r"\clip(%d,%d,%d,%d)\t(0,%d,\clip(%d,%d,%d,%d))" % (
             x0, top, x0, bottom, fill_ms, x0, top, x1, bottom)
         add(t0, t1, "BreakBar", r"{%s\1c&HFFFFFF&\1a&HC0&\p1}%s{\p0}" % (place, pill))
         add(t0, t1, "BreakBar", r"{%s\1c%s&%s\p1}%s{\p0}" % (place, hi, reveal, pill), layer=1)
 
-    for i, (ln, (show, hide, slot)) in enumerate(zip(lines, line_windows(lines))):
+    for i, (ln, (show, hide, slot)) in enumerate(zip(lines, line_windows(lines, break_bar))):
         words = ln["words"]
         plain = " ".join(w["text"] for w in words)
         width = _text_width(plain, LYRIC_SIZE, font_file)

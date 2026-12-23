@@ -91,18 +91,38 @@ def test_break_bar_is_full_on_the_first_word_after_the_break(doc):
     _delay(doc["lines"][2:], 12)  # silence from 8.4 to 25.0 s
     doc["duration"] = 40.0
     ass = subtitles.build_ass(doc)
-    assert _bar_times(ass) == [(9.9, 25.0)]
-    assert _events(ass, "Lyric")[2][0] == 20.0  # up all the lead-in, with the bar
+    assert _bar_times(ass) == [(9.9, 23.25)]  # full at 23 s, then fading out
+    assert _events(ass, "Lyric")[2][0] == 23.0  # fading in as the bar fades out, 2 s before singing
 
 
-@pytest.mark.parametrize("delay,bars", [(0.3, []), (0.4, [(9.9, 13.4)])])  # 4.9 and 5 s of silence
-def test_a_break_of_five_seconds_gets_a_bar(doc, delay, bars):
+def test_no_lyrics_are_on_screen_while_the_break_bar_fills(doc):
+    _delay(doc["lines"], 20)  # a long intro
+    _delay(doc["lines"][2:], 12)  # and a long break
+    doc["duration"] = 60.0
+    ass = subtitles.build_ass(doc)
+    bars = _bar_times(ass)
+    assert len(bars) == 2
+    for t0, t1 in bars:
+        full = t1 - 0.25
+        assert not [(s, e) for s, e, _ in _events(ass, "Lyric") if s < full - 0.001 and e > t0]
+
+
+@pytest.mark.parametrize("delay,break_bar", [(12, False), (2.3, True)])  # bar off, or 6.9 s of silence
+def test_without_a_break_bar_the_lyrics_lead_in_for_five_seconds(doc, delay, break_bar):
+    _delay(doc["lines"][2:], delay)
+    ass = subtitles.build_ass(doc, break_bar=break_bar)
+    assert _bar_times(ass) == []
+    assert _events(ass, "Lyric")[2][0] == round(13.0 + delay - 5.0, 2)
+
+
+@pytest.mark.parametrize("delay,bars", [(2.3, []), (2.4, [(9.9, 13.65)])])  # 6.9 and 7 s of silence
+def test_a_break_of_seven_seconds_gets_a_bar(doc, delay, bars):
     _delay(doc["lines"][2:], delay)
     assert _bar_times(subtitles.build_ass(doc)) == bars
 
 
-@pytest.mark.parametrize("delay,bars", [(0.9, []), (1.0, [(0.3, 5.0)])])  # first word at 4.9 and 5 s
-def test_an_intro_of_five_seconds_gets_a_bar(doc, delay, bars):
+@pytest.mark.parametrize("delay,bars", [(2.9, []), (3.0, [(0.3, 5.25)])])  # first word at 6.9 and 7 s
+def test_an_intro_of_seven_seconds_gets_a_bar(doc, delay, bars):
     _delay(doc["lines"], delay)
     doc["lines"][2:] = []
     assert _bar_times(subtitles.build_ass(doc)) == bars
@@ -119,14 +139,14 @@ def test_break_bar_fills_left_to_right_over_its_whole_duration(doc):
     _delay(doc["lines"][2:], 12)
     doc["duration"] = 40.0
     track, fill = _events(subtitles.build_ass(doc, subtitles.Style(highlight="#112233")), "BreakBar")
-    assert track[:2] == fill[:2] == (9.9, 25.0)
+    assert track[:2] == fill[:2] == (9.9, 23.25)
     for _, _, text in (track, fill):
-        assert r"\p1" in text and r"\fad(500,0)" in text  # still there, full, on the first word
+        assert r"\p1" in text and r"\fad(500,250)" in text  # fades out as the lyrics fade in
     assert r"\1c&H00332211" in fill[2] and r"\clip" not in track[2]
     x0, x1 = map(int, re.search(r"\\clip\((\d+),\d+,(\d+),", fill[2]).groups())
     t0, t1, x2 = map(int, re.search(r"\\t\((\d+),(\d+),\\clip\(\d+,\d+,(\d+),", fill[2]).groups())
     assert x0 == x1 < x2  # empty at first, full at the end
-    assert (t0, t1) == (0, 15100)
+    assert (t0, t1) == (0, 13100)  # full when the fade out starts
 
 
 def _bar_y(ass):
@@ -137,7 +157,14 @@ def test_intro_bar_sits_below_the_artist_under_a_title_card(doc):
     _delay(doc["lines"], 20)
     doc["duration"] = 45.0
     artist_y = 590
-    assert min(_bar_y(subtitles.build_ass(doc))) > artist_y + 54 / 2
+    ass = subtitles.build_ass(doc)
+    assert min(_bar_y(ass)) > artist_y + 54 / 2
+    doc["title"] = ""  # no title card: the central spot
+    intro_only = _bar_y(subtitles.build_ass(doc))
+    doc["title"] = "Test Song"
+    _delay(doc["lines"], -20)
+    _delay(doc["lines"][2:], 12)  # no intro bar now, one between the sections
+    assert intro_only == _bar_y(subtitles.build_ass(doc))  # the central spot
 
 
 def test_instrumental_label_keeps_its_own_times_and_stays_out_of_the_intro(doc):
@@ -249,14 +276,14 @@ def _y(text):
 
 
 def test_break_bar_stays_clear_of_everything_on_screen_with_it():
-    # a title card, quick first lines (the lower pair is up before the first word) and breaks
+    # a title card, quick first lines and breaks
     doc = _song([(20, 20.3), (20.4, 20.7), (20.8, 21.1), (21.2, 21.5)], _steady(50, 3), _steady(70, 2))
     doc.update(title="Test Song", artist="Tester")
     ass = subtitles.build_ass(doc)
     bars = [(s, e, int(re.search(r"pos\(\d+,(\d+)\)", t).group(1)) + subtitles.BAR_H / 2)
             for s, e, t in _events(ass, "BreakBar")]  # placed by their top left corner
     assert len({(s, e) for s, e, _ in bars}) == 3
-    half = {"Lyric": subtitles.LYRIC_SIZE / 2, "Title": 112 / 2, "Sub": 54 / 2}
+    half = {"Title": 112 / 2, "Sub": 54 / 2}  # no lyrics are up with it
     met = set()
     for name, size in half.items():
         for s, e, text in _events(ass, name):
