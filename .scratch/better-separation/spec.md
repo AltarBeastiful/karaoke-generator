@@ -147,3 +147,18 @@ Storage
 - Modal's billing report charged $0.056 for all the test runs together (two 10 s, two of 235 s and one cancelled after 20 s), 249 s of T4 time: about $0.00022 per GPU second with CPU, memory and network. The per-song costs are worked out from that rate and each call's time plus starting up and the 10 s it stays warm; they are not billed separately. The $30 monthly credit covers over a thousand songs.
 - Cancelling stopped the call, and no container was left running.
 - The first deploy took about 4 minutes, mostly Modal building its image with the models.
+
+**Measured on the server's processor, 2026-12-23** (ARM, 2 cores, one-off container, `audio-separator` 0.49.1 with default settings, the same 235 s song): Kim took 1732 s (28 min 52 s) with a peak of 3.27 GB. Duality was not measured there: the run was stopped.
+
+**Word timing with the new vocals, 2026-12-23.** One 235 s song already on the server, 180 words. The same lyrics were aligned with the app's pause detection and alignment on its `htdemucs` vocals and on Kim and Duality vocals made on Modal. Realigning the `htdemucs` vocals gave the karaoke's stored word starts (all within 20 ms). A word "moves" by the larger of the changes to its start and its end.
+
+| Compared | Median move | 9 words in 10 within | Moved >100 ms | Moved >300 ms | Moved >1 s |
+|---|---|---|---|---|---|
+| `htdemucs` to Kim | 20 ms | 1.6 s | 46 | 33 | 24 |
+| `htdemucs` to Duality | 20 ms | 1.6 s | 48 | 35 | 23 |
+| Kim to Duality | 0 ms | 60 ms | 15 | 10 | 7 |
+
+- Most words stay put, but about 1 in 5 moves by more than 300 ms from the `htdemucs` timing, some by many seconds (at most 34 s). Kim and Duality agree much better with each other.
+- This does not say which timing is right: nobody checked the words by ear. The alignment's mean confidence was the same (0.264) with all three vocals.
+- Separating again keeps the existing timing, so this matters for new karaoke only.
+
