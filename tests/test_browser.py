@@ -374,8 +374,9 @@ def sung(locator):
 
 def expect_filled(locator, percent):
     """How much of the word, from the left, is painted in the highlight colour."""
-    locator.page.wait_for_function("""([button, percent]) => {
-        const image = getComputedStyle(button.querySelector('.fill')).backgroundImage;
+    locator.page.wait_for_function("""([word, percent]) => {
+        const fill = word.matches('.fill') ? word : word.querySelector('.fill');
+        const image = getComputedStyle(fill).backgroundImage;
         return Math.abs(parseFloat(image.match(/([\\d.]+)%/)?.[1]) - percent) < 1;
     }""", arg=[locator.element_handle(), percent])
 
@@ -458,6 +459,49 @@ def test_break_bar_in_the_preview_follows_a_saved_edit(serve, page):
     page.get_by_role("button", name="Edit timing").click()
     seek(page, 26.0)  # the bar used to be full at 23 s, when these lyrics appeared
     expect(page.locator("#bar")).to_have_css("opacity", "1")
+    shown(page, "", "", "", "")
+    seek(page, 34.0)
+    shown(page, "", "", "second part begins", "and then it ends")
+
+
+def preview(page, app):
+    page.goto(app.player)
+    expect(page.get_by_role("button", name="Edit timing")).to_be_enabled()
+
+
+def shown(page, *lines):
+    """The text in each of the four line positions, top to bottom."""
+    expect(page.locator(".l")).to_have_text(list(lines))
+
+
+def test_preview_is_a_16_9_picture_with_lines_where_and_when_the_video_has_them(serve, page):
+    preview(page, serve())
+    stage = box(page.locator("#stage"))
+    assert stage["width"] / stage["height"] == pytest.approx(16 / 9, rel=0.01)
+    seek(page, 3.0)
+    shown(page, "hello there my friend", "sing along with me", "", "")
+    seek(page, 9.0)  # the next section is up in the lower half before the first one has left
+    shown(page, "hello there my friend", "sing along with me", "second part begins", "and then it ends")
+    centres = [box(line) for line in page.locator(".l").all()]
+    centres = [(b["y"] + b["height"] / 2 - stage["y"]) / stage["height"] for b in centres]
+    assert centres == pytest.approx([324 / 1080, 468 / 1080, 612 / 1080, 756 / 1080], abs=0.005)
+    seek(page, 11.0)
+    shown(page, "", "", "second part begins", "and then it ends")
+    seek(page, 7.875 + 1.2 + 0.4)  # half way through fading out
+    expect(page.locator(".l").first).to_have_css("opacity", "0.5")
+
+
+def test_words_in_the_preview_fill_as_long_as_they_are_sung(serve, page):
+    preview(page, serve(flagged_doc()))
+    seek(page, 4.6)  # "there" is flagged; it is sung from 4.5 s to 4.9 s
+    words = {t: page.locator(".l .w", has_text=t) for t in ("hello", "there", "my")}
+    expect_filled(words["there"], 25)
+    expect_filled(words["hello"], 100)
+    expect_filled(words["my"], 0)
+    expect(words["there"]).to_have_css("outline-style", "dashed")
+    expect(words["my"]).to_have_css("outline-style", "none")
+    seek(page, 4.8)
+    expect_filled(words["there"], 75)
 
 
 def test_preview_shows_the_break_bar_alone_then_the_lyrics(serve, page):
@@ -465,19 +509,18 @@ def test_preview_shows_the_break_bar_alone_then_the_lyrics(serve, page):
     for ln in doc["lines"][2:]:  # a long break: lyrics back at 28 s, singing at 30 s
         for w in ln["words"]:
             w.update(start=w["start"] + 17, end=w["end"] + 17)
-    page.goto(serve(doc).player)
-    expect(page.get_by_role("button", name="Edit timing")).to_be_enabled()
-    first, bar = page.locator(".l").first, page.locator("#bar")
+    preview(page, serve(doc))
+    third, bar = page.locator(".l").nth(2), page.locator("#bar")
     seek(page, 27.0)
     expect(bar).to_have_css("opacity", "1")
-    expect(first).to_be_hidden()
+    shown(page, "", "", "", "")
     seek(page, 28.125)  # half way through the hand-over
     expect(bar).to_have_css("opacity", "0.5")
-    expect(first).to_have_text("second part begins")
-    expect(first).to_be_visible()
+    expect(third).to_have_css("opacity", "0.5")
+    shown(page, "", "", "second part begins", "and then it ends")
     seek(page, 28.5)
     expect(bar).to_have_css("opacity", "0")
-    expect(first).to_be_visible()
+    expect(third).to_have_css("opacity", "1")
 
 
 def flagged_doc():
@@ -987,7 +1030,7 @@ def test_the_line_being_sung_stays_clear_of_the_buttons_on_a_phone(serve, phone)
 def test_a_save_that_cannot_bring_the_preview_up_to_date_says_so(serve, page):
     edit(page, serve())
     nudge(page, "there", "ArrowRight", 1)
-    # the page read again for its break bars no longer carries them
+    # the page read again for its times no longer carries them
     page.route(re.compile(r"/player$"), lambda route: route.fulfill(content_type="text/html", body="<p>moved</p>"))
     save(page)
     expect(status(page)).to_contain_text("Reload the page to update the preview.")

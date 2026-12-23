@@ -90,19 +90,24 @@ def resolve_font(name: str = "auto") -> tuple[str, str | None]:
     return wanted[0], None
 
 
-def _capitals(size: int, font_file: str | None) -> tuple[float, float]:
-    """(height of a capital, how far its middle is below the line's) in px, for text of an ASS size.
-    An ASS size spans the font's ascent and descent; Inter's proportions when the font can't be read."""
-    ascent, descent, cap = 969, 242, 727
+def _metrics(font_file: str | None) -> tuple[int, int, int]:
+    """(ascent, descent, capital height) of a font, in thousandths of its em; Inter's when it can't be read."""
     if font_file:
         try:
             from PIL import ImageFont
 
             ref = ImageFont.truetype(font_file, 1000)
             (ascent, descent), box = ref.getmetrics(), ref.getbbox("H", anchor="ls")
-            cap = -box[1]
+            return ascent, descent, -box[1]
         except OSError:
             pass
+    return 969, 242, 727
+
+
+def _capitals(size: int, font_file: str | None) -> tuple[float, float]:
+    """(height of a capital, how far its middle is below the line's) in px, for text of an ASS size.
+    An ASS size spans the font's ascent and descent."""
+    ascent, descent, cap = _metrics(font_file)
     scale = size / (ascent + descent)
     return cap * scale, (ascent - (ascent + descent) / 2 - cap / 2) * scale
 
@@ -232,7 +237,41 @@ class BreakBar(NamedTuple):
     start: float
     end: float  # when it is full and the lyrics after the break start to appear
     intro: bool
-    hide_from: float  # when the lyrics before the break have cleared; 0 for the intro
+
+
+def _fit(lines: list[dict], i: int, font_file: str | None) -> tuple[int, float]:
+    """(ASS font size, width in px) of line i, made smaller when it is too long for the screen."""
+    plain = " ".join(w["text"] for w in lines[i]["words"])
+    width = _text_width(plain, LYRIC_SIZE, font_file)
+    max_w = RUNUP_TEXT_W if _has_run_up(lines, i) else MAX_TEXT_W
+    if width <= max_w:
+        return LYRIC_SIZE, width
+    # the letter spacing (1 px each) does not shrink with the font
+    size = int(LYRIC_SIZE * (max_w - len(plain)) / (width - len(plain)))
+    return size, _text_width(plain, size, font_file)  # rounding the size down narrows the line
+
+
+def _has_title_card(doc: dict) -> bool:
+    return bool(doc.get("title")) and doc["lines"][0]["words"][0]["start"] - LEAD_IN - 0.5 > 2.5
+
+
+def _bar_y(doc: dict, bar: BreakBar) -> int:
+    """The centre line of a break bar."""
+    return BAR_TITLE_Y if bar.intro and _has_title_card(doc) else BAR_Y
+
+
+def screen(doc: dict, style: Style | None = None, break_bar: bool = True) -> dict:
+    """What the video shows and when, for the preview page: for every line its show and hide times, its position
+    (an index into SLOT_Y) and its em size in px, and for every break bar its times and centre line."""
+    family, font_file = resolve_font((style or Style()).font)
+    lines = doc["lines"]
+    ascent, descent, _ = _metrics(font_file)
+    shown = []
+    for i, (show, hide, slot) in enumerate(line_windows(lines, break_bar)):
+        size = _fit(lines, i, font_file)[0] * 1000 / (ascent + descent)  # an ASS size is not the em size
+        shown.append({"show": show, "hide": hide, "slot": slot, "size": round(size, 2)})
+    bars = [{"start": b.start, "end": b.end, "y": _bar_y(doc, b)} for b in break_bars(doc)] if break_bar else []
+    return {"font": family, "lines": shown, "bars": bars}
 
 
 def break_bars(doc: dict) -> list[BreakBar]:
@@ -247,7 +286,7 @@ def break_bars(doc: dict) -> list[BreakBar]:
         end = lines[i]["words"][0]["start"] - BAR_LEAD
         cleared = max((hide for _, hide, _ in win[:i]), default=0.0)
         start = cleared + BAR_DELAY if i else BAR_INTRO_START
-        bars.append(BreakBar(start, end, not i, cleared))
+        bars.append(BreakBar(start, end, not i))
     return bars
 
 
@@ -286,8 +325,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     first = lines[0]["words"][0]["start"]
     last_end = lines[-1]["words"][-1]["end"]
-    title_card = bool(title) and first - LEAD_IN - 0.5 > 2.5
-    if title_card:
+    if _has_title_card(doc):
         add(0.3, first - LEAD_IN - 0.1, "Title", r"{\an5\pos(960,470)\fad(800,600)}" + title)
         if artist:
             add(0.3, first - LEAD_IN - 0.1, "Sub", r"{\an5\pos(960,590)\fad(800,600)}" + artist + "  ·  karaoke")
@@ -309,8 +347,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     x0, x1 = (W - BAR_W) // 2, (W + BAR_W) // 2
     pill = _pill(BAR_W, BAR_H)
-    for t0, full, intro, _ in break_bars(doc) if break_bar else []:
-        cy = BAR_TITLE_Y if title_card and intro else BAR_Y
+    for bar in break_bars(doc) if break_bar else []:
+        t0, full, cy = bar.start, bar.end, _bar_y(doc, bar)
         top, bottom = cy - BAR_H // 2, cy + BAR_H // 2
         t1 = full + FADE  # it stays, full, while it fades out
         place = r"\an7\pos(%d,%d)\fad(%d,%d)" % (x0, top, BAR_FADE, FADE * 1000)
@@ -322,17 +360,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     for i, (ln, (show, hide, slot)) in enumerate(zip(lines, line_windows(lines, break_bar))):
         words = ln["words"]
-        plain = " ".join(w["text"] for w in words)
-        width = _text_width(plain, LYRIC_SIZE, font_file)
-        size, fs = "", LYRIC_SIZE
-        run_up = _has_run_up(lines, i)
-        max_w = RUNUP_TEXT_W if run_up else MAX_TEXT_W
-        if width > max_w:  # the letter spacing (1 px each) does not shrink with the font
-            fs = int(LYRIC_SIZE * (max_w - len(plain)) / (width - len(plain)))
-            size = r"\fs%d" % fs
-            width = _text_width(plain, fs, font_file)  # rounding the size down narrows the line
+        fs, width = _fit(lines, i, font_file)
+        size = r"\fs%d" % fs if fs < LYRIC_SIZE else ""
         first = words[0]["start"]
-        if run_up:
+        if _has_run_up(lines, i):
             cap, below = _capitals(fs, font_file)
             h = round(cap * RUNUP_PER_CAP)
             y = round(SLOT_Y[slot] + below - h / 2)

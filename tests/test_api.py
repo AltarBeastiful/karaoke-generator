@@ -218,12 +218,15 @@ def test_preview_page_carries_the_video_break_bar_times(client):
     assert page_bars(client, job_id) == [pytest.approx((0.3, 10.0)), pytest.approx((17.9, 28.0))]
 
 
-def test_preview_page_hides_lyrics_from_when_the_previous_line_clears(client):
+def test_preview_page_carries_when_and_where_each_line_is_shown(client):
     job_id = submit(client).json()["id"]
     wait(client, job_id)
     put_timing(client, job_id, long_breaks_doc())
-    # from the very start for the intro; else when the last line before the break clears (16.4 + 1.2)
-    assert [b["hide_from"] for b in page_config(client, job_id)["bars"]] == pytest.approx([0.0, 17.6])
+    lines = page_config(client, job_id)["lines"]
+    # each pair comes as the break bar before it is full, and leaves 1.2 s after its last word
+    assert [(l["show"], l["hide"]) for l in lines] == [
+        pytest.approx(w) for w in [(10.0, 17.6), (10.0, 17.6), (28.0, 32.1)]]
+    assert [l["slot"] for l in lines] == [0, 1, 2]  # top pair, then a line alone in the lower half
 
 
 def test_preview_page_follows_timing_edits(client):
@@ -258,7 +261,7 @@ def test_preview_page_uses_the_job_highlight_colour(client, given):
     wait(client, job_id)
     html = client.get(f"/jobs/{job_id}/player").text
     assert "--hi:#00FF80" in html  # one colour for the sung words and the bar fill
-    assert ".s{color:var(--hi)}" in html and "background:var(--hi)" in html
+    assert "linear-gradient(90deg,var(--hi)" in html and "background:var(--hi)" in html
     assert "#ffc840" not in html.lower()
 
 
