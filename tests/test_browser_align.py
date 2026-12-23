@@ -87,10 +87,11 @@ def test_editing_is_locked_while_it_runs_and_playback_is_not(serve, page):
     app.aligner.gate.clear()
     align_button(page).click()
     expect(status(page)).to_contain_text("Aligning… 50 %")
-    for name in ("Start word now", "Line later", "Start later", "Mark as right", "Undo", "Align again"):
+    for name in ("Start word now", "Start line now", "Line later", "Start later", "Mark as right", "Undo", "Align again"):
         expect(button(page, name)).to_be_disabled()
     expect(save_button(page)).to_be_disabled()
     tap_at(page, 9.0)
+    press(page, "l")
     press(page, "ArrowRight")
     press(page, "Shift+ArrowRight")
     press(page, "ArrowUp")
