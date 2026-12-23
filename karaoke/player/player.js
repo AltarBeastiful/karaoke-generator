@@ -10,6 +10,7 @@ const ZOOMS = [8, 4, 2, 1];  // the seconds of the song the timeline can show
 const GAP = C.gap;  // nudged words stay this far apart
 const LEAD = 1;     // a replay starts this long before the line
 const CORRECTION = 'karaoke.correction';  // where the browser keeps the value set on the page
+const WAVE = 'karaoke.wave';  // and whether the sound wave is hidden
 const $ = id => document.getElementById(id);
 // a phone, or a window as narrow as one; player.css has the same query
 const docked = matchMedia('(max-width:700px),(pointer:coarse)');
@@ -37,6 +38,9 @@ let viewFrom = 0;     // the moment at its left edge
 let viewOf = null;    // the word it was last centred for
 let anchor = 'start';  // the edge of that word being worked on, kept in sight
 let drag = null;      // an edge of it being dragged
+let showWave = true;  // the sound wave of the vocals, behind the blocks
+let peaks = null;     // its outline, a value per 10 ms
+let waveAsked = false;
 
 const ms = x => Math.round(x * 1000) / 1000;
 
@@ -154,7 +158,7 @@ function drawTimeline() {
   $('block').hidden = !w;
   $('start').textContent = w ? w.data.start.toFixed(2) : '–';
   $('end').textContent = w ? shownEnd(w).toFixed(2) : '–';
-  if (!w) return;
+  if (!w) return drawWave();
   const start = w.data.start, end = shownEnd(w), edge = anchor === 'end' ? end : start;
   if (!drag && (w !== viewOf || edge < viewFrom + 0.1 * zoom || edge > viewFrom + 0.9 * zoom)) {
     // on the whole word if it fits
@@ -172,6 +176,43 @@ function drawTimeline() {
     span(block, o.data.start, shownEnd(o));
     return block;
   }));
+  drawWave();
+}
+
+// Fetched once, when first shown. The server works it out, so the page reads no audio to draw it.
+async function wantWave() {
+  if (waveAsked || !showWave || !document.body.classList.contains('edit')) return;
+  waveAsked = true;
+  try {
+    peaks = (await getJSON(C.wave)).peaks;
+    drawWave();
+  } catch (e) {  // the timeline does without
+    $('wave-switch').disabled = true;
+    $('wave-switch').title = 'No sound wave: ' + e.message;
+  }
+}
+
+// The stretch of the song the timeline shows, each column of pixels as tall as its loudest moment.
+function drawWave() {
+  const canvas = $('wave');
+  canvas.hidden = !showWave;
+  const width = Math.round(canvas.clientWidth * devicePixelRatio);
+  const height = Math.round(canvas.clientHeight * devicePixelRatio);
+  Object.assign(canvas, {width, height});  // which also clears it
+  if (!peaks || !selected || !width) return;
+  const ink = canvas.getContext('2d');
+  ink.fillStyle = getComputedStyle(canvas).color;
+  const loudest = peaks.reduce((a, b) => Math.max(a, b), 0);  // fills the height, however quiet the song
+  const at = x => (viewFrom + x / width * zoom) * 100;  // the peak heard at column x
+  for (let x = 0; x < width; x++) {
+    let peak = 0;
+    for (let i = Math.max(0, Math.floor(at(x))); i < Math.min(peaks.length, at(x + 1)); i++) {
+      peak = Math.max(peak, peaks[i]);
+    }
+    if (!peak) continue;
+    const tall = Math.max(1, peak / loudest * height);
+    ink.fillRect(x, (height - tall) / 2, 1, tall);
+  }
 }
 
 function drawPlayhead(t) {
@@ -560,8 +601,20 @@ $('toggle').onclick = () => {
   $('toggle').textContent = editing ? '← Back to preview' : 'Edit timing';  // where it goes
   sungLine = -1;
   sound();
+  wantWave();
 };
 $('vocals').onclick = () => { vocals = !vocals; sound(); };
+try { showWave = localStorage.getItem(WAVE) !== 'off'; } catch (e) {}  // storage may be turned off
+$('wave-switch').setAttribute('aria-pressed', showWave);
+$('wave-switch').onclick = () => {
+  showWave = !showWave;
+  $('wave-switch').setAttribute('aria-pressed', showWave);
+  try { localStorage.setItem(WAVE, showWave ? 'on' : 'off'); } catch (e) {}
+  drawWave();
+  wantWave();
+};
+// the track's size varies with the screen, and it has none while the preview is shown
+new ResizeObserver(drawWave).observe($('track'));
 for (const b of $('speeds').children) b.onclick = () => { speed = +b.dataset.rate; sound(); };
 au.preservesPitch = true;
 function setCorrection(value) {

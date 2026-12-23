@@ -56,7 +56,9 @@
  border-radius:6px;touch-action:none;user-select:none;-webkit-user-select:none}
  .block,#block{position:absolute;top:10px;bottom:10px;box-sizing:border-box;border-radius:4px;
  font:600 13px system-ui;line-height:42px;white-space:pre;text-align:center}
- .block{overflow:hidden;text-overflow:ellipsis;background:#2b2045cc;border:1px solid #4a3a6e;cursor:pointer;
+ /* the sound wave of the vocals, behind the blocks: they let it through */
+ #wave{position:absolute;inset:0;width:100%;height:100%;color:#8d79c4;pointer-events:none} #wave[hidden]{display:none}
+ .block{overflow:hidden;text-overflow:ellipsis;background:#2b204599;border:1px solid #4a3a6e;cursor:pointer;
  padding:0 2px} .block.f{outline-offset:1px}
  #block{background:color-mix(in srgb,var(--hi) 28%,transparent);border:1px solid var(--hi)}
  #block[hidden],#playhead[hidden]{display:none}
@@ -116,7 +118,10 @@
   #tools #selected{display:none}
   #tools label{order:-1;width:calc(100% - 165px);margin-right:165px;min-height:44px;font-size:13px}
   #tools #timeline{row-gap:4px}
-  #tools #flags{flex:1;min-width:0;font-size:12px;line-height:1.2}
+  /* one row for the sound: "Sound wave" is cut to "Wave", and the flagged words get a thin row of their own */
+  #tools{column-gap:4px;row-gap:5px} #tools #speeds{gap:2px} #tools #vocals,#tools #wave-switch{padding:0 8px}
+  #wave-switch span{display:none} #wave-switch{text-transform:capitalize}
+  #tools #flags{width:100%;font-size:12px;line-height:1.2}
   #track{height:44px} .block,#block{top:7px;bottom:7px;line-height:28px}
  }
  /* held sideways: fewer rows of buttons, to leave room for the lyrics */

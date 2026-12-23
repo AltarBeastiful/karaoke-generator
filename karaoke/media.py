@@ -75,6 +75,20 @@ def mix(a: Path, b: Path, out: Path) -> None:
     tmp.replace(out)
 
 
+def outline(path: Path) -> list[float]:
+    """The loudest sample of every 10 ms of a WAV file, from 0 to 1: its sound wave's outline."""
+    import soundfile as sf
+
+    peaks: list[float] = []
+    with sf.SoundFile(path) as f:
+        rate = f.samplerate
+        starts = np.arange(100) * rate // 100  # of the 10 ms stretches in a second
+        for second in f.blocks(blocksize=rate, dtype="float32", always_2d=True):
+            loudest = np.maximum.reduceat(np.abs(second).max(axis=1), starts[starts < len(second)])
+            peaks += np.round(np.minimum(loudest, 1).astype(float), 3).tolist()
+    return peaks
+
+
 def make_background(out: Path, size: tuple[int, int], image: Path | None = None, seed: int = 7) -> None:
     """Default: dark night-drive gradient with blurred red/amber lights away from the
     lyric area. With an image: cover-crop it, darken and blur slightly so text stays readable."""
