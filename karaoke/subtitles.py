@@ -1,10 +1,11 @@
 """Karaoke subtitles (ASS) from a timing document. Deterministic, no AI.
 
 Layout follows the usual karaoke conventions: lines go up two at a time, read top
-then bottom, the pairs alternating between the upper and lower half of the screen,
-and the line being sung fills word by word (\\kf). The next pair comes up early,
-while the current one is sung; a sung pair leaves once the next has started, or
-shortly after its last word before a break. A line sung after a silence
+then bottom, in one block around the middle of the screen, the pairs alternating
+between its upper and lower half, and the line being sung fills word by word (\\kf).
+The next pair comes up shortly before it is needed (NEXT_EARLY), so the singer
+usually reads two lines; a sung pair leaves once the next has started, or shortly
+after its last word before a break. A line sung after a silence
 (RUNUP_MIN_SILENCE) gets a run-up bar: a bar that grows rightwards and reaches its first letter as that
 word starts. After a break the lines come up first
 (LEAD_IN). A title card covers a long intro and the outro, and an "instrumental" label
@@ -21,15 +22,14 @@ from functools import lru_cache
 from typing import NamedTuple
 
 W, H = 1920, 1080
-# centres of the lines: a pair in the upper half, a pair in the lower, with room for the
-# label and the break bar between the halves
-SLOT_Y = (190, 350, 730, 890)
+# centres of the lines, one block around the middle: a pair in its upper half or in its lower
+SLOT_Y = (324, 468, 612, 756)
 LYRIC_SIZE = 101
 LYRIC_OUTLINE = 7
 MAX_TEXT_W = 1760
 LEAD_IN = 5.0  # seconds a section's first lines are shown before singing starts
 FADE = 0.25  # seconds a lyric line takes to fade in or out
-NEXT_EARLY = 1.0  # seconds a pair is fully visible before its first word, where the singing allows
+NEXT_EARLY = 1.5  # seconds a pair is fully visible before its first word, where its position is free
 LINGER = 1.2  # seconds a pair stays after its last word when there is no next pair to wait for
 AFTER_LAST_WORD = 0.05  # seconds a pair stays after its last word, at the very least
 BEFORE_FIRST_WORD = 0.2  # seconds the pair two back is gone before a pair without a run-up bar is sung
@@ -45,8 +45,9 @@ BAR_INTRO_START = 0.3  # the intro bar comes up with the title card
 BAR_MIN_BREAK = 5.0  # seconds of silence before a section that earn a bar
 BAR_FADE = 500  # ms, in only: the bar leaves, full, as singing starts
 BAR_W, BAR_H = 800, 14
-BAR_Y = 610  # centre line, clear of the instrumental label
-BAR_TITLE_Y = 650  # under a title card: between the artist name and the lower lines
+# centre line, between the lower two lines: clear of them, of the title card's artist name and of
+# the instrumental label
+BAR_Y = 684
 
 
 @dataclass
@@ -142,7 +143,7 @@ def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
     """(show, hide, slot) for every line, with no two lines in the same slot at once.
 
     Lines go up in pairs (the last of an odd section alone), and each pair takes the
-    other half of the screen from the one before. The slot indexes SLOT_Y."""
+    other half of the block from the one before. The slot indexes SLOT_Y."""
     pairs: list[list[int]] = []
     for i, ln in enumerate(lines):
         if pairs and len(pairs[-1]) == 1 and lines[pairs[-1][0]].get("section", 0) == ln.get("section", 0):
@@ -153,8 +154,6 @@ def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
     end = [lines[p[-1]]["words"][-1]["end"] for p in pairs]
     section = [lines[p[0]].get("section", 0) for p in pairs]
     run_up = [_has_run_up(lines, p[0]) for p in pairs]
-    # how long before its first word a pair must have faded in: a run-up bar needs its line up
-    up_before = [RUNUP_TIME if s else NEXT_EARLY for s in run_up]
 
     show: list[float] = []
     hide: list[float] = []
@@ -162,8 +161,8 @@ def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
     for n in range(len(pairs)):
         if not n or section[n] != section[n - 1]:
             opening = up = first[n] - LEAD_IN
-        else:  # once the pair before is being sung, or sooner if that leaves too little time
-            up = max(opening, min(first[n - 1] + FADE, first[n] - up_before[n] - FADE))
+        else:  # just in time, so that the singer usually reads two lines
+            up = max(opening, first[n] - NEXT_EARLY - FADE)
         stays = n + 1 < len(pairs) and section[n + 1] == section[n]
         hide.append(first[n + 1] + FADE if stays else end[n] + LINGER)
         if n >= 2:  # the pair two back had this half of the screen
@@ -172,7 +171,7 @@ def line_windows(lines: list[dict]) -> list[tuple[float, float, int]]:
             if section[n - 2] == section[n - 1]:
                 latest = first[n] - (RUNUP_TIME + FADE if run_up[n] else BEFORE_FIRST_WORD)
                 floor = max(floor, min(first[n - 1] + FADE, latest))
-            up = max(up, floor, min(hide[n - 2], first[n] - up_before[n] - FADE))
+            up = max(up, floor, min(hide[n - 2], first[n] - NEXT_EARLY - FADE))
             hide[n - 2] = min(hide[n - 2], up)
         show.append(max(0.0, up))
 
@@ -271,9 +270,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     x0, x1 = (W - BAR_W) // 2, (W + BAR_W) // 2
     pill = _pill(BAR_W, BAR_H)
-    for t0, t1, intro, *_ in break_bars(doc) if break_bar else []:
-        cy = BAR_TITLE_Y if title_card and intro else BAR_Y
-        top, bottom = cy - BAR_H // 2, cy + BAR_H // 2
+    for t0, t1, *_ in break_bars(doc) if break_bar else []:
+        top, bottom = BAR_Y - BAR_H // 2, BAR_Y + BAR_H // 2
         place = r"\an7\pos(%d,%d)\fad(%d,0)" % (x0, top, BAR_FADE)
         fill_ms = (_cs(t1) - _cs(t0)) * 10  # on the same centisecond grid as the event times
         reveal = r"\clip(%d,%d,%d,%d)\t(0,%d,\clip(%d,%d,%d,%d))" % (
