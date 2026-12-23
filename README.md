@@ -52,13 +52,13 @@ Each new karaoke is separated with the model chosen on the form (**Separation**)
 
 | Form | `model` | |
 |---|---|---|
-| Fast | `htdemucs` (default) | Demucs |
+| Fast | `htdemucs` | Demucs |
 | High quality | `duality` | unwa's Mel-Band RoFormer InstVoc Duality v2 |
 | Alternative | `kim` | Kim Mel-Band RoFormer |
 
 The RoFormer models sound better and take many times longer on a processor: on the 2-core server, Kim took 29 minutes for a song of just under 4 minutes. They report no progress, so the list shows the step without a percentage. On Modal, for a song of that length, High quality took about 100 s and Alternative about 65 s.
 
-With `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` set, the server runs the two RoFormer models on a GPU at [Modal](https://modal.com) instead (setup: [deploy/README.md](deploy/README.md#modal)); `htdemucs` stays on the server. When a call to Modal fails for any reason, the server's processor does the work, and the list and the karaoke's details say why. Cancelling the karaoke cancels the call. The command line always uses the computer it runs on.
+On the server, High quality and Alternative can be chosen only when Modal is set up. High quality is then the default, on the form and in the API; without Modal it is Fast. The command line offers all three, on its own computer, with Fast as the default. With `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` set, the server runs the two RoFormer models on a GPU at [Modal](https://modal.com) instead (setup: [deploy/README.md](deploy/README.md#modal)); `htdemucs` stays on the server. When a call to Modal fails for any reason, the server's processor does the work, and the list and the karaoke's details say why. Cancelling the karaoke cancels the call. The command line always uses the computer it runs on.
 
 A finished karaoke can be separated again with another model, or back with the current one: **⋯** on the list, or `POST /jobs/{id}/separate`. The lyrics, word timings and your edits are kept and the video is rendered again. The earlier video and tracks stay until the new ones are ready, also if it fails or you cancel.
 
@@ -76,7 +76,7 @@ The image includes the Claude Code CLI for the optional AI review. To let it use
 | Method | Path | |
 |---|---|---|
 | `POST` | `/lyrics/search` | multipart form, all optional: `audio` (file), `title`, `artist`. Returns the `artist` and `title` searched for (yours, else from the file's tags, else from its `Artist - Title` name) and up to 8 `matches` with their `lyrics`: those under that artist and title first, then by closeness to the audio's duration. A match is `exact` when the names agree and the duration is within 5 s; the upload form fills in only an exact one and otherwise lists them to pick from, and a picked match also gives its artist if you typed none. Only the artist and title are sent to LRCLIB |
-| `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `model` (`htdemucs`, the default, `kim` or `duality`), `background` (image file). Returns `202` with the job. |
+| `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `model` (`duality`, `htdemucs` or `kim`; `duality` by default, `htdemucs` when Modal is not set up, and then the only one accepted), `background` (image file). Returns `202` with the job. |
 | `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`/`cancelled`), `stage`, `fraction` (of the current step, where it can be measured), `started` and `elapsed` while running, `position` in the queue, `cancelling`, `cancelled_at` (when it was last cancelled), `error`, `review` (flagged words), `changes`, `review_skipped` (why the AI review could not run, else `null`), `files`, `player` |
 | `POST` | `/jobs/{id}/cancel` | stops a queued or running job (`409` for any other). A new karaoke ends as `cancelled`; a re-render, rebuild or separating again puts back the outcome it had, and saved timing edits stay. A step that reports rarely takes a moment to stop, with `cancelling` true meanwhile |
 | `GET` | `/jobs/{id}/timing` | the timing document |

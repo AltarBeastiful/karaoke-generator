@@ -56,7 +56,7 @@ class App:
         self.making = threading.Event()  # clear it to hold a new song half-made
         self.making.set()
         self.report = ("aligning", None)  # what a held job keeps reporting
-        app = create_app(data, run=self._run, rerender=self._rerender, fetch_lyrics=self._fetch_lyrics,
+        app = create_app(data, better=True, run=self._run, rerender=self._rerender, fetch_lyrics=self._fetch_lyrics,
                          rebuild=self._rebuild, separator=self.separator)
         self.store = app.state.store
         self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
@@ -107,7 +107,7 @@ class App:
         self.player = f"{self.url}/jobs/{self.job}/player" + (f"?key={quote(key, safe='')}" if key else "")
 
     def upload(self, name="song.mp3", **data):
-        r = self.http.post("/jobs", data={"lyrics": "a", "rights_confirmed": "true", **data},
+        r = self.http.post("/jobs", data={"lyrics": "a", "rights_confirmed": "true", "model": "htdemucs", **data},
                            files={"audio": (name, b"ID3fake", "audio/mpeg")})
         return r.json()["id"]
 
@@ -1921,13 +1921,13 @@ def test_submitting_lands_on_the_list_with_the_song_in_the_queue(serve, page, tm
     assert list(app.store.dir(made["id"]).glob("background_upload.png"))
 
 
-@pytest.mark.parametrize("choice,model", [(None, "htdemucs"), ("Alternative", "kim"), ("High quality", "duality")])
-def test_the_form_offers_three_models_with_the_current_one_selected(serve, page, choice, model):
+@pytest.mark.parametrize("choice,model", [(None, "duality"), ("Alternative", "kim"), ("Fast", "htdemucs")])
+def test_the_form_offers_three_models_with_high_quality_selected(serve, page, choice, model):
     app = serve()
     page.goto(app.url + "/new")
     group = page.get_by_role("group", name="Separation")
     expect(group.get_by_role("radio")).to_have_count(3)
-    expect(group.get_by_role("radio", name="Fast")).to_be_checked()
+    expect(group.get_by_role("radio", name="High quality")).to_be_checked()
     if choice:
         group.get_by_text(choice, exact=True).click()
     page.locator("input[name=audio]").set_input_files(SONG)

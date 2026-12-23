@@ -58,7 +58,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
     stub_the_rest(monkeypatch)
     separator = StandIn()
-    with TestClient(create_app(tmp_path, separator=separator)) as c:
+    with TestClient(create_app(tmp_path, separator=separator, better=True)) as c:
         c.separator, c.data = separator, tmp_path
         yield c
         separator.gate.set()
@@ -70,11 +70,11 @@ def made(client, **extra):
     return wait(client, r.json()["id"])
 
 
-def test_a_new_karaoke_is_separated_with_the_current_model_unless_another_is_named(client):
+def test_a_new_karaoke_is_high_quality_unless_another_model_is_named(client):
     j = made(client)
     assert j["status"] == "done", j["error"]
-    assert j["options"]["model"] == "htdemucs"
-    assert client.separator.asked == ["htdemucs"]
+    assert j["options"]["model"] == "duality"
+    assert client.separator.asked == ["duality"]
 
 
 @pytest.mark.parametrize("model", ["kim", "duality"])

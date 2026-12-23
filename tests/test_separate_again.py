@@ -37,14 +37,14 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(media, "render_video", lambda d, bg, ass, inst, voc, out, *a, **k:
                         (d / out).write_bytes((d / inst).read_bytes()))
     separator = Loud()
-    with TestClient(create_app(tmp_path, separator=separator)) as c:
+    with TestClient(create_app(tmp_path, separator=separator, better=True)) as c:
         c.separator, c.data = separator, tmp_path
         yield c
         separator.gate.set()
 
 
 def made(client, **extra):
-    j = wait(client, submit(client, **extra).json()["id"])
+    j = wait(client, submit(client, **{"model": "htdemucs", **extra}).json()["id"])
     assert j["status"] == "done", j["error"]
     return j["id"]
 

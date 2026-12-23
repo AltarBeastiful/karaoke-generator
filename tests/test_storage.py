@@ -36,7 +36,7 @@ def open_app(data, monkeypatch, gb=None, run=stub_run):
         monkeypatch.delenv("KARAOKE_STORAGE_GB", raising=False)
     else:
         monkeypatch.setenv("KARAOKE_STORAGE_GB", str(gb))
-    return TestClient(create_app(data, run=run, rerender=lambda *_: None, rebuild=lambda *_: None))
+    return TestClient(create_app(data, better=True, run=run, rerender=lambda *_: None, rebuild=lambda *_: None))
 
 
 def upload(client, song="one", **data):
@@ -72,8 +72,8 @@ def test_the_current_models_tracks_go_first_then_the_least_recently_used(tmp_pat
     with open_app(tmp_path, monkeypatch) as c:
         kim_old = made(c, "a", model="kim")
         duality = made(c, "b", model="duality")
-        plain_new = made(c, "c")
-        plain_old = made(c, "d")
+        plain_new = made(c, "c", model="htdemucs")
+        plain_old = made(c, "d", model="htdemucs")
         for job, days in ((kim_old, 40), (duality, 30), (plain_new, 1), (plain_old, 2)):
             aged(c, job, days)
         jobs = plain_old, plain_new, kim_old, duality

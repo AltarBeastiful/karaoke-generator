@@ -25,8 +25,22 @@ def _page(name: str) -> str:
             .replace("__JS__", read("common.js") + read(f"{name}.js")))
 
 
-LIST_HTML = _page("list")
-FORM_HTML = _page("new")
+_LIST_HTML = _page("list")
+_FORM_HTML = _page("new")
+NEEDS_MODAL = "High quality and Alternative need Modal, which is not set up on this server."
+
+
+def list_html(better: bool) -> str:
+    """The list; `better`: whether Kim and Duality can be chosen."""
+    return _LIST_HTML.replace("__BETTER__", "true" if better else "false")
+
+
+def form_html(better: bool) -> str:
+    """The form for a new karaoke; `better` as in `list_html`."""
+    note = "High quality and Alternative sound better and take longer." if better else NEEDS_MODAL
+    html = _FORM_HTML.replace("__NOBETTER__", "" if better else "disabled").replace("__MODELNOTE__", note)
+    preferred = 'value="duality"' if better else 'value="htdemucs"'
+    return html.replace(preferred, preferred + " checked")
 
 
 @cache

@@ -82,7 +82,7 @@ def test_the_better_models_run_on_modal(client, model):
 
 
 def test_the_current_model_stays_on_the_server(client):
-    j = made(client)
+    j = made(client, model="htdemucs")
     assert client.remote.asked == [] and client.separator.asked == ["htdemucs"]
     assert separation(client, j)["where"] == "server"
 
@@ -129,9 +129,9 @@ def test_without_a_token_nothing_is_sent_to_modal(tmp_path, monkeypatch):
     stub_the_rest(monkeypatch)
     separator = StandIn()
     with TestClient(create_app(tmp_path, separator=separator)) as c:
-        j = made(c, model="kim")
+        j = made(c)  # no model named: Fast, as High quality needs Modal
         assert j["status"] == "done", j["error"]
-        assert separator.asked == ["kim"] and j["separation_fallback"] is None
+        assert separator.asked == ["htdemucs"] and j["separation_fallback"] is None
 
 
 def test_tracks_remade_on_the_server_after_modal_failed_say_why(client):
@@ -212,3 +212,25 @@ def test_remaking_cleared_tracks_updates_the_details(client):
     step = separation(client, done)
     assert step["where"] == "modal" and "fallback" not in step
     assert done["separation_fallback"] is None
+
+
+def test_without_modal_the_better_models_cannot_be_chosen(tmp_path, monkeypatch):
+    for name in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "KARAOKE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    with TestClient(create_app(tmp_path)) as c:
+        for model in ("kim", "duality"):
+            r = c.post("/jobs", files={"audio": ("song.mp3", b"x")},
+                       data={"lyrics": "la la", "rights_confirmed": "true", "model": model})
+            assert r.status_code == 400 and "Modal" in r.json()["detail"]
+        assert c.get("/jobs").json() == []
+        form = c.get("/new").text
+        for model in ("kim", "duality"):
+            assert f'value="{model}" disabled' in form
+        assert 'value="htdemucs" checked' in form
+        assert "const BETTER = false;" in c.get("/list").text
+
+
+def test_with_modal_a_new_karaoke_is_high_quality_unless_told_otherwise(client):
+    assert 'value="duality" checked' in client.get("/new").text
+    j = made(client)
+    assert j["options"]["model"] == "duality" and client.remote.asked == ["duality"]

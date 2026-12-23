@@ -72,13 +72,21 @@ COOKIE = "karaoke_key"
 def create_app(data_dir: str | Path | None = None, run: Runner | None = None, rerender: Runner | None = None,
                fetch_lyrics: Callable | None = None,
                clean_every: float = 3600, rebuild: Runner | None = None,
-               separator: separate.Separator | None = None, modal_function=None) -> FastAPI:
+               separator: separate.Separator | None = None, modal_function=None,
+               better: bool | None = None) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
     store = JobStore(data, failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")),
                      max_bytes=float(os.environ.get("KARAOKE_STORAGE_GB", "40")) * 1e9)
 
     if function := modal_function or remote.from_env():
         separator = remote.OnModal(function, separator or separate.run_model)
+    # Kim and Duality are offered only with Modal: on a processor they take far too long.
+    better = bool(function) if better is None else better
+    preferred = "duality" if better else separate.DEFAULT  # of a new karaoke
+
+    def offered(model: str) -> None:
+        if not better and separate.MODELS[model].roformer:
+            raise HTTPException(400, "High quality and Alternative need Modal, which is not set up on this server")
 
     def about_modal(job_id) -> dict:
         """What a separation of this karaoke is given about Modal: see `pipeline.separate_song`."""
@@ -207,11 +215,11 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     @app.get("/", response_class=HTMLResponse)
     @app.get("/list", response_class=HTMLResponse)
     def karaoke_list():
-        return web.LIST_HTML
+        return web.list_html(better)
 
     @app.get("/new", response_class=HTMLResponse)
     def form():
-        return web.FORM_HTML
+        return web.form_html(better)
 
     @app.get("/fonts/{name}")
     def font(name: str):
@@ -265,13 +273,14 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         highlight: str = Form("#FFC840"),
         text_color: str = Form("#FFFFFF"),
         break_bar: bool = Form(True),
-        model: str = Form(separate.DEFAULT),
+        model: str = Form(""),
         background: UploadFile | None = File(None),
     ):
         if not rights_confirmed:
             raise HTTPException(400, "set rights_confirmed=true: only upload music and lyrics you have the rights to")
         if len(lyrics) > MAX_LYRICS:
             raise HTTPException(400, "lyrics are too long")
+        model = model or preferred
         try:
             parse(lyrics)
             opts = pipeline.Options(title=title, artist=artist, guide_vocal=guide_vocal, resolution=resolution,
@@ -279,6 +288,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                                     break_bar=break_bar, model=model).check()
         except (LyricsError, ValueError) as e:
             raise HTTPException(400, str(e)) from None
+        offered(model)
         ext = Path(audio.filename or "").suffix.lower()
         if ext not in AUDIO_EXT:
             raise HTTPException(400, f"audio must be one of {sorted(AUDIO_EXT)}")
@@ -381,6 +391,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                 dataclasses.replace(pipeline.Options.load(d), model=model).check()
             except ValueError as e:
                 raise HTTPException(400, str(e)) from None
+            offered(model)
             store.update(job_id, separate_model=model)
             store.submit(job_id, SEPARATE, actions[SEPARATE])
         return public(store.get(job_id), request)

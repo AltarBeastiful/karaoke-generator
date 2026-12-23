@@ -187,6 +187,7 @@ function cancelButton(to, j) {
 }
 
 const MODELS = {htdemucs: 'Fast', duality: 'High quality', kim: 'Alternative'};  // as the form for a new one names them
+const BETTER = __BETTER__;  // whether the server offers the last two: see api.py
 function separateControl(to, j) {
   const group = add(to, 'div', '', 'again');
   group.setAttribute('role', 'group');
@@ -194,6 +195,10 @@ function separateControl(to, j) {
   add(group, 'span', 'Separate again', 'sm muted');
   for (const [model, name] of Object.entries(MODELS)) {
     const b = button(group, j, 'separate-' + model, name + (model === j.options.model ? ' (current)' : ''));
+    if (!BETTER && model !== 'htdemucs') {
+      b.disabled = true;
+      b.title = 'Needs Modal, which is not set up on this server';
+    }
     b.onclick = async () => {
       b.disabled = true;
       const body = new FormData();
