@@ -964,25 +964,42 @@ def test_upload_form_finds_lyrics(page, serve):
     page.goto(app.url)
     audio, lyrics, title, artist = (page.locator(f"[name={n}]") for n in ("audio", "lyrics", "title", "artist"))
     matches = page.locator("#matches")
+    one, two, own = (matches.get_by_label(n) for n in (", One)", ", Two)", "Your lyrics"))
 
+    # the file has no readable duration, so the names alone make the first match exact
     audio.set_input_files({"name": "Band - Song.mp3", "mimeType": "audio/mpeg", "buffer": b"ID3fake"})
     expect(lyrics).to_have_value("first words")
     expect(title).to_have_value("Song")
     expect(artist).to_have_value("Band")
-    matches.select_option("1")
+    expect(one).to_be_checked()
+    two.check()
     expect(lyrics).to_have_value("other words")
 
     # what was typed is kept until a match is chosen
     lyrics.fill("my own words")
     title.fill("My title")
     page.get_by_role("button", name="Find lyrics").click()
-    expect(matches).to_have_value("-1")
+    expect(own).to_be_checked()
     expect(lyrics).to_have_value("my own words")
     expect(title).to_have_value("My title")
-    matches.select_option("0")
+    one.check()
     expect(lyrics).to_have_value("first words")
-    matches.select_option("-1")
+    own.check()
     expect(lyrics).to_have_value("my own words")
+
+
+def test_an_uncertain_match_waits_to_be_picked(page, serve):
+    app = serve()
+    page.goto(app.url)
+    lyrics, matches = page.locator("[name=lyrics]"), page.locator("#matches")
+
+    page.locator("[name=audio]").set_input_files(
+        {"name": "Nobody - Song.mp3", "mimeType": "audio/mpeg", "buffer": b"ID3fake"})
+    expect(page.locator("#found")).to_contain_text("Pick one")
+    expect(matches.get_by_role("radio")).to_have_count(2)
+    expect(lyrics).to_have_value("")
+    matches.get_by_label(", Two)").check()
+    expect(lyrics).to_have_value("other words")
 
 
 def test_a_cleared_karaoke_is_rebuilt_and_the_preview_carries_on(serve, page):
