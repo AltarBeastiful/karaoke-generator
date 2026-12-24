@@ -23,6 +23,7 @@ __CSS__</style></head><body>
   <div id="view">
    <button id="vocals" aria-pressed="true" title="Vocals: hear the singing while you edit"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Vocals</button>
    <button id="wave-switch" aria-label="Sound wave" aria-pressed="true" title="Sound wave of the vocals, behind the words"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"/></svg><span>Sound </span>wave</button>
+   <button id="settings" aria-label="Settings" aria-haspopup="dialog" title="Settings"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg></button>
    <button id="help" aria-haspopup="dialog" title="Keyboard controls">?</button>
   </div>
   <section aria-labelledby="h-word">
@@ -93,6 +94,8 @@ __CSS__</style></head><body>
     <canvas id="wave"></canvas>
     <div id="others"></div>
     <div id="block" hidden><span></span><i id="edge-start" title="Drag to move the start"></i><i id="edge-end" title="Drag to move the end"></i></div>
+    <span id="now-name" class="row-name" hidden>Re-timed</span>
+    <div id="old"></div>
     <div id="playhead" hidden></div>
    </div>
   </section>
@@ -117,6 +120,13 @@ __CSS__</style></head><body>
   <dt><kbd>Ctrl Z</kbd></dt><dd>Undo</dd>
   <dt><kbd>?</kbd></dt><dd>Show this list</dd>
  </dl>
+ <form method="dialog"><button>Close</button></form>
+</dialog>
+<dialog id="options" aria-labelledby="h-options">
+ <h2 id="h-options">Settings</h2>
+ <p>After aligning again, the timeline shows where the words were.</p>
+ <label><input type="checkbox" data-row="mine"> Show the Mine row: just before aligning again</label>
+ <label><input type="checkbox" data-row="saved"> Show the Saved row: as last saved</label>
  <form method="dialog"><button>Close</button></form>
 </dialog>
 <dialog id="lyrics" aria-labelledby="h-lyrics">

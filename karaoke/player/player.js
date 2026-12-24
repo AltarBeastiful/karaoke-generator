@@ -14,6 +14,9 @@ const GAP = C.gap;  // nudged words stay this far apart
 const LEAD = 1;     // a replay starts this long before the line
 const CORRECTION = 'karaoke.correction';  // where the browser keeps the value set on the page
 const WAVE = 'karaoke.wave';  // and whether the sound wave is hidden
+const HIDDEN_ROWS = 'karaoke.hidden-rows';  // and which versions the timeline is not to show
+// the earlier versions a re-time's result is compared with, in the order their rows go down the timeline
+const EARLIER = {mine: 'Mine', saved: 'Saved'};
 const $ = id => document.getElementById(id);
 // a phone, or a window as narrow as one; player.css has the same query
 const docked = matchMedia('(max-width:700px),(pointer:coarse)');
@@ -61,6 +64,8 @@ let showWave = true;  // the sound wave of the vocals, behind the blocks
 let peaks = null;     // its outline, a value per 10 ms
 let waveAsked = null;  // the request for it whose answer counts
 const waveTitle = $('wave-switch').title;
+
+const hiddenRows = new Set();  // versions turned off in the settings
 
 const ms = x => Math.round(x * 1000) / 1000;
 
@@ -202,6 +207,12 @@ function goBack(was) {
   layOut();
 }
 
+// What the last re-time not yet saved leaves to compare: per word of its result, the word as `retimed` (as the run
+// left it), `mine` (just before the run) and `saved` (as last saved), each with the fields of editableWithEnd, or null
+// where there is no such version: a new word has neither earlier one, and a page reloaded during the run has no
+// `mine`. It is kept on the re-time's action on the history, so undo, discard and save drop it with that.
+const comparison = () => history.findLast(action => action.versions)?.versions;
+
 // Take a document aligned again as one edit of the whole. It is on the history as the words it changed, added
 // and removed, with the document `was` before. Each of its words says in "was" where it was in the one sent,
 // and in "was_saved" where it is in the server's. Only the latter holds if this page was `reloaded` since it was
@@ -210,7 +221,9 @@ function takeAligned(result, reloaded) {
   const was = snapshot(), sent = words;
   const known = [...new Set([...sent, ...lastSavedLines.flat()])];
   const before = new Map(known.map(w => [w, {start: w.data.start, end: w.data.end, flagged: isFlagged(w),
-    asSaved: sent.includes(w) && !differs(w), listed: w.wasListed ?? listed(w), here: sent.includes(w)}]));
+    asSaved: sent.includes(w) && !differs(w), listed: w.wasListed ?? listed(w), here: sent.includes(w),
+    mine: sent.includes(w) && !reloaded ? editableWithEnd(w) : null,
+    saved: w.saved ? {...w.saved, end: savedEnd(w)} : null}]));
   const onServer = new Map(known.filter(w => w.serverAt !== undefined).map(w => [w.serverAt, w]));
   const entries = result.lines.flatMap(l => l.words);
   // each word's earlier self, if the page has it: first the words that were sent, then those removed before
@@ -242,11 +255,18 @@ function takeAligned(result, reloaded) {
     w.wasListed = before.get(w).listed;
     changed.push([w, null, before.get(w).asSaved]);
   }
+  const versions = new Map(words.map(w => {
+    const {mine = null, saved = null} = before.get(w) ?? {};
+    return [w, {retimed: editableWithEnd(w), mine, saved}];
+  }));
   if (!changed.length && layout(doc) === layout(was.doc)) {
     goBack(was);
+    // an earlier run's comparison gives way all the same: this one is compared with what there was before it
+    const last = history.findLast(action => action.versions);
+    if (last) last.versions = versions;
     return false;
   }
-  history.push(Object.assign(changed, {was}));
+  history.push(Object.assign(changed, {was, versions}));
   layOut();
   return true;
 }
@@ -512,6 +532,39 @@ const following = () => follow && !au.paused;
 // the view's middle stays within the song
 const inSong = from => Math.max(-zoom / 2, Math.min(from, doc.duration - zoom / 2));
 
+// The timeline's rows of old positions, each {key, name, words: [{word, at: {start, end}}]}, drawn under the words
+// as they are now and over the same sound wave. A version gets a row if some word is elsewhere in it than in each
+// version already shown, the re-timed one first.
+function oldRows() {
+  const versions = comparison();
+  if (!versions) return [];
+  const elsewhere = (a, b) => [...versions.values()].some(
+    v => v[a] && v[b] && (v[a].start !== v[b].start || v[a].end !== v[b].end));
+  const shown = ['retimed'];
+  for (const key of Object.keys(EARLIER)) {
+    if (!hiddenRows.has(key) && shown.every(other => elsewhere(key, other))) shown.push(key);
+  }
+  return shown.slice(1).map(key => ({key, name: EARLIER[key],
+    words: words.filter(w => versions.get(w)?.[key]).map(w => ({word: w, at: versions.get(w)[key]}))}));
+}
+
+function drawRows() {
+  const rows = oldRows();
+  $('track').style.setProperty('--n', rows.length);
+  $('now-name').hidden = !rows.length;
+  $('old').replaceChildren(...rows.map(({key, name, words}) => {
+    const row = Object.assign(document.createElement('div'), {className: 'row'});
+    row.dataset.row = key;
+    row.append(...words.filter(({at}) => at.start < viewFrom + zoom && at.end > viewFrom).map(({word, at}) => {
+      const block = Object.assign(document.createElement('div'), {textContent: word.data.text,
+        className: 'old' + (word === selected ? ' sel' : '')});
+      span(block, at.start, at.end);
+      return block;
+    }), Object.assign(document.createElement('b'), {className: 'row-name', textContent: name}));
+    return row;
+  }));
+}
+
 // The words about this stretch of the song as blocks, the selected one with its edges. The view stays put
 // while that word is edited, and moves to it only when another is selected or an edge is about to leave it,
 // never during a drag, nor while it follows the playhead.
@@ -549,6 +602,7 @@ function drawTimeline() {
     span(block, o.data.start, shownEnd(o));
     return block;
   }));
+  drawRows();
   drawWave();
   drawPlayhead(au.currentTime);
 }
@@ -1418,6 +1472,18 @@ $('wave-switch').onclick = () => {
   drawWave();
   wantWave();
 };
+try {
+  for (const key of JSON.parse(localStorage.getItem(HIDDEN_ROWS)) ?? []) hiddenRows.add(key);
+} catch (e) {}  // storage may be turned off
+for (const box of $('options').querySelectorAll('input[data-row]')) {
+  box.checked = !hiddenRows.has(box.dataset.row);
+  box.onchange = () => {
+    hiddenRows[box.checked ? 'delete' : 'add'](box.dataset.row);
+    try { localStorage.setItem(HIDDEN_ROWS, JSON.stringify([...hiddenRows])); } catch (e) {}
+    drawTimeline();
+  };
+}
+$('settings').onclick = () => $('options').showModal();
 // the track's size varies with the screen, and it has none while the preview is shown
 new ResizeObserver(drawWave).observe($('track'));
 for (const b of $('speeds').querySelectorAll('button')) b.onclick = () => { speed = +b.dataset.rate; sound(); };
@@ -1494,15 +1560,17 @@ const marked = id => {
   return [button, home];
 };
 const homes = DOCK.map(marked), tucked = TUCKED.map(marked);
+const gear = marked('settings');  // which a phone keeps with Align again: the tools have no room for it
 function arrange() {
   if (docked.matches) {
     $('actions').append(...homes.map(([button]) => button));
     $('sound').append(...tucked.map(([control]) => control));
+    $('aligner').querySelector('.buttons').append(gear[0]);
     $('tools').append($('timeline'));  // to stay at the top with them
     $('lines').before($('aligner'));  // above the lyrics and scrolling with them: the top has no room for it
   } else {
     $('unsaved').before($('aligner'));
-    for (const [control, home] of [...homes, ...tucked]) home.after(control);
+    for (const [control, home] of [...homes, ...tucked, gear]) home.after(control);
     $('main').prepend($('timeline'));
   }
 }
@@ -1516,7 +1584,7 @@ addEventListener('keydown', e => {
   // Alt with left or right is Back and Forward in the browser: never while editing
   if (e.altKey && arrow) e.preventDefault();
   // with the list of keys open, keys are for the list; Alt is only for finer steps
-  if ($('keys').open || $('lyrics').open || e.altKey && !arrow) return;
+  if ($('keys').open || $('lyrics').open || $('options').open || e.altKey && !arrow) return;
   if (drag) {  // one edit at a time
     e.preventDefault();
     return;
@@ -1559,7 +1627,9 @@ addEventListener('keydown', e => {
 
 // some browsers press a focused button when Space is let go
 addEventListener('keyup', e => {
-  if (e.key === ' ' && document.body.classList.contains('edit') && !$('lyrics').open) e.preventDefault();
+  if (e.key === ' ' && document.body.classList.contains('edit') && !$('lyrics').open && !$('options').open) {
+    e.preventDefault();
+  }
 }, true);
 
 addEventListener('beforeunload', e => {
