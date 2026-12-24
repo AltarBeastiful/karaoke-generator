@@ -1,10 +1,14 @@
 """Comparing a re-time with what there was before it, in a real browser with a stubbed aligner."""
+import re
+
 import pytest
+
+from karaoke import vad
 
 from .test_browser import (  # noqa: F401  (the fixtures)
     box, browser, button, edit, expect, nudge, page, phone, press, save, serve, total, word, make_doc,
 )
-from .test_browser_align import align_again, align_button
+from .test_browser_align import align_again, align_button, shows
 from .test_browser_lyrics import retype
 
 
@@ -168,3 +172,156 @@ def test_the_rows_cost_a_phone_little_height(serve, phone, size):
     assert box(phone.get_by_role("checkbox", name="Saved"))["width"] > 0
     button(phone, "Close").tap()
     phone.screenshot(path=f"/tmp/claude-1000/s/323944260916/scratchpad/rows-{size[0]}.png")
+
+
+def version(page, line):
+    """The button of a line of the lyrics that names the version the line is on."""
+    return page.locator("#lines .lyric").nth(line).locator(".version")
+
+
+def test_a_changed_line_has_a_button_that_switches_its_version(serve, page):
+    edit(page, shifted(serve))
+    expect(page.locator("#lines .version")).to_have_count(0)
+    align_again(page)
+    expect(page.locator("#lines .version")).to_have_text(["Re-timed"] * 4)
+    version(page, 0).click()
+    expect(version(page, 0)).to_have_text("Mine")
+    shows(page, "there", 4.50)
+    shows(page, "sing", 6.80)  # the other lines are kept
+    version(page, 0).click()  # Saved is the same as Mine: not offered twice
+    expect(version(page, 0)).to_have_text("Re-timed")
+    shows(page, "there", 4.80)
+
+
+PINNED = re.compile(r"\bp\b")
+
+
+def test_switching_goes_through_the_three_versions_and_pins_the_words_moved_from_re_timed(serve, page):
+    edit(page, shifted(serve))
+    nudge(page, "there", "Control+ArrowRight", 2)  # 4.6 as Mine, 4.5 as Saved
+    align_again(page)
+    button_ = version(page, 0)
+    for name, start in [("Mine", 4.60), ("Saved", 4.50), ("Re-timed", 4.80)]:
+        button_.click()
+        expect(button_).to_have_text(name)
+        shows(page, "there", start)
+        for text in ("hello", "there", "my", "friend"):
+            expect(word(page, text)).to_have_class(PINNED) if name != "Re-timed" else \
+                expect(word(page, text)).not_to_have_class(PINNED)
+    expect(word(page, "sing")).not_to_have_class(PINNED)
+
+
+def test_save_stores_the_version_each_line_is_on(serve, page):
+    app = shifted(serve)
+    edit(page, app)
+    align_again(page)
+    version(page, 0).click()
+    save(page)
+    assert [start for start, end in app.words()[0]] == [4.0, 4.5, 5.0, 5.5]
+    assert [start for start, end in app.words()[1]] == [6.8, 7.3, 7.8, 8.3]
+    assert [w.get("checked") for w in app.http.get(f"/jobs/{app.job}/timing").json()["lines"][0]["words"]] == [True] * 4
+    expect(page.locator("#lines .version")).to_have_count(0)  # the comparison is over
+
+
+def test_undo_takes_back_a_switch_then_the_re_time(serve, page):
+    edit(page, shifted(serve))
+    nudge(page, "there", "Control+ArrowRight", 2)
+    align_again(page)
+    version(page, 0).click()
+    version(page, 0).click()  # Saved
+    nudge(page, "my", "Control+ArrowRight", 1)
+    word(page, "there").click()
+    button(page, "Undo").click()  # the nudge: the end is the version's again
+    expect(page.locator("#end")).to_have_text("4.90")
+    button(page, "Undo").click()
+    expect(version(page, 0)).to_have_text("Mine")
+    shows(page, "there", 4.60)
+    button(page, "Undo").click()
+    expect(version(page, 0)).to_have_text("Re-timed")
+    shows(page, "there", 4.80)
+    expect(word(page, "there")).not_to_have_class(PINNED)
+    button(page, "Undo").click()  # the re-time
+    expect(page.locator("#lines .version")).to_have_count(0)
+    shows(page, "there", 4.60)
+
+
+def test_a_switch_that_would_collide_takes_the_neighbouring_line_too_and_says_so(serve, page):
+    edit(page, shifted(serve, by=-1.0))  # "friend", 5.5 as Mine, is where "sing" now starts
+    align_again(page)
+    expect(page.locator("#lines .also").nth(0)).to_have_text("Also switches sing, along, with, me")
+    version(page, 0).click()
+    expect(version(page, 0)).to_have_text("Mine")
+    expect(version(page, 1)).to_have_text("Mine")
+    shows(page, "sing", 6.50)
+    expect(word(page, "sing")).to_have_class(PINNED)
+    button(page, "Undo").click()
+    shows(page, "sing", 5.50)
+    expect(version(page, 1)).to_have_text("Re-timed")
+
+
+def test_words_new_to_the_lyrics_keep_their_re_timed_timing(serve, page):
+    edit(page, shifted(serve))
+    retype(page, "hello there", "oh hello there")
+    expect(page.locator("#status")).to_contain_text("Aligned again")
+    version(page, 0).click()
+    shows(page, "oh", 0.50)
+    shows(page, "hello", 4.00)
+    expect(word(page, "oh")).not_to_have_class(PINNED)
+
+
+def test_a_version_that_does_not_fit_around_the_new_words_is_not_offered(serve, page):
+    edit(page, shifted(serve))
+    retype(page, "hello there", "hello oh there")  # "oh" comes out where "there" was
+    expect(page.locator("#status")).to_contain_text("Aligned again")
+    expect(version(page, 0)).to_be_disabled()
+    expect(page.locator("#lines .also").nth(0)).to_have_text("Cannot switch: too close to the new words")
+
+
+def test_once_a_line_is_switched_its_re_timed_positions_are_a_row(serve, page):
+    edit(page, shifted(serve))
+    align_again(page)
+    version(page, 0).click()
+    expect(names(page)).to_have_text(["Now", "Re-timed", "Mine"])
+    word(page, "there").click()
+    assert [4.8, 5.3] == seconds(page, "retimed", "there")
+    version(page, 0).click()
+    expect(names(page)).to_have_text(["Re-timed", "Mine"])
+
+
+def test_only_the_lines_a_re_time_changed_have_a_button(serve, page, monkeypatch):
+    monkeypatch.setattr(vad, "pauses", lambda *a: make_doc()["pauses"])  # the ends come out as the save's do
+    app = serve()
+    app.aligner.shift = 0
+    edit(page, app)
+    align_again(page)
+    save(page)  # what is stored now is what aligning again gives
+    nudge(page, "there", "Control+ArrowRight", 2)
+    align_again(page)
+    expect(page.locator("#lines .version")).to_have_count(1)
+    expect(version(page, 0)).to_be_visible()
+
+
+@pytest.mark.parametrize("size", [(390, 844), (320, 568), (1280, 800)], ids=["upright", "small", "desk"])
+def test_the_line_buttons_stand_at_the_left_of_their_words(serve, phone, size):
+    phone.set_viewport_size({"width": size[0], "height": size[1]})
+    edit(phone, shifted(serve, by=-1.0))
+    align_button(phone).tap()
+    expect(phone.locator("#status")).to_contain_text("Aligned again")
+    expect(version(phone, 0)).to_be_visible()
+    assert phone.evaluate("document.documentElement.scrollWidth") <= size[0]
+    for i in range(4):
+        left = box(version(phone, i))["right"]
+        for w in phone.locator("#lines .line").nth(i).locator("button").all():
+            assert box(w)["left"] >= left - 0.5
+    phone.screenshot(path=f"/tmp/claude-1000/s/323944260916/scratchpad/versions-{size[0]}.png")
+
+
+def test_switching_a_line_clears_the_marks_of_the_words_it_moves_and_undo_gives_them_back(serve, page):
+    edit(page, shifted(serve))
+    align_again(page)
+    word(page, "there").click()
+    press(page, "w")
+    version(page, 0).click()
+    expect(word(page, "there")).not_to_have_attribute("aria-description", re.compile("marked wrong"))
+    button(page, "Undo").click()
+    expect(word(page, "there")).to_have_attribute("aria-description", re.compile("marked wrong"))

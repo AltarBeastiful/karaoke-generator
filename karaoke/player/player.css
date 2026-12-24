@@ -153,6 +153,7 @@
  /* where the words were: thinner blocks in the colour of their version, each row named at its left */
  #old{position:absolute;left:0;right:0;bottom:4px;pointer-events:none}
  #old .row{position:relative;height:var(--row);--of:#ffc24d} #old .row[data-row=saved]{--of:#5ad1ff}
+ #old .row[data-row=retimed]{--of:#7ee787}
  .old{position:absolute;top:1px;bottom:1px;box-sizing:border-box;overflow:hidden;white-space:pre;text-align:center;
  font:600 10px/1 system-ui;display:flex;align-items:center;justify-content:center;border-radius:3px;
  border:1px solid color-mix(in srgb,var(--of) 60%,transparent);background:color-mix(in srgb,var(--of) 14%,transparent)}
@@ -163,6 +164,13 @@
  #now-name{top:0}
  #old .row-name{top:50%;margin-top:-5px;color:var(--of)}
  #playhead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;pointer-events:none}
+ /* a changed line has its version's button at its far left, and under its words what else that would move */
+ /* not positioned, or it would be drawn over the sticky timeline when it scrolls under it */
+ .lyric.v{display:grid;grid-template-columns:68px 1fr 68px;column-gap:4px;align-items:start}
+ .lyric.v .version{grid-area:1/1;margin-top:6px} .lyric.v .line{grid-area:1/2} .lyric .also{grid-area:2/1/auto/4}
+ .lyric .version{min-height:32px;padding:2px;justify-content:center;font:700 11px system-ui;--of:#7ee787;color:var(--of)}
+ .lyric .version[data-version=mine]{--of:#ffc24d} .lyric .version[data-version=saved]{--of:#5ad1ff}
+ .lyric .also{display:block;text-align:center;font:12px system-ui;opacity:.75} .lyric .also:empty{display:none}
  #lines section{margin-bottom:28px} .line{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 6px;margin:6px 0}
  .line button{font:inherit;background:none;border-color:transparent;padding:2px 4px}
  .fill{background:linear-gradient(90deg,var(--hi) var(--fill,0%),#fff var(--fill,0%));
