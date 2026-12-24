@@ -24,7 +24,13 @@ To do:
 - [ ] Deploy: `deploy/deploy.sh` (the person runs it: it was blocked for the agent).
 - [ ] Time it on the server (2 cores). The slowed pass is 1.33 times as long as a normal one, so expect about
   17% longer than what is deployed. Not measured.
-- [ ] Measure the AI review on top of the slowed listen, and try the person's own song ("In This River").
+
+With the AI review on top of the slowed listen: median 0.043 s, mean 0.33 s, within 0.1 s 83.0%, within 0.3 s
+94.7%. Within 0.3 s, against before this session: 16 songs better, 2 the same, 2 worse (HILA 94.1 to 93.2%, Tom
+Orlando 94.2 to 93.8%).
+
+The person's song ("In This River", 180 words, against a reference rebuilt from repeated lines and not checked by
+ear), words within 0.3 s: 156 before this session, 168 deployed, 176 with the slowed listen, 178 with the AI review.
 
 Also done: the AI timing review now sees the whole song and also runs on **Align again**; `scripts/benchmark.py`
 (`fetch`, `prepare`, `score`) measures accuracy. Its saved data predates the slowed listen except `slow.npy`.
