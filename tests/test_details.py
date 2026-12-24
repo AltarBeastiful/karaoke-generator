@@ -90,9 +90,9 @@ def answer(result, cost=0.02, tokens=(5, 3000, 600, 40), model="claude-sonnet-5-
 
 # one answer that serves both reviews: it re-splits the lyrics, moves one word and proposes a bad move
 BOTH = json.dumps({
-    "lines": [{"text": "hello"}, {"text": "there"}, {"text": "my friend"}],
-    "fixes": [{"id": "L1W0", "start": 2.5, "why": "starts after the pause"},
-              {"id": "L2W0", "start": 19, "why": "guess"}],
+    "lines": [{"text": "hello", "line": 0, "starts": [1.0]},
+              {"text": "there", "line": 1, "starts": [2.5], "why": "starts after the pause"},
+              {"text": "my friend", "line": 2, "starts": [4.5, 4.0], "why": "guess"}],
 })
 
 
@@ -105,10 +105,10 @@ def test_ai_review_models_cost_tokens_and_changes(client, review_command):
         s = steps(d)[name]
         assert (s["ai"], s["model"], s["cost"]) == (True, "claude-sonnet-5-6", 0.02)
         assert (s["tokens_in"], s["tokens_out"]) == (3605, 40)
-    lyrics, fix, rejected = d["review"]["changes"]
+    lyrics, rejected, fix = d["review"]["changes"]
     assert (lyrics["old_lines"], lyrics["new_lines"]) == (2, 3)
     assert (fix["text"], fix["old"], fix["new"], fix["why"]) == ("there", 2.0, 2.5, "starts after the pause")
-    assert (rejected["text"], rejected["rejected"]) == ("my", "moves too far")
+    assert (rejected["text"], rejected["rejected"]) == ("my", "out of order")
     assert d["review"]["skipped"] is None
 
 

@@ -38,45 +38,71 @@ def test_lyrics_garbage_answer_rejected():
     assert text == "a b c\n" and ch[0]["rejected"]
 
 
-def test_timing_fix_applied_and_checked(doc):
-    w = doc["lines"][1]["words"][0]  # "sing" at 6.5
-    w["flags"] = ["split_across_pause"]
-    doc["review"] = [{"line": 1, "word": 0, "text": "sing", "start": 6.5, "reasons": ["split_across_pause"]}]
-    ans = {"fixes": [{"id": "L1W0", "start": 6.3, "why": "after breath"},
-                     {"id": "L0W0", "start": 3.0, "why": "not flagged"}]}
-    llm = fake("```json\n" + json.dumps(ans) + "\n```")
+def starts(doc, li):
+    return [w["start"] for w in doc["lines"][li]["words"]]
+
+
+def fix(line, values, why="as sung before"):
+    return {"line": line, "starts": values, "why": why}
+
+
+def test_timing_review_sees_the_whole_song_and_moves_unflagged_words(doc):
+    doc["lines"][0]["words"][0]["confidence"] = 0.002
+    llm = fake("```json\n" + json.dumps({"lines": [fix(1, [6.3, 6.8, 7.0, 7.5])]}) + "\n```")
     review.review_timing(doc, llm)
-    assert w["start"] == 6.3 and "llm_fixed" in w["flags"]
-    rejected = [c for c in doc["changes"] if "rejected" in c]
-    assert rejected and rejected[0]["rejected"] == "word was not flagged"
-    assert "L1W0" in llm.calls[0]
+    assert starts(doc, 1)[0] == 6.3
+    w = doc["lines"][1]["words"][0]
+    assert "llm_fixed" in w["flags"]
+    assert any(item["line"] == 1 and "llm_fixed" in item["reasons"] for item in doc["review"])
+    assert "0.002" in llm.calls[0] and all(ln["words"][-1]["text"] in llm.calls[0] for ln in doc["lines"])
+
+
+def test_timing_fix_may_move_a_whole_line_far(doc):
+    n = len(doc["lines"]) - 1
+    doc["pauses"] = []
+    before = starts(doc, n)
+    review.review_timing(doc, fake({"lines": [fix(n, [s + 3.0 for s in before])]}))
+    assert starts(doc, n) == [s + 3.0 for s in before]
+
+
+def test_timing_fix_never_moves_a_pinned_word(doc):
+    w = doc["lines"][1]["words"][0]
+    w["checked"] = True
+    was = starts(doc, 1)
+    llm = fake({"lines": [fix(1, [was[0] - 0.2, was[1] + 0.1, *was[2:]])]})
+    review.review_timing(doc, llm)
+    assert starts(doc, 1) == [was[0], round(was[1] + 0.1, 3), *was[2:]]
+    assert '"pinned"' in llm.calls[0]
 
 
 def test_timing_fix_refills_held_words_by_the_usual_rule(doc):
-    doc["review"] = [{"line": 2, "word": 0, "text": "second", "start": 13.0, "reasons": ["x"]}]
-    review.review_timing(doc, fake({"fixes": [{"id": "L2W0", "start": 13.2}]}))
+    review.review_timing(doc, fake({"lines": [fix(2, [13.2, *starts(doc, 2)[1:]])]}))
     held, fixed = doc["lines"][1]["words"][3], doc["lines"][2]["words"][0]
     assert held["end"] == 8.5  # the pause starts
     assert (fixed["start"], fixed["end"]) == (13.2, 13.5)  # the next word starts
 
 
 def test_timing_fix_lets_the_word_before_fill_up_to_the_new_start(doc):
-    doc["review"] = [{"line": 0, "word": 1, "text": "there", "start": 4.5, "reasons": ["x"]}]
-    review.review_timing(doc, fake({"fixes": [{"id": "L0W1", "start": 4.8}]}))
+    was = starts(doc, 0)
+    review.review_timing(doc, fake({"lines": [fix(0, [was[0], 4.8, *was[2:]])]}))
     assert [(w["start"], w["end"]) for w in doc["lines"][0]["words"][:2]] == [(4.0, 4.8), (4.8, 5.0)]
 
 
-def test_timing_fix_inside_pause_rejected(doc):
-    doc["review"] = [{"line": 2, "word": 0, "text": "second", "start": 13.0, "reasons": ["x"]}]
-    review.review_timing(doc, fake({"fixes": [{"id": "L2W0", "start": 11.0}]}))
-    assert doc["lines"][2]["words"][0]["start"] == 13.0
-    assert doc["changes"][-1]["rejected"] == "inside a pause"
+def test_timing_fix_inside_a_pause_or_out_of_order_leaves_the_line(doc):
+    before = [starts(doc, i) for i in range(len(doc["lines"]))]
+    pause = [fix(2, [11.0, *before[2][1:]])]
+    order = [fix(0, [before[0][1], before[0][0], *before[0][2:]])]
+    for answer, problem in ((pause, "inside a pause"), (order, "out of order")):
+        review.review_timing(doc, fake({"lines": answer}))
+        assert [starts(doc, i) for i in range(len(doc["lines"]))] == before
+        assert doc["changes"][-1]["rejected"] == problem
 
 
-def test_no_flags_no_call(doc):
-    llm = fake({"fixes": []})
-    review.review_timing(doc, llm)
-    assert llm.calls == []
+def test_timing_fix_malformed_is_recorded(doc):
+    before = starts(doc, 0)
+    review.review_timing(doc, fake({"lines": [fix(0, [1.0]), fix(99, [1.0]), "nonsense"]}))
+    assert starts(doc, 0) == before
+    assert len([c for c in doc["changes"] if "malformed" in c.get("rejected", "")]) == 3
 
 
 def test_command_llm_unwraps_claude_json(tmp_path):

@@ -1179,8 +1179,11 @@ async function followAlign(first, reloaded) {
     if (job.cancelled_at !== first.cancelled_at) say('Aligning again was cancelled. Nothing was changed.');
     else if (job.align_error) say(`Not aligned: ${job.align_error}. Nothing was changed.`);
     else {
-      say(takeAligned(await getJSON(C.align), reloaded) ? 'Aligned again. Check the result, then save.'
-        : 'Aligned again: no word moved.');
+      const result = await getJSON(C.align), skipped = result.review_skipped;
+      delete result.review_skipped;  // said once here: it is no part of the document
+      const moved = takeAligned(result, reloaded);
+      say((moved ? 'Aligned again. Check the result, then save.' : 'Aligned again: no word moved.')
+        + (skipped ? ` The AI review was skipped: ${skipped}` : ''));
       keepDraft(null);  // the lyrics have moved on from what was typed
       done = true;
     }

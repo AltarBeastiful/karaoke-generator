@@ -1,5 +1,6 @@
 """Aligning again over the HTTP API, with a stubbed aligner in place of the model."""
 import json
+import sys
 import threading
 import time
 from difflib import SequenceMatcher
@@ -9,7 +10,7 @@ import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
-from karaoke import align
+from karaoke import align, vad
 from karaoke.api import create_app
 
 from .conftest import make_doc
@@ -86,8 +87,8 @@ def client(tmp_path, monkeypatch):
         render_gate.set()
 
 
-def made(client):
-    job_id = submit(client).json()["id"]
+def made(client, **extra):
+    job_id = submit(client, **extra).json()["id"]
     wait(client, job_id)
     return job_id, client.get(f"/jobs/{job_id}/timing").json()
 
@@ -312,3 +313,23 @@ def test_the_count_of_retimed_words_follows_them_through_new_lyrics(client):
     pin(flat(proposal)[3], 5.15)  # "my" again, now one place later
     save(client, job_id, proposal)
     assert retimed(client, job_id) == 1
+
+
+@pytest.mark.parametrize("asked", [True, False])
+def test_the_ai_review_looks_over_the_result_when_the_karaoke_has_it(client, tmp_path, monkeypatch, asked):
+    starts = [w["start"] for w in make_doc()["lines"][0]["words"]]
+    answer = {"lines": [{"line": 0, "starts": [starts[0] + 0.25, *[s + 0.1 for s in starts[1:]]], "why": "x"}]}
+    script = tmp_path / "llm.py"
+    script.write_text(f"import json, sys; sys.stdin.read(); print(json.dumps({{'result': {json.dumps(answer)!r}}}))")
+    monkeypatch.setenv("KARAOKE_LLM_CMD", f"{sys.executable} {script}")
+    monkeypatch.setattr(vad, "pauses", lambda *a: [])  # the made-up vocals are silent all through
+    result = aligned(client, *made(client, llm_review="true" if asked else "false"))
+    first = result["lines"][0]["words"][0]
+    assert first["start"] == round(starts[0] + (0.25 if asked else 0.1), 3)
+    assert ("llm_fixed" in first["flags"]) is asked
+
+
+def test_a_review_that_cannot_run_still_gives_the_alignment_and_says_why(client, monkeypatch):
+    monkeypatch.setenv("KARAOKE_LLM_CMD", "no-such-review-command")
+    result = aligned(client, *made(client, llm_review="true"))
+    assert result["review_skipped"] == "AI review command not found: no-such-review-command"

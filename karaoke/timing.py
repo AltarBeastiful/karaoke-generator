@@ -61,6 +61,21 @@ def _hand_end(start: float, end: float, limit: float) -> float:
     return max(min(end, limit), start)  # two words never fill at once
 
 
+def refill_ends(words: list[dict], moved: list[bool], pauses: list, duration: float) -> None:
+    """Settle the ends again after some starts moved: of each moved word and of the word before it.
+    An end set by hand is kept inside its word's place."""
+    for i, w in enumerate(words):
+        if not (moved[i] or (i + 1 < len(words) and moved[i + 1])):
+            continue
+        nxt = words[i + 1]["start"] if i + 1 < len(words) else None
+        if w.get("end_set"):
+            limit = duration if nxt is None else nxt
+            if moved[i] or w["end"] > limit:
+                w["end"] = _hand_end(w["start"], w["end"], limit)
+        else:
+            w["end"] = max(word_end(w["start"], nxt, pauses, duration), w["start"])
+
+
 def words_differ(doc: dict, stored: dict) -> bool:
     """Whether the two do not have the same lines of the same words."""
     return [[w["text"] for w in ln["words"]] for ln in doc["lines"]] != \

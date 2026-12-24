@@ -143,7 +143,7 @@ On the preview page, **Edit timing** lists every line, and **← Back to preview
 Off by default. With `llm_review=true` (or `karaoke make --llm-review`), the pipeline asks an LLM for two narrow things and **checks every answer before using it**:
 
 1. **Lyrics split** — re-break pasted lyrics into one sung phrase per line and blocks. Accepted only if the words are exactly the uploader's words in the same order (only line breaks, case and punctuation may change).
-2. **Timing fixes** — for flagged words only, with their neighbours and nearby pauses as context. A new start is accepted only within 3 s of the old one, between its neighbours and outside every pause.
+2. **Timing fixes** — the whole song at once, with each word's confidence and the pauses, so a line the aligner guessed can be timed from a copy of it that it heard well. New starts are accepted line by line, only if the words stay in order and none lands in a pause. Pinned words never move, and every moved word is flagged (`llm_fixed`) for you to check. It also runs on **Align again** for a karaoke made with the review.
 
 Anything rejected or failing leaves the automatic result untouched, and the video is still made; accepted and rejected proposals are logged in `changes`. When the review could not run at all (command missing, timeout, login or usage limit error), the karaoke's `review_skipped` field and the list at `/list` say why. An answer that ran but was rejected does not count. The review is ticked by default on the upload form; the API and the command line leave it off.
 

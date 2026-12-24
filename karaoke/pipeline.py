@@ -163,7 +163,7 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
     doc = timing.build(lines, aligned, pauses, duration, opts.title, opts.artist)
     doc["changes"] += changes
 
-    if opts.llm_review and doc["review"]:
+    if opts.llm_review:
         from . import review
 
         progress("reviewing timing")
@@ -225,12 +225,14 @@ def rebuild(job_dir: Path, cache_dir: Path, progress: Progress = _silent, lock: 
 
 
 def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner: Callable,
-            progress: Progress = _silent) -> dict:
+            progress: Progress = _silent, llm=None) -> dict:
     """Time the words again around the pinned ones, and return that as a new timing document. Nothing is stored.
 
     `page` is the document as the editor has it, `stored` the saved one, and `lyrics` the new text if it was
     edited. Each word of the result that was in `page` says where, in "was": counted through the song. One that
     is in `stored` says where there in "was_saved", which is what a page that has since been reloaded goes by.
+
+    With `llm`, the AI timing review then looks over the result. If it could not run, "review_skipped" says why.
     """
     import soundfile as sf
 
@@ -262,9 +264,18 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
             flat[i].flags.append("added")
     doc = timing.build(lines, aligned, pauses, stored["duration"], page.get("title", ""), page.get("artist", ""),
                        keep=keep)
+    if llm:
+        from . import review
+
+        progress("reviewing timing")
+        review.review_timing(doc, llm)  # what it records is only for this answer: a save keeps the stored log
+        if reason := review.skipped(doc["changes"]):
+            doc["review_skipped"] = reason
+        progress("reviewing timing")  # a cancel during the review
     doc["changes"] = stored.get("changes", [])
     doc["realigned"] = True  # for the save: see timing.settle_ends
-    progress("aligning", 1.0)  # the last chance to cancel
+    if not llm:
+        progress("aligning", 1.0)  # the last chance to cancel
     return doc
 
 

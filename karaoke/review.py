@@ -5,9 +5,9 @@ Two narrow jobs, each checked before anything is applied:
 1. Lyrics split: tidy pasted lyrics into one sung line per line and blocks.
    Accepted only if the words are exactly the uploader's words, in order
    (punctuation and case may change, words may not).
-2. Timing fixes: look at the words the pipeline flagged and propose a new
-   start time. Accepted only for flagged words, within 3 s of the old time,
-   in order with their neighbours and not inside a detected pause.
+2. Timing fixes: look at the whole song, its confidences and pauses, and
+   propose new start times line by line. A line is accepted only if its words
+   stay in order and none lands inside a detected pause. Pinned words stay.
 
 The model is reached through a shell command that reads a prompt on stdin and
 prints the answer, so any CLI works. The default is headless Claude Code,
@@ -30,13 +30,11 @@ import re
 import shlex
 import subprocess
 
-from . import cancel
+from . import cancel, timing
 from . import lyrics as lyr
-from .timing import word_end
 
 DEFAULT_CMD = 'claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence'
-TIMEOUT = int(os.environ.get("KARAOKE_LLM_TIMEOUT", "180"))
-MAX_SHIFT = 3.0
+TIMEOUT = int(os.environ.get("KARAOKE_LLM_TIMEOUT", "600"))
 
 
 class ReviewError(RuntimeError):
@@ -195,95 +193,119 @@ def review_lyrics(raw: str, llm) -> tuple[str, list[dict]]:
 # ---------------------------------------------------------------- timing fixes
 
 TIMING_PROMPT = """You check automatic karaoke timings. A speech aligner placed each lyric word on the
-isolated vocal track of a song; times are in seconds. "Pauses" are stretches where
-the vocal track is silent. Known failure: the aligner sometimes puts a word's start at
-the tail of the previous phrase, just before a pause, when it is really sung right
-after the pause. Other flagged words may be fine.
+isolated vocal track of a song; times are in seconds. "pauses" are stretches where the vocal
+track is silent.
 
-For each flagged word decide whether its start time is wrong. Only propose a fix
-when the numbers clearly support it. Never move a word inside a pause, past its
-neighbours, or by more than {max_shift} seconds.
+Each word is [text, start, confidence]. Confidence is 0 to 1: very low means the aligner could
+not hear the word and was guessing, as happens in loud or harmonised passages. null means it is
+not known. A fourth item "pinned" means a person placed that start: it is right.
 
-Answer with JSON only, no prose:
-{{"fixes": [{{"id": "L3W0", "start": 20.0, "why": "short reason"}}]}}
-Use {{"fixes": []}} if nothing should change.
+Find the words whose start is wrong, using the whole song. For instance, a line that is sung more
+than once usually has about the same word spacing each time, so a copy the aligner heard well
+shows how to time one it guessed. Singers do vary: change a start only when the numbers clearly
+support it. Keep the words in order, and never start a word inside a pause or move a pinned one.
 
-Flagged words:
-{items}
+Answer with JSON only, no prose. For each line you change give the start of every word of it:
+{{"lines": [{{"line": 3, "starts": [20.0, 20.4, 21.1], "why": "short reason"}}]}}
+Use {{"lines": []}} if nothing should change.
+
+pauses: {pauses}
+song:
+{song}
 """
 
 
-def _context(doc: dict, li: int, wi: int) -> dict:
-    flat = [(i, j, w) for i, ln in enumerate(doc["lines"]) for j, w in enumerate(ln["words"])]
-    k = next(n for n, (i, j, _) in enumerate(flat) if (i, j) == (li, wi))
-    w = flat[k][2]
-    near = [p for p in doc.get("pauses", []) if p[1] > w["start"] - 4 and p[0] < w["start"] + 4]
-    return {
-        "id": f"L{li}W{wi}",
-        "line": doc["lines"][li]["text"],
-        "word": w["text"],
-        "start": w["start"],
-        "end": w["end"],
-        "reasons": w.get("flags", []),
-        "previous_word": {"text": flat[k - 1][2]["text"], "start": flat[k - 1][2]["start"],
-                          "end": flat[k - 1][2]["end"]} if k > 0 else None,
-        "next_word": {"text": flat[k + 1][2]["text"], "start": flat[k + 1][2]["start"]}
-        if k + 1 < len(flat) else None,
-        "pauses_nearby": near,
-    }
+def _song(doc: dict) -> str:
+    """The lines as the prompt lists them, one to a line."""
+    def word(w):
+        return [w["text"], w["start"], w.get("confidence")] + (["pinned"] if w.get("checked") else [])
+
+    return "\n".join(json.dumps({"line": i, "words": [word(w) for w in ln["words"]]}, ensure_ascii=False)
+                     for i, ln in enumerate(doc["lines"]))
+
+
+def _proposed(item, doc: dict) -> tuple[int, list[float]]:
+    """The line one item of the answer is about, and the starts it gives that line's words."""
+    li, starts = item["line"], item["starts"]
+    if type(li) is not int or not 0 <= li < len(doc["lines"]) or not isinstance(starts, list):
+        raise ValueError(item)
+    if len(starts) != len(doc["lines"][li]["words"]):
+        raise ValueError(item)
+    starts = [round(float(s), 3) for s in starts]
+    if not all(0 <= s < doc["duration"] for s in starts):  # also refuses nan
+        raise ValueError(item)
+    return li, starts
+
+
+def _problem(new: list[float], old: list[float], places: list[int], pauses: list) -> str | None:
+    """Why the words at `places` cannot start where `new` puts them."""
+    for k in places:
+        if new[k] == old[k]:
+            continue
+        if any(a + 0.1 < new[k] < b - 0.1 for a, b in pauses):
+            return "inside a pause"
+    for k in places:
+        for a, b in ((k - 1, k), (k, k + 1)):
+            if a < 0 or b >= len(new) or (new[a] == old[a] and new[b] == old[b]):
+                continue
+            if new[b] <= new[a] + 0.02:
+                return "out of order"
+    return None
 
 
 def review_timing(doc: dict, llm) -> dict:
-    """Apply validated start-time fixes for flagged words. Mutates and returns doc."""
-    flagged = {(r["line"], r["word"]) for r in doc.get("review", [])}
-    if not flagged:
-        return doc
-    items = [_context(doc, li, wi) for li, wi in sorted(flagged)]
+    """Show the model the whole song and apply the line timings it proposes that hold up.
+
+    A pinned word never moves. A line whose new starts break the order of the words, or put one inside a
+    pause, is left as it was. Mutates and returns doc."""
+    pauses, duration = doc.get("pauses", []), doc["duration"]
     try:
-        data = extract_json(llm(TIMING_PROMPT.format(max_shift=MAX_SHIFT, items=json.dumps(items, indent=1))))
-        fixes = data.get("fixes", [])
-        if not isinstance(fixes, list):
-            raise ReviewError("'fixes' is not a list")
+        data = extract_json(llm(TIMING_PROMPT.format(pauses=json.dumps(pauses), song=_song(doc))))
+        items = data.get("lines")
+        if not isinstance(items, list):
+            raise ReviewError("'lines' is not a list")
     except ReviewError as e:
         doc["changes"].append(_left_alone("timing", e))
         return doc
 
-    flat = [(i, j) for i, ln in enumerate(doc["lines"]) for j, _ in enumerate(ln["words"])]
-    for fx in fixes:
+    words = timing.flat_words(doc["lines"])
+    firsts = [0]
+    for ln in doc["lines"]:
+        firsts.append(firsts[-1] + len(ln["words"]))
+    old = [w["start"] for w in words]
+    proposals = {}  # line: (starts, why)
+    for item in items:
         try:
-            m = re.fullmatch(r"L(\d+)W(\d+)", str(fx["id"]))
-            li, wi, new = int(m.group(1)), int(m.group(2)), round(float(fx["start"]), 3)
-        except (KeyError, TypeError, ValueError, AttributeError):
-            doc["changes"].append({"by": "llm", "field": "start", "rejected": f"malformed fix {fx!r}"[:200]})
+            li, starts = _proposed(item, doc)
+        except (KeyError, TypeError, ValueError):
+            doc["changes"].append({"by": "llm", "field": "start", "rejected": f"malformed fix {item!r}"[:200]})
             continue
-        why = str(fx.get("why", ""))[:200]
-        problem = None
-        if (li, wi) not in flagged:
-            problem = "word was not flagged"
-        else:
-            w = doc["lines"][li]["words"][wi]
-            k = flat.index((li, wi))
-            prev_w = doc["lines"][flat[k - 1][0]]["words"][flat[k - 1][1]] if k > 0 else None
-            next_w = doc["lines"][flat[k + 1][0]]["words"][flat[k + 1][1]] if k + 1 < len(flat) else None
-            if abs(new - w["start"]) > MAX_SHIFT:
-                problem = "moves too far"
-            elif prev_w and new <= prev_w["start"] + 0.02:
-                problem = "before the previous word"
-            elif next_w and new >= next_w["start"] - 0.02:
-                problem = "after the next word"
-            elif any(a + 0.1 < new < b - 0.1 for a, b in doc.get("pauses", [])):
-                problem = "inside a pause"
-        if problem:
+        starts = [w["start"] if w.get("checked") else s for w, s in zip(doc["lines"][li]["words"], starts)]
+        proposals[li] = (starts, str(item.get("why", ""))[:200])
+
+    while True:  # turning a line down can leave its neighbour out of order: look again
+        new = list(old)
+        for li, (starts, _) in proposals.items():
+            new[firsts[li]:firsts[li + 1]] = starts
+        bad = {li: p for li in proposals
+               if (p := _problem(new, old, list(range(firsts[li], firsts[li + 1])), pauses))}
+        if not bad:
+            break
+        for li, problem in bad.items():
+            starts, why = proposals.pop(li)
+            wi = next(i for i, (w, s) in enumerate(zip(doc["lines"][li]["words"], starts)) if w["start"] != s)
             doc["changes"].append({"by": "llm", "line": li, "word": wi, "field": "start", "rejected": problem,
-                                   "proposed": new, "why": why})
-            continue
-        old = w["start"]
-        w["start"] = new
-        pauses, duration = doc.get("pauses", []), doc["duration"]
-        w["end"] = word_end(new, next_w["start"] if next_w else None, pauses, duration)
-        if prev_w:
-            prev_w["end"] = word_end(prev_w["start"], new, pauses, duration)
-        w["flags"] = [f for f in w.get("flags", [])] + ["llm_fixed"]
-        doc["changes"].append({"by": "llm", "line": li, "word": wi, "field": "start", "old": old, "new": new,
-                               "why": why})
+                                   "proposed": starts[wi], "why": why})
+
+    for li, (_, why) in sorted(proposals.items()):
+        for wi, w in enumerate(doc["lines"][li]["words"]):
+            k = firsts[li] + wi
+            if new[k] == old[k]:
+                continue
+            w["start"] = new[k]
+            w["flags"] = [f for f in w.get("flags", []) if f != "llm_fixed"] + ["llm_fixed"]
+            doc["changes"].append({"by": "llm", "line": li, "word": wi, "field": "start", "old": old[k],
+                                   "new": new[k], "why": why})
+    timing.refill_ends(words, [a != b for a, b in zip(new, old)], pauses, duration)
+    doc["review"] = timing.review_list(doc["lines"])
     return doc

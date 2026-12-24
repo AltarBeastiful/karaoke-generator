@@ -144,7 +144,7 @@ This builds on the timing editor and its redesign. Their specs still hold where 
 - Too many letters for a stretch's audio is an error that names the words on either side.
 - The same pause hints, word end rule, long line splitting and flag reasons apply as for a new karaoke. A realigned word loses its old flags. A word that is new since the last save is flagged as added.
 - Sections come from the blank lines in the lyrics and from long silences, as for a new karaoke.
-- The AI review does not run.
+- The AI review does not run. Changed 2026-12-24: the timing review runs on the result when the karaoke was made with the AI review, and never moves a pinned word.
 
 **Server**
 

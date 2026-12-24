@@ -127,7 +127,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     def align_again(job_id, d, progress):
         asked = json.loads((d / ALIGN_REQUEST).read_text(encoding="utf-8"))
         stored = json.loads((d / "timing.json").read_text(encoding="utf-8"))
-        doc = pipeline.realign(d, asked["timing"], stored, asked["lyrics"], aligner or align.align, progress)
+        llm = review.CommandLLM() if (store.get(job_id).get("options") or {}).get("llm_review") else None
+        doc = pipeline.realign(d, asked["timing"], stored, asked["lyrics"], aligner or align.align, progress, llm=llm)
         pipeline.write_json(d / ALIGNMENT, doc)
 
     actions = {RUN: run or default_run, RENDER: rerender or default_rerender,
