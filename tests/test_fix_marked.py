@@ -2,9 +2,10 @@
 import json
 import sys
 
+import numpy as np
 import pytest
 
-from karaoke import vad
+from karaoke import fix, vad
 
 from .conftest import make_doc
 from .test_align_again import aligned, client, flat, made, start_align  # noqa: F401  (the fixture)
@@ -136,3 +137,44 @@ def test_the_job_says_it_is_fixing_and_aligning_again_says_it_is_not(client, ai)
     assert client.get(f"/jobs/{job_id}").json()["fixing"] is True
     aligned(client, job_id, doc)
     assert client.get(f"/jobs/{job_id}").json()["fixing"] is False
+
+
+def test_vocals_a_whole_number_of_steps_long_have_their_curves():
+    sr = 44100
+    loud, change = fix.curves(np.zeros(25 * 1764, dtype="float32"), sr)  # 1 s: 25 steps of 40 ms
+    assert len(loud) == len(change) == 26
+
+
+def saved_as_retimed(client, job_id, doc):
+    """Save `doc`, and return the words the change record says a person retimed."""
+    r = client.put(f"/jobs/{job_id}/timing", json=doc)
+    assert r.status_code == 202, r.text
+    wait(client, job_id)
+    return client.get(f"/jobs/{job_id}").json()["changes"][-1]["words"]
+
+
+def moved_by_hand(doc, i, start):
+    """Nudge a word, which does not pin it."""
+    flat(doc)[i].update(start=start, seen=True)
+
+
+def test_saving_after_fix_marked_keeps_earlier_hand_moves_as_retimed(client, ai):
+    job_id, doc = made(client)
+    moved_by_hand(doc, 5, 6.9)
+    ai.fixes([1, 4.7])
+    result = fixed(client, job_id, doc, [1])
+    assert saved_as_retimed(client, job_id, result) == [1, 5]
+
+
+@pytest.mark.parametrize("runs", [1, 2], ids=["once", "twice"])
+def test_saving_after_fix_marked_does_not_take_the_aligners_moves_for_hand_moves(client, ai, runs):
+    job_id, doc = made(client)
+    client.aligner.shift = 0.3
+    result = aligned(client, job_id, doc)  # every word 0.3 s later, unsaved
+    moved_by_hand(result, 5, 7.1)
+    ai.fixes([1, 4.7])
+    result = fixed(client, job_id, result, [1])
+    if runs == 2:
+        ai.fixes([2, 5.2])
+        result = fixed(client, job_id, result, [2])
+    assert saved_as_retimed(client, job_id, result) == ([1, 5] if runs == 1 else [1, 2, 5])

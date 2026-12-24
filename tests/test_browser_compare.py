@@ -408,3 +408,47 @@ def test_switching_a_line_clears_the_marks_of_the_words_it_moves_and_undo_gives_
     expect(word(page, "there")).not_to_have_attribute("aria-description", re.compile("marked wrong"))
     button(page, "Undo").click()
     expect(word(page, "there")).to_have_attribute("aria-description", re.compile("marked wrong"))
+
+
+# Shifted a second earlier, line 1 is taken along when line 0 goes to Mine, and stays there until switched itself.
+ROUND_TRIPS = {"one line": (0.3, (0, 0)), "with a neighbour": (-1.0, (0, 0, 1))}
+
+
+def try_and_go_back(serve, page, trip, before=lambda: None):
+    by, lines = ROUND_TRIPS[trip]
+    edit(page, shifted(serve, by=by))
+    align_again(page)
+    before()
+    for line in lines:
+        version(page, line).click()
+    expect(page.locator("#lines .version")).to_have_text(["Re-timed"] * 4)
+
+
+@pytest.mark.parametrize("trip", ROUND_TRIPS)
+def test_trying_a_version_and_going_back_lists_nothing(serve, page, trip):
+    try_and_go_back(serve, page, trip)
+    expect(page.locator("#changes li")).to_have_count(0)
+
+
+@pytest.mark.parametrize("trip, text", [("one line", "there"), ("with a neighbour", "sing")])
+def test_trying_a_version_and_going_back_keeps_the_marks(serve, page, trip, text):
+    def mark():
+        word(page, text).click()
+        press(page, "w")
+
+    try_and_go_back(serve, page, trip, mark)
+    expect(word(page, text)).to_have_attribute("aria-description", re.compile("marked wrong"))
+
+
+def test_a_switch_that_replaces_an_edit_made_since_the_re_time_says_so(serve, page):
+    edit(page, shifted(serve))
+    align_again(page)
+    status = page.locator("#status")
+    version(page, 1).click()  # nothing of theirs on this line
+    expect(status).not_to_contain_text("Replaced")
+    nudge(page, "there", "Control+ArrowRight", 1)  # 4.85
+    version(page, 0).click()
+    expect(status).to_have_text("Replaced your edit of there. Undo brings it back.")
+    button(page, "Undo").click()
+    shows(page, "there", 4.85)
+    expect(status).not_to_contain_text("Replaced")

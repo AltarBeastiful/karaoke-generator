@@ -237,7 +237,7 @@ def _proposed(item, doc: dict) -> tuple[int, list[float]]:
     return li, starts
 
 
-def _problem(new: list[float], old: list[float], places: list[int], pauses: list) -> str | None:
+def problem(new: list[float], old: list[float], places: list[int], pauses: list) -> str | None:
     """Why the words at `places` cannot start where `new` puts them."""
     for k in places:
         if new[k] == old[k]:
@@ -288,13 +288,13 @@ def review_timing(doc: dict, llm) -> dict:
         for li, (starts, _) in proposals.items():
             new[firsts[li]:firsts[li + 1]] = starts
         bad = {li: p for li in proposals
-               if (p := _problem(new, old, list(range(firsts[li], firsts[li + 1])), pauses))}
+               if (p := problem(new, old, list(range(firsts[li], firsts[li + 1])), pauses))}
         if not bad:
             break
-        for li, problem in bad.items():
+        for li, reason in bad.items():
             starts, why = proposals.pop(li)
             wi = next(i for i, (w, s) in enumerate(zip(doc["lines"][li]["words"], starts)) if w["start"] != s)
-            doc["changes"].append({"by": "llm", "line": li, "word": wi, "field": "start", "rejected": problem,
+            doc["changes"].append({"by": "llm", "line": li, "word": wi, "field": "start", "rejected": reason,
                                    "proposed": starts[wi], "why": why})
 
     for li, (_, why) in sorted(proposals.items()):

@@ -8,6 +8,7 @@ Every step except the two models and the optional review is deterministic.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import shutil
@@ -272,11 +273,16 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
         if reason := review.skipped(doc["changes"]):
             doc["review_skipped"] = reason
         progress("reviewing timing")  # a cancel during the review
-    doc["changes"] = stored.get("changes", [])
-    doc["realigned"] = True  # for the save: see timing.settle_ends
+    _as_proposal(doc, stored)
     if not llm:
         progress("aligning", 1.0)  # the last chance to cancel
     return doc
+
+
+def _as_proposal(doc: dict, stored: dict) -> None:
+    """What a document that re-times `stored`'s words has, for the page to save it."""
+    doc["changes"] = stored.get("changes", [])  # a save adds to the stored log
+    doc["realigned"] = True  # for the save: see timing.settle_ends
 
 
 def fix_marked(job_dir: Path, page: dict, stored: dict, marked: list[int], llm,
@@ -299,9 +305,20 @@ def fix_marked(job_dir: Path, page: dict, stored: dict, marked: list[int], llm,
         w["was"] = i
         if saved is not None:
             w["was_saved"] = places[id(saved)]
-    doc["changes"] = stored.get("changes", [])
-    doc["realigned"] = True  # for the save: see timing.settle_ends
+    _as_proposal(doc, stored)
     doc["fixed"], doc["unfixed"] = len(set(marked)) - len(unfixed), unfixed
+    return doc
+
+
+def aligner_starts(result: dict, marked: list[int], stored: dict, earlier: dict | None) -> dict:
+    """`result`, of `fix_marked`, with the words it left alone where aligning had put them, for `timing.retimed_words`
+    to tell from them which a person moved: where `earlier`, the last run not yet saved, had them, else as `stored`."""
+    doc = copy.deepcopy(result)
+    words = timing.flat_words(doc["lines"])
+    moved = set(marked) - set(result["unfixed"])
+    for i, (w, old) in enumerate(zip(words, timing.earlier_selves(words, earlier or stored))):
+        if i not in moved and old is not None:
+            w.update(start=old["start"], checked=old.get("checked"))
     return doc
 
 

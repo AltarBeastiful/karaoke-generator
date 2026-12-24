@@ -66,7 +66,7 @@ def curves(vocals: np.ndarray, sr: int) -> tuple[list[int], list[int]]:
     # loudness is that of the sound below 8 kHz: the experiment resampled to 16 kHz before measuring it
     heard = np.pad(audio.astype(np.float64), (window // 2, window))
     low = np.fft.rfftfreq(window, 1 / sr) <= 8000
-    padded = np.pad(audio.astype(np.float32), n_fft // 2)
+    padded = np.pad(audio.astype(np.float32), (n_fft // 2, n_fft - n_fft // 2))  # n_fft may be odd
     filters, hann = _mel_filters(sr, n_fft), np.hanning(n_fft + 1)[:-1]
     rms, spectrum = np.empty(frames), np.empty((frames, MELS))
     for i in range(frames):  # one at a time: a whole song's frames at once would take gigabytes
@@ -122,15 +122,6 @@ def _answers(llm, rows: list[str], progress) -> dict[int, float]:
     return out
 
 
-def _breaks(new: list[float], old: list[float], i: int, pauses: list, duration: float) -> bool:
-    """Whether the word at `i` cannot start where `new` puts it: the rules of the AI timing review."""
-    if not 0 <= new[i] < duration:  # also refuses nan
-        return True
-    if any(a + 0.1 < new[i] < b - 0.1 for a, b in pauses):
-        return True
-    return (i > 0 and new[i] <= new[i - 1] + 0.02) or (i + 1 < len(new) and new[i + 1] <= new[i] + 0.02)
-
-
 def fix_marked(doc: dict, marked: list[int], vocals: np.ndarray, sr: int, llm,
                progress=lambda: None) -> tuple[dict, list[int]]:
     """A copy of `doc` with the words `marked` (counted through the song) started where the AI says, and those
@@ -150,7 +141,8 @@ def fix_marked(doc: dict, marked: list[int], vocals: np.ndarray, sr: int, llm,
     moves = {i: s for i, s in answers.items() if i in wanted and s != old[i]}
     while True:  # dropping a move can leave a neighbour's out of order: look again
         new = [moves.get(i, s) for i, s in enumerate(old)]
-        bad = [i for i in moves if _breaks(new, old, i, pauses, duration)]
+        bad = [i for i in moves if not 0 <= new[i] < duration  # also refuses nan
+               or review.problem(new, old, [i], pauses)]  # the rules of the AI timing review
         if not bad:
             break
         for i in bad:
