@@ -15,8 +15,9 @@ import numpy as np
 import pytest
 import soundfile as sf
 import uvicorn
+from PIL import Image
 
-from karaoke import subtitles
+from karaoke import media, subtitles
 from karaoke.api import create_app
 from karaoke.timing import review_list
 
@@ -1157,16 +1158,52 @@ def region(page, name):
     return page.get_by_role("region", name=name, exact=True)
 
 
+def test_buttons_off_until_the_render_is_over_say_so(serve, page):
+    app = serve()
+    edit(page, app)
+    word(page, "there").click()
+    button(page, "Start later").click()
+    app.gate.clear()
+    button(page, "Save").click()
+    why = "Rendering the new video: back when it is done"
+    for name in ("Align again", "Edit lyrics"):
+        expect(button(page, name)).to_be_disabled()
+        expect(button(page, name)).to_have_attribute("title", why)
+    expect(button(page, "Save")).not_to_have_attribute("title", why)  # nothing to save: not waiting
+    button(page, "Start later").click()
+    expect(button(page, "Save")).to_have_attribute("title", why)
+    app.gate.set()
+    expect(button(page, "Save")).to_be_enabled()
+    for name in ("Save", "Align again", "Edit lyrics"):
+        expect(button(page, name)).not_to_have_attribute("title", why)
+
+
+def test_a_long_list_of_changes_scrolls_and_covers_nothing_above_it(serve, page):
+    edit(page, serve(long_doc()))
+    for i in range(1, 9):
+        word(page, f"word{i}").click()
+        button(page, "Start later").click()
+    assert page.locator("#changes").evaluate("e => e.scrollHeight > e.clientHeight")
+    assert box(region(page, "Aligner"))["bottom"] <= box(region(page, "Unsaved changes"))["top"] + 1
+
+
 def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, page):
     edit(page, serve(long_doc()))
     for name, controls in (("Selected word", ("Start word now", "Start line now", "Line earlier", "Line later")),
-                           ("Playback", ("Replay line", "Vocals", "100%")),
                            ("To check", ("Next flagged", "Pin")),
                            ("Unsaved changes", ("Undo", "Save"))):
         expect(region(page, name).get_by_role("heading", name=name)).to_be_visible()
         for control in controls:
             expect(region(page, name).get_by_role("button", name=control, exact=True)).to_be_visible()
+    for name in ("Replay line", "100%"):  # beside Play
+        expect(region(page, "Timeline").get_by_role("button", name=name, exact=True)).to_be_visible()
+    for name in ("Vocals", "Sound wave", "?"):
+        expect(button(page, name)).to_be_visible()
+    vocals, wave, keys = (box(button(page, name)) for name in ("Vocals", "Sound wave", "?"))
+    assert vocals["right"] <= wave["left"] and wave["right"] <= keys["left"]
     panel = box(page.locator("#tools"))
+    # the list of changes takes the height the other parts leave, down to the foot of the panel
+    assert panel["bottom"] - box(button(page, "Save"))["bottom"] < 24
     assert box(page.locator("#lines"))["right"] <= panel["left"]
     page.evaluate("scrollTo(0, document.body.scrollHeight)")
     assert box(button(page, "Save"))["bottom"] <= box(page.locator("#au"))["top"]
@@ -2079,17 +2116,43 @@ def test_video_options_are_folded_and_show_the_background_to_be_used(serve, page
     expect(resolution).to_be_hidden()
     page.get_by_text("Video options").click()
     expect(resolution).to_be_visible()
-    expect(image).to_have_attribute("src", "default-background.png")
-    assert image.evaluate("i => i.decode().then(() => i.naturalWidth)") == 640
+    thumbnail = page.locator("#backdrops img").first
+    assert thumbnail.evaluate("i => i.decode().then(() => i.naturalWidth)") == 640
+    expect(image).to_be_hidden()
+    expect(page.get_by_role("radio", name="Night lights")).to_be_checked()
     reset = page.get_by_role("button", name="Use default")
     expect(reset).to_be_hidden()
     page.locator("input[name=background]").set_input_files(png(tmp_path))
     expect(page.locator("#bgname")).to_have_text("beach.png")
     assert image.evaluate("i => i.decode().then(() => i.naturalWidth)") == 64
+    expect(page.get_by_role("radio", name="Night lights")).not_to_be_checked()
     reset.click()
-    expect(page.locator("#bgname")).to_have_text("Default background")
-    expect(image).to_have_attribute("src", "default-background.png")
+    expect(image).to_be_hidden()
+    expect(page.get_by_role("radio", name="Night lights")).to_be_checked()
     assert page.locator("input[name=background]").evaluate("i => i.files.length") == 0
+
+
+def test_the_stock_background_can_be_chosen_and_is_used_as_it_is(serve, page, tmp_path, monkeypatch):
+    for name, colour in (("brick-wall", (0, 0, 120)), ("stage-lights", (120, 0, 90))):
+        Image.new("RGB", (32, 18), colour).save(tmp_path / f"{name}.jpg")
+    monkeypatch.setattr(media, "STOCK_DIR", tmp_path)  # the real ones are not in the repository
+    stock = tmp_path / "stage-lights.jpg"
+    app = serve()
+    held(app, "Running")
+    page.goto(app.url + "/new")
+    page.locator("input[name=audio]").set_input_files(SONG)
+    page.locator("textarea[name=lyrics]").fill("some words")
+    page.get_by_text("Video options").click()
+    expect(page.locator("#backdrops img")).to_have_count(3)  # a picture of each
+    for thumbnail in page.locator("#backdrops img").all():
+        thumbnail.scroll_into_view_if_needed()
+        assert thumbnail.evaluate("i => i.decode().then(() => i.naturalWidth)") > 0
+    page.get_by_text("Stage lights", exact=True).click()
+    expect(page.get_by_role("radio", name="Stage lights")).to_be_checked()
+    page.get_by_role("button", name="Make karaoke").click()
+    expect(page).to_have_url(app.url + "/")
+    d = app.store.dir(app.http.get("/jobs").json()[0]["id"])
+    assert (d / "background_stock.jpg").read_bytes() == stock.read_bytes()
 
 
 def test_submitting_lands_on_the_list_with_the_song_in_the_queue(serve, page, tmp_path):
@@ -2755,7 +2818,7 @@ def test_the_sound_wave_can_be_hidden_and_the_browser_remembers(serve, page):
     app = wave_app(serve)
     edit(page, app)
     word(page, "there").click()
-    switch = region(page, "Playback").get_by_role("button", name="Sound wave", exact=True)
+    switch = button(page, "Sound wave")
     expect(switch).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#wave")).to_be_visible()
     switch.click()

@@ -40,6 +40,10 @@ def form_html(better: bool) -> str:
     note = "" if better else NEEDS_MODAL
     html = _FORM_HTML.replace("__NOBETTER__", "" if better else "disabled").replace("__MODELNOTE__", note)
     preferred = 'value="duality"' if better else 'value="htdemucs"'
+    stock = "".join(f'<label><input class="vh" type="radio" name="stock_background" value="{name}">'
+                    f'<img src="stock-backgrounds/{name}.jpg" alt="" loading="lazy">{media.STOCK_NAMES[name]}</label>'
+                    for name in media.stock_backgrounds())
+    html = html.replace("__STOCK__", stock)
     return html.replace(preferred, preferred + " checked")
 
 

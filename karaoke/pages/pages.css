@@ -94,8 +94,15 @@ fieldset{border:0;min-width:0} legend{font-size:13px;color:var(--muted);margin-b
 .check{display:flex;gap:8px;align-items:center;font-size:13px}.check input{width:auto}
 .video{border:1px solid var(--line);border-radius:8px;padding:8px 12px}.video summary{cursor:pointer}
 .video .stack{margin-top:10px}
-#bgimg{width:160px;aspect-ratio:16/9;object-fit:cover;border-radius:6px}
-#bgimg.chosen{filter:brightness(.45) blur(.5px)} /* as the video darkens and softens it */
+.thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 10px}
+.thumbs label{cursor:pointer;text-align:center;font-size:12px;color:var(--muted)}
+.thumbs img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;border:2px solid transparent;
+ box-sizing:border-box}
+.thumbs label:has(:checked){color:var(--text)} .thumbs label:has(:checked) img{border-color:var(--amber)}
+.thumbs label:has(:focus-visible) img{outline:2px solid var(--text)}
+/* one's own image, as the video darkens and softens it */
+#bgimg{width:160px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;filter:brightness(.45) blur(.5px)}
+#bgimg[hidden]{display:none}
 #matches{max-height:9em;overflow-y:auto;border:1px solid var(--line);border-radius:8px}
 #matches label{display:flex;gap:8px;padding:6px 8px;cursor:pointer}#matches input{width:auto}
 #found:empty,#status:empty,#modelnote:empty{display:none}

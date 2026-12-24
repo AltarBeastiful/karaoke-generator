@@ -13,6 +13,10 @@
  button,#correction{color:#fff;background:#2b2045;border:1px solid #4a3a6e;border-radius:6px}
  button{touch-action:manipulation;user-select:none;-webkit-user-select:none;font:600 14px system-ui;
  padding:6px 12px;cursor:pointer} button:disabled{opacity:.4;cursor:default}
+ /* off only until a save or its render is over: dashed and pulsing, unlike a button with nothing to do */
+ button.waiting:disabled{cursor:progress;border:1px dashed var(--hi);animation:waiting .9s ease-in-out infinite alternate}
+ @keyframes waiting{from{opacity:.75} to{opacity:.35}}
+ @media (prefers-reduced-motion:reduce){button.waiting:disabled{animation:none;opacity:.6}}
  #toggle{position:fixed;top:8px;right:8px;z-index:2} .edit #toggle{border-color:var(--hi)}
  #editor{display:none;width:100%}
  body.edit{display:block;height:auto;min-height:100vh;font-size:20px}
@@ -22,21 +26,24 @@
  padding:0 0 0 24px;box-sizing:border-box}
  #main{grid-column:1;grid-row:1}
  #lines{padding:24px 0 100px}
- #tools{grid-column:2;grid-row:1;position:sticky;top:0;max-height:calc(100vh - 86px);overflow-y:auto;
- box-sizing:border-box;background:#1a1030;border-radius:0 0 0 10px;padding:44px 14px 6px;font:14px system-ui}
+ /* as tall as the window above the audio control: the list of changes takes what the other parts leave */
+ #tools{grid-column:2;grid-row:1;position:sticky;top:0;height:calc(100vh - 86px);overflow-y:auto;
+ display:flex;flex-direction:column;box-sizing:border-box;background:#1a1030;border-radius:0 0 0 10px;padding:44px 14px 6px;font:14px system-ui}
  #tools section{padding:6px 0 8px;border-top:1px solid #4a3a6e}
  #tools h2{font:700 13px system-ui;margin:0 0 4px;opacity:.75}
  #tools .buttons{display:grid;grid-template-columns:1fr 1fr;gap:6px}
  #tools .buttons button{padding:6px 8px}
  #selected,#flags,#total{display:block;margin-bottom:6px;font-size:16px}
  /* the unsaved changes stay at the foot of the panel: how many there are is always on screen */
- #tools #unsaved{position:sticky;bottom:-6px;padding-bottom:14px;background:#1a1030}
+ #tools #unsaved{position:sticky;bottom:-6px;flex:1 1 0;padding-bottom:14px;background:#1a1030;display:grid;
+ grid-template-columns:auto 1fr;grid-template-rows:auto minmax(76px,1fr) auto auto}
+ #unsaved #changes,#unsaved .buttons,#unsaved #status{grid-column:1/-1}
+ /* the list's entries give it no height of their own: a long one would cover the parts above */
+ #unsaved #changes{grid-row:2;contain:size} #unsaved .buttons{grid-row:3} #unsaved #status{grid-row:4}
  #count{display:none}
- /* the panel is kept short, to leave the other parts in sight above the unsaved changes */
- #playback .buttons{grid-template-columns:1fr .8fr 1.1fr}
- #unsaved h2{float:left;line-height:20px} #total{text-align:right;line-height:20px}
+ #unsaved h2{line-height:20px} #total{text-align:right;line-height:20px}
  #tools #total{font-size:14px}
- #changes{list-style:none;margin:0 0 4px;padding:0;max-height:13vh;overflow-y:auto;clear:both}
+ #changes{list-style:none;margin:0 0 4px;padding:0;min-height:0;overflow-y:auto}
  /* an entry: its words, with its revert beside a single one, or beside the entry's name above several */
  #changes li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:center;margin-bottom:6px}
  #changes .word{grid-column:1/-1;text-align:left;font-weight:400;padding:4px 8px}
@@ -55,7 +62,7 @@
  #pending[hidden],#pending [hidden],.edit #pending,#preview-status:empty{display:none}
  #preview-status a{color:var(--hi)}
  body:has(#pending:not([hidden])) #info{visibility:hidden}
- #tap,#tap-line,#move-here,#speeds{grid-column:1/-1}
+ #tap,#tap-line,#move-here{grid-column:1/-1}
  /* the playback speed: its name, then the three joined as one switch with the one in use filled */
  #speeds{display:flex;align-items:center} #speeds span{margin-right:8px} #speeds button{flex:1;border-radius:0}
  #speeds button+button{border-left:0} #speeds button:first-of-type{border-radius:6px 0 0 6px}
@@ -68,7 +75,19 @@
  button[aria-keyshortcuts]{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left}
  kbd{font:600 11px/1 system-ui;white-space:nowrap;padding:3px 5px;background:#0c0a1e;border:1px solid #6a5a92;
  border-bottom-width:2px;border-radius:4px}
- #help{position:absolute;top:8px;left:14px;width:30px;padding:6px 0}
+ /* above the panel's parts: what is heard and seen while editing, as icons, and the list of keys */
+ #view{position:absolute;top:8px;left:14px;display:flex;gap:6px} #view button{width:30px;height:30px;padding:0}
+ #view #vocals,#view #wave-switch,#timeline #replay{font-size:0}
+ button svg{display:none;width:18px;height:18px;margin:auto;fill:none;stroke:currentColor;stroke-width:2;
+ stroke-linecap:round;stroke-linejoin:round}
+ #view svg,#timeline #replay svg{display:block}
+ /* switched off: faint and struck through */
+ #view [aria-pressed=false]{position:relative;color:#ffffff73}
+ #view [aria-pressed=false]::after{content:'';position:absolute;left:5px;right:5px;top:50%;border-top:2px solid #fff;
+ transform:rotate(-45deg)}
+ /* beside Play, the speeds go without their name */
+ #timeline #replay{width:44px;height:44px;padding:0}
+ #timeline #speeds>span{display:none} #timeline #speeds button{flex:none;height:44px;padding:0 6px}
  #keys{color:#fff;background:#1a1030;border:1px solid #4a3a6e;border-radius:10px;padding:20px 24px;
  max-width:min(440px,calc(100vw - 32px));font:14px/1.4 system-ui}
  #keys::backdrop{background:#0c0a1ecc}
@@ -86,10 +105,10 @@
  /* the timeline: the times of the selected word and their steps, then a stretch of the song as blocks */
  #timeline{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;
  padding:8px 10px 10px;background:#1a1030;border-radius:0 0 10px 10px;font:14px system-ui}
- #play{min-width:9em;min-height:44px;margin-right:14px;font-size:16px}
+ #play{min-width:9em;min-height:44px;font-size:16px} #speeds{margin-right:8px}
  .edge{display:flex;align-items:center;gap:6px;margin-right:14px}
- .edge span{min-width:5.6em;text-align:center;font-variant-numeric:tabular-nums}
- .edge output{font-weight:700;font-size:16px}
+ .edge .name{font-size:12px;opacity:.75}
+ .edge output{min-width:3.4em;text-align:center;font-variant-numeric:tabular-nums;font-weight:700;font-size:16px}
  .edge button{justify-content:center;min-width:52px;padding:5px 8px}
  #zoom-out{margin-left:auto} #zoom-out,#zoom-in{width:32px;padding:5px 0} #zoom{min-width:2.4em;text-align:center}
  #track{order:1;width:100%;height:64px;position:relative;overflow:hidden;background:#0c0a1e;
@@ -104,9 +123,18 @@
  #block[hidden],#playhead[hidden]{display:none}
  #block span{display:block;overflow:hidden;text-overflow:ellipsis}
  /* the edges to drag, outside the word so that they never cover each other however short it is */
- #block i{position:absolute;top:-7px;bottom:-7px;width:14px;background:var(--hi);cursor:ew-resize;touch-action:none}
- #block i::after{content:'';position:absolute;top:30%;bottom:30%;left:calc(50% - 1px);width:2px;background:#0c0a1e}
- #edge-start{right:100%;border-radius:6px 0 0 6px} #edge-end{left:100%;border-radius:0 6px 6px 0}
+ /* Grabbed over the whole height, but drawn small, to show the sound wave right up to the word: a see-through
+    box with an arrow. The word's own border marks the very time. */
+ #block i{position:absolute;top:-7px;bottom:-7px;width:14px;cursor:ew-resize;touch-action:none}
+ #block i::after{content:'';position:absolute;top:calc(50% - 10px);box-sizing:border-box;width:12px;height:20px;
+ border:1px solid color-mix(in srgb,var(--hi) 50%,transparent);
+ background:center/8px 14px no-repeat color-mix(in srgb,var(--hi) 15%,transparent)}
+ #edge-start{right:100%}
+ #block #edge-start::after{right:0;border-right:0;border-radius:5px 0 0 5px;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 14' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 2L2 7l4 5'/%3E%3C/svg%3E")}
+ #edge-end{left:100%}
+ #block #edge-end::after{left:0;border-left:0;border-radius:0 5px 5px 0;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 14' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2l4 5-4 5'/%3E%3C/svg%3E")}
  #playhead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;pointer-events:none}
  #lines section{margin-bottom:28px} .line{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 6px;margin:6px 0}
  .line button{font:inherit;background:none;border-color:transparent;padding:2px 4px}
@@ -122,15 +150,16 @@
  @media (max-width:700px),(pointer:coarse){
   .edit #editor{display:block;padding:0 12px 190px}
   #lines{padding:0}
-  #tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-height:none;overflow:visible;border-radius:0;
+  #tools{display:flex;flex-flow:row wrap;align-items:center;gap:8px;height:auto;overflow:visible;border-radius:0;
    margin:0 -12px 12px;padding:8px 12px}
-  #tools section:not(#timeline),#tools .buttons{display:contents}
-  #tools h2,#help,kbd{display:none}
+  #tools section:not(#timeline),#tools .buttons,#sound{display:contents}
+  #tools h2,#view,kbd{display:none}
   #selected,#flags{display:inline;margin:0;font-size:14px}
   /* the count opens the list, and Discard with it */
   #total,#changes,#discard{display:none}
   #tools #count{display:block}
   /* after Discard, and short enough to end above the buttons */
+  #tools #changes{contain:none}
   #tools.listing #changes{display:block;order:2;width:100%;margin:0;max-height:max(96px,100vh - 460px)}
   #changes .word,#changes .revert{padding:6px 10px}
   #tools.listing #discard{display:block}
@@ -147,8 +176,12 @@
    padding:0;border:0;background:none}
   .edge{margin:0;justify-content:center;gap:2px}
   .edge[data-edge=start]{grid-area:1/1/2/3} .edge[data-edge=end]{grid-area:1/3/2/5}
-  .edge span{min-width:3.2em;font-size:12px;line-height:1.2} .edge output{display:block}
-  .edge button{padding:0}
+  /* the name over the time, between the two steps */
+  .edge{display:grid;grid-template-columns:auto 3.2em auto;justify-content:center;column-gap:2px;row-gap:0}
+  .edge .name,.edge output{grid-column:2;min-width:0;text-align:center;line-height:1.2}
+  .edge .name{grid-row:1;align-self:end;opacity:1} .edge output{grid-row:2;align-self:start;font-size:12px}
+  .edge button{grid-row:1/3;padding:0} .edge button:first-of-type{grid-column:1}
+  .edge button:last-of-type{grid-column:3}
   #zoom{display:none}
   #zoom-out{grid-area:2/1;margin:0;width:auto} #zoom-in{grid-area:2/4;width:auto}
   #track{grid-area:2/2/3/4;height:56px}

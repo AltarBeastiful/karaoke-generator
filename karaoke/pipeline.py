@@ -197,7 +197,7 @@ def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progres
         with record.step("separate", separate.model_name(model)) as step:
             _, made = separate_song(job_dir, cache_dir, progress, lock, separator, model=model, out=new, **modal)
         step.update(made)
-        for image in job_dir.glob("background_upload.*"):
+        for image in job_dir.glob("background_*"):  # uploaded or stock
             _link(image, new / image.name)
         render(new, doc, opts, progress)
         with lock or nullcontext():
@@ -313,7 +313,11 @@ def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Prog
     progress("rendering")
     size = media.RESOLUTIONS[opts.resolution]
     bg_src = next(iter(sorted(job_dir.glob("background_upload.*"))), None)
-    media.make_background(job_dir / "background.png", size, bg_src)
+    stock = job_dir / "background_stock.jpg"
+    if bg_src is None and stock.exists():
+        media.make_background(job_dir / "background.png", size, stock, soften=False)
+    else:
+        media.make_background(job_dir / "background.png", size, bg_src)
     style = subtitles.Style(font=opts.font, highlight=opts.highlight, text=opts.text_color)
     (job_dir / "karaoke.ass").write_text(subtitles.build_ass(doc, style, break_bar=opts.break_bar), encoding="utf-8")
     tmp = job_dir / "karaoke.tmp.mp4"

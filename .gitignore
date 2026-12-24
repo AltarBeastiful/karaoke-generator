@@ -7,6 +7,8 @@ build/
 dist/
 .pytest_cache/
 data/
+# licensed stock pictures: deployed with the code, but this repository is public
+karaoke/backgrounds/
 # never commit songs or renders
 *.wav
 *.mp3

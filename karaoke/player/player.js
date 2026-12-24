@@ -19,6 +19,8 @@ const $ = id => document.getElementById(id);
 const docked = matchMedia('(max-width:700px),(pointer:coarse)');
 // the buttons that then lie at the bottom of the screen, in this order, and under Save how it is going
 const DOCK = ['play', 'tap', 'tap-line', 'move-here', 'line-earlier', 'line-later', 'replay', 'mark', 'next', 'undo', 'save', 'status'];
+// and those of the panel and the timeline that a phone keeps among its tools
+const TUCKED = ['vocals', 'wave-switch', 'speeds'];
 // The only player. Two, one per stem, cannot be kept in step: putting them back is heard as
 // stutter. So edit mode plays the two already mixed, and changes track to drop the vocals.
 const au = $('au');
@@ -57,6 +59,7 @@ let drag = null;      // an edge of it being dragged, or a whole word
 let showWave = true;  // the sound wave of the vocals, behind the blocks
 let peaks = null;     // its outline, a value per 10 ms
 let waveAsked = null;  // the request for it whose answer counts
+const waveTitle = $('wave-switch').title;
 
 const ms = x => Math.round(x * 1000) / 1000;
 
@@ -382,6 +385,17 @@ function showChanges() {
   $('discard').disabled = $('preview-discard').disabled = saving || aligning || !n;
   $('save').disabled = $('preview-save').disabled = saving || aligning || rendering || !(n || renderFailed);
   $('align').disabled = $('edit-lyrics').disabled = saving || aligning || rendering;
+  // say which of these are off only until the save or its render is over
+  const busy = !aligning && (saving || rendering);
+  const why = saving ? 'Saving: back in a moment' : 'Rendering the new video: back when it is done';
+  for (const [ids, waits] of [[['align', 'edit-lyrics'], busy], [['save', 'preview-save'], busy && !!(n || renderFailed)],
+                              [['discard', 'preview-discard'], saving && !!n], [['undo'], !aligning && !!undoWaits()]]) {
+    for (const id of ids) {
+      $(id).classList.toggle('waiting', waits);
+      if (waits) $(id).title = why;
+      else $(id).removeAttribute('title');
+    }
+  }
   $('align-cancel').hidden = !aligning;
   $('as-saved').textContent = previewLines() === lines ? 'Lines appear and disappear as last saved.'
     : 'The preview shows the karaoke as last saved.';
@@ -548,7 +562,7 @@ async function wantWave() {
 function forgetWave() {
   waveAsked = peaks = null;
   $('wave-switch').disabled = false;
-  $('wave-switch').removeAttribute('title');
+  $('wave-switch').title = waveTitle;
   drawWave();
   wantWave();
 }
@@ -1438,20 +1452,22 @@ $('count').onclick = () => {
 };
 $('help').onclick = () => $('keys').showModal();
 
-// each docked button has a mark left in its section of the side panel, to come back to
-const homes = DOCK.map(id => {
+// each control that a phone moves has a mark left where it was, to come back to
+const marked = id => {
   const button = $(id), home = document.createComment(id);
   button.before(home);
   return [button, home];
-});
+};
+const homes = DOCK.map(marked), tucked = TUCKED.map(marked);
 function arrange() {
   if (docked.matches) {
     $('actions').append(...homes.map(([button]) => button));
+    $('sound').append(...tucked.map(([control]) => control));
     $('tools').append($('timeline'));  // to stay at the top with them
     $('lines').before($('aligner'));  // above the lyrics and scrolling with them: the top has no room for it
   } else {
     $('unsaved').before($('aligner'));
-    for (const [button, home] of homes) home.after(button);
+    for (const [control, home] of [...homes, ...tucked]) home.after(control);
     $('main').prepend($('timeline'));
   }
 }

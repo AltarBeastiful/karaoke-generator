@@ -94,17 +94,24 @@ document.ondrop = e => {
 };
 
 // ------------------------------------------------- the background
-const bg = el('background'), plain = $('bgimg').getAttribute('src');
-function showBackground() {
+const bg = el('background');
+function showBackground() {  // the thumbnails show the choices; this, an image of one's own
   const file = bg.files[0];
   if ($('bgimg').src.startsWith('blob:')) URL.revokeObjectURL($('bgimg').src);
-  $('bgimg').src = file ? URL.createObjectURL(file) : plain;
-  $('bgimg').classList.toggle('chosen', !!file);
-  $('bgname').textContent = file ? file.name : 'Default background';
-  $('bgreset').hidden = !file;
+  if (file) $('bgimg').src = URL.createObjectURL(file);
+  else $('bgimg').removeAttribute('src');
+  $('bgname').textContent = file ? file.name : '';
+  $('bgimg').hidden = $('bgname').hidden = $('bgreset').hidden = !file;
 }
-bg.onchange = showBackground;
-$('bgreset').onclick = () => { bg.value = ''; showBackground(); bg.focus(); };
+const backdrops = [...$('backdrops').querySelectorAll('input')];
+bg.onchange = () => {
+  if (bg.files.length) for (const radio of backdrops) radio.checked = false;
+  else if (!backdrops.some(radio => radio.checked)) backdrops[0].checked = true;
+  showBackground();
+};
+for (const radio of backdrops) radio.onchange = () => { bg.value = ''; showBackground(); };
+$('bgreset').onclick = () => { bg.value = ''; backdrops[0].checked = true; showBackground(); bg.focus(); };
+showBackground();  // a browser may bring the choice back with the page
 
 // ------------------------------------------------- sending it
 // XMLHttpRequest, because fetch cannot say how much of an upload has gone

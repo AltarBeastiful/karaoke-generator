@@ -11,6 +11,17 @@ import numpy as np
 
 from . import cancel
 
+# Ready-made backgrounds the form offers beside the default: file name (without .jpg) and name shown. Stock
+# pictures are not in the repository, so a copy of the code may be without them.
+STOCK_DIR = Path(__file__).with_name("backgrounds")
+STOCK_NAMES = {"brick-wall": "Brick wall", "stage-lights": "Stage lights"}
+
+
+def stock_backgrounds() -> dict[str, Path]:
+    """Those of the ready-made backgrounds that are there."""
+    return {name: path for name in STOCK_NAMES if (path := STOCK_DIR / f"{name}.jpg").is_file()}
+
+
 RESOLUTIONS = {"1080p": (1920, 1080), "720p": (1280, 720)}
 
 
@@ -89,9 +100,11 @@ def outline(path: Path) -> list[float]:
     return peaks
 
 
-def make_background(out: Path, size: tuple[int, int], image: Path | None = None, seed: int = 7) -> None:
+def make_background(out: Path, size: tuple[int, int], image: Path | None = None, seed: int = 7,
+                    soften: bool = True) -> None:
     """Default: dark night-drive gradient with blurred red/amber lights away from the
-    lyric area. With an image: cover-crop it, darken and blur slightly so text stays readable."""
+    lyric area. With an image: cover-crop it, then darken and blur it slightly so text stays readable, unless
+    it is one made for that already (`soften` false)."""
     from PIL import Image, ImageEnhance, ImageFilter
 
     w, h = size
@@ -100,8 +113,10 @@ def make_background(out: Path, size: tuple[int, int], image: Path | None = None,
         scale = max(w / im.width, h / im.height)
         im = im.resize((max(w, round(im.width * scale)), max(h, round(im.height * scale))), Image.LANCZOS)
         left, top = (im.width - w) // 2, (im.height - h) // 2
-        im = im.crop((left, top, left + w, top + h)).filter(ImageFilter.GaussianBlur(3))
-        ImageEnhance.Brightness(im).enhance(0.45).save(out)
+        im = im.crop((left, top, left + w, top + h))
+        if soften:
+            im = ImageEnhance.Brightness(im.filter(ImageFilter.GaussianBlur(3))).enhance(0.45)
+        im.save(out)
         return
 
     rng = np.random.default_rng(seed)

@@ -22,6 +22,7 @@ GET    /  and  /list            every karaoke: the running and waiting ones, the
 GET    /new                     the form for a new one
 GET    /fonts/{name}            the pages' fonts
 GET    /default-background.png  what a video looks like behind the lyrics when no image is uploaded
+GET    /stock-backgrounds/{name}.jpg  a ready-made background offered beside it
 
 Set KARAOKE_API_KEY to require an "X-API-Key" header (or ?key= for links opened in a browser).
 A browser that gave it either way keeps it in a cookie for a year, and is not asked again.
@@ -246,6 +247,13 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     def default_background():
         return Response(web.default_background(), media_type="image/png")
 
+    @app.get("/stock-backgrounds/{name}.jpg")
+    def stock_background_image(name: str):
+        path = media.stock_backgrounds().get(name)  # only the listed names: the address is never a path
+        if path is None:
+            raise HTTPException(404, "no such background")
+        return FileResponse(path, media_type="image/jpeg")
+
     @app.post("/lyrics/search", dependencies=[Depends(auth)])
     async def search_lyrics(
         artist: str = Form(""),
@@ -290,6 +298,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         break_bar: bool = Form(True),
         model: str = Form(""),
         background: UploadFile | None = File(None),
+        stock_background: str = Form(""),
     ):
         if not rights_confirmed:
             raise HTTPException(400, "set rights_confirmed=true: only upload music and lyrics you have the rights to")
@@ -313,6 +322,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             if bg_ext not in IMAGE_EXT:
                 raise HTTPException(400, f"background must be one of {sorted(IMAGE_EXT)}")
 
+        stock = media.stock_backgrounds().get(stock_background)
+        if stock_background and stock is None:
+            raise HTTPException(400, f"stock_background must be one of {sorted(media.stock_backgrounds())}")
+
         if await run_in_threadpool(store.full):
             raise HTTPException(507, f"storage is full: videos, uploaded songs and timing have reached the limit of "
                                      f"{store.max_bytes / 1e9:g} GB. Delete a karaoke to make room")
@@ -322,6 +335,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             await save_upload(audio, d / f"input{ext}", MAX_UPLOAD)
             if bg_ext:
                 await save_upload(background, d / f"background_upload{bg_ext}", MAX_IMAGE)
+            elif stock:  # a copy, so that rendering again finds it whatever the app ships then
+                shutil.copyfile(stock, d / "background_stock.jpg")
         except HTTPException:
             shutil.rmtree(d, ignore_errors=True)
             raise

@@ -24,8 +24,11 @@
    <fieldset><legend>Resolution</legend><div class="seg">
     <label><input class="vh" type="radio" name="resolution" value="1080p" checked>1080p</label>
     <label><input class="vh" type="radio" name="resolution" value="720p">720p</label></div></fieldset>
-   <div><div class="sm muted">Background</div><div class="row"><img id="bgimg" src="default-background.png" alt="Background of the video">
-    <div><div class="sm" id="bgname">Default background</div>
+   <div><div class="sm muted">Background</div>
+    <div class="thumbs" id="backdrops" role="radiogroup" aria-label="Background">
+     <label><input class="vh" type="radio" name="stock_background" value="" checked><img src="default-background.png" alt="">Night lights</label>__STOCK__</div>
+    <div class="row"><img id="bgimg" alt="Your background" hidden>
+    <div><div class="sm" id="bgname" hidden></div>
      <label class="btn">Choose another<input class="vh" type="file" name="background" accept=".png,.jpg,.jpeg,.webp"></label>
      <button type="button" class="quiet" id="bgreset" hidden>Use default</button></div></div></div>
    <input type="hidden" name="break_bar" value="false">

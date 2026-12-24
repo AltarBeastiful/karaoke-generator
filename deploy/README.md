@@ -16,6 +16,10 @@ deploy/deploy.sh              # rsync, build on the server, start, reload Caddy,
 deploy/deploy.sh --no-build   # restart only
 ```
 
+The stock backgrounds (`karaoke/backgrounds/*.jpg`, 1920×1080) are licensed and this repository is
+public, so git ignores them. The deploy copies them from your checkout: deploying from a checkout without
+them removes them from the server, and the form then offers only the default and an upload.
+
 ## Access
 
 Every job route needs the API key, generated on first deploy:
