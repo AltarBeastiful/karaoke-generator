@@ -30,7 +30,7 @@ def client(tmp_path, monkeypatch):
         write_audio(dst)
         return 20.0
 
-    def aligned(vocals, sr, lines, pauses, report=None):
+    def aligned(vocals, sr, lines, pauses, report=None, backing=None):
         flat = iter(range(100))
         return [[align.TimedWord(w.text, 1.0 + next(flat), 1.4 + i, 0.9, ["split_across_pause"])
                  for i, w in enumerate(ln.words)] for ln in lines]

@@ -21,6 +21,7 @@ def hear(monkeypatch):
         for letter, at in letters:
             frame = round(at * 50)
             path[frame:frame + 5] = VOCAB[letter]
+        monkeypatch.setattr(align, "EARLY_S", 0.0)  # these tests are about where letters are placed
         monkeypatch.setattr(align, "vocab", lambda: VOCAB)
         monkeypatch.setattr(align, "emissions", lambda audio, sr, report=None: emissions_for(path))
     return hear
@@ -69,3 +70,15 @@ def test_too_many_letters_for_a_stretch_names_the_words_on_either_side(hear):
 def test_pins_closer_than_a_word_is_long_are_no_error_with_nothing_to_place_between_them(hear):
     hear(10, ("a", 1))
     assert starts("abcdabcd a", pins={0: 2.0, 1: 2.04}) == [[2.0, 2.04]]
+
+
+def test_a_letter_the_vocals_hide_is_found_in_the_whole_song_and_starts_are_moved_early(monkeypatch):
+    silence = np.zeros(500, dtype=int)
+    letter = silence.copy()
+    letter[150:155] = VOCAB["a"]
+    heard = iter([emissions_for(silence), emissions_for(letter)])  # the vocals, then the whole song
+    monkeypatch.setattr(align, "vocab", lambda: VOCAB)
+    monkeypatch.setattr(align, "emissions", lambda audio, sr, report=None: next(heard))
+    audio = np.zeros(16000, dtype="float32")
+    [[word]] = align.align(audio, 16000, parse("a"), backing=audio)
+    assert word.start == round(3.0 - align.EARLY_S, 3)

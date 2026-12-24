@@ -42,7 +42,7 @@ def stub_the_rest(monkeypatch):
         sf.write(dst, np.zeros(RATE, dtype="float32"), RATE)
         return 20.0
 
-    def aligned(vocals, sr, lines, pauses, report=None):
+    def aligned(vocals, sr, lines, pauses, report=None, backing=None):
         return [[align.TimedWord(w.text, 1.0 + 2 * i + j, 1.4 + 2 * i + j, 0.9) for j, w in enumerate(ln.words)]
                 for i, ln in enumerate(lines)]
 

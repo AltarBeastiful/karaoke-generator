@@ -31,7 +31,7 @@ class Aligner:
         self.gate.set()
         self.asked = []  # (lines of word texts, pins)
 
-    def __call__(self, vocals, sr, lines, pauses=None, report=None, pins=None):
+    def __call__(self, vocals, sr, lines, pauses=None, report=None, pins=None, backing=None):
         self.asked.append(([[w.text for w in line.words] for line in lines], dict(pins)))
         for _ in range(500):
             if self.gate.wait(0.02):

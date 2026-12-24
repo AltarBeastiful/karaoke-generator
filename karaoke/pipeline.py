@@ -159,7 +159,8 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
     with making.step("align", align.MODEL):
         vocals, sr = sf.read(job_dir / "vocals.wav", dtype="float32")
         pauses = vad.pauses(vocals, sr)
-        aligned = align.align(vocals, sr, lines, pauses, report=lambda f: progress("aligning", f))
+        aligned = align.align(vocals, sr, lines, pauses, report=lambda f: progress("aligning", f),
+                              backing=_backing(job_dir))
     doc = timing.build(lines, aligned, pauses, duration, opts.title, opts.artist)
     doc["changes"] += changes
 
@@ -257,7 +258,8 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
             keep[i]["added"] = True
     vocals, sr = sf.read(job_dir / "vocals.wav", dtype="float32")
     pauses = vad.pauses(vocals, sr)
-    aligned = aligner(vocals, sr, lines, pauses, report=lambda f: progress("aligning", f), pins=pins)
+    aligned = aligner(vocals, sr, lines, pauses, report=lambda f: progress("aligning", f), pins=pins,
+                      backing=_backing(job_dir))
     flat = [w for words in aligned for w in words]
     for i, kept in keep.items():
         if kept.pop("added", False):
@@ -277,6 +279,13 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
     if not llm:
         progress("aligning", 1.0)  # the last chance to cancel
     return doc
+
+
+def _backing(job_dir: Path):
+    """The instrumental track, which the aligner hears beside the vocals."""
+    import soundfile as sf
+
+    return sf.read(job_dir / "instrumental.wav", dtype="float32")[0]
 
 
 def _lyrics_of(job_dir: Path, page: dict, stored: dict) -> str:

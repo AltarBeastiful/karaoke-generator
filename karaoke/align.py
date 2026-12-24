@@ -2,7 +2,8 @@
 
 AI part: Meta's MMS forced-alignment acoustic model (via torchaudio) turns the
 vocal audio into per-frame letter probabilities.  Everything after that is
-deterministic: a CTC Viterbi pass finds the single best placement of the known
+deterministic: the model hears the vocal track and, at a small weight, the
+whole song (each catches letters the other misses), a CTC Viterbi pass finds the single best placement of the known
 letters over the whole song, with pauses in the vocal track used as a soft
 hint that nobody is singing there.
 """
@@ -23,6 +24,9 @@ CHUNK_S = 30.0  # emissions are computed in windows to bound memory on long song
 CONTEXT_S = 1.0
 QUIET_PENALTY = 6.0  # log-prob penalty for emitting a letter inside a detected pause
 SPLIT_GAP_S = 0.4  # a word's letters separated by a pause at least this long count as "split"
+# Both measured with scripts/benchmark.py, and not sensitive: 0.05 to 0.3 and 0.02 to 0.03 do about as well.
+MIX_WEIGHT = 0.15  # the whole song's share of the letter probabilities, beside the vocal track
+EARLY_S = 0.02  # the model hears a letter this much after a person marks its start
 
 _model = None
 _lock = threading.Lock()
@@ -77,6 +81,16 @@ def emissions(audio: np.ndarray, sr: int, report=None) -> np.ndarray:
         if report:
             report(min(1.0, (s + hop) / wav.shape[0]))
     return out
+
+
+def _heard(vocals: np.ndarray, sr: int, backing: np.ndarray | None, report) -> np.ndarray:
+    """What the model hears in the vocals, and with the `backing` track, in the whole song too."""
+    if backing is None:
+        return emissions(vocals, sr, report)
+    half = lambda done: report and (lambda f: report((done + f) / 2))
+    voice = emissions(vocals, sr, half(0))
+    song = emissions(vocals + backing, sr, half(1))
+    return np.logaddexp(voice + np.log(1 - MIX_WEIGHT), song + np.log(MIX_WEIGHT)).astype(np.float32)
 
 
 def viterbi(logp: np.ndarray, tokens: list[int], blank: int = 0) -> np.ndarray:
@@ -169,16 +183,19 @@ def _split_fix(first, last, t0, t1, pause_list, letters):
 
 
 def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
-          report=None, pins: dict[int, float] | None = None) -> list[list[TimedWord]]:
+          report=None, pins: dict[int, float] | None = None,
+          backing: np.ndarray | None = None) -> list[list[TimedWord]]:
     """Time every word of every line over the whole song.
 
     `pins` are starts to keep, by the word's place in the song. They cut the song into stretches: each
     stretch's words are aligned against its audio only, and the pinned word that opens it starts at its pin.
     With none, the whole song is one pass.
 
+    `backing` is the instrumental track, the same length as `vocals`.
+
     `report` is called with the fraction done after each chunk the model hears."""
     voc = vocab()
-    logp = emissions(vocals, sr, report)
+    logp = _heard(vocals, sr, backing, report)
     raw = logp
     if pause_list:
         mask = vad.quiet_mask(logp.shape[0], pause_list)
@@ -247,7 +264,7 @@ def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
                 continue
             letters = [c for c in lines[li].words[wi].tokens if c in voc]
             f0, f1, split = _split_fix(first, last, t0, t1, pause_list, letters)
-            start, end = f0 * FRAME, f1 * FRAME
+            start, end = max(0.0, f0 * FRAME - EARLY_S), f1 * FRAME - EARLY_S
             if pin is not None:
                 start, end, split = pin, max(end, pin), False
             conf = float(post_sum[t0:t1].sum() / max(1.0, post_cnt[t0:t1].sum()))

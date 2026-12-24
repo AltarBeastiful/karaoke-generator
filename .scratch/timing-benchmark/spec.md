@@ -30,3 +30,13 @@ Measure word timing across several songs, so changes to the timing rules (and th
 ## Tests
 
 The script runs the `slow` end-to-end path, so it is run by hand, not in CI. Its scoring maths gets a small unit test.
+
+2026-12-24, `scripts/benchmark.py` on 20 songs (word starts, averaged over songs):
+
+| | median | mean | within 0.1 s | within 0.3 s |
+|---|---|---|---|---|
+| vocal track only | 0.053 s | 0.78 s | 75.1% | 88.7% |
+| with the whole song at 0.15, starts 20 ms early | 0.046 s | 0.47 s | 79.8% | 91.3% |
+| the same, then the AI review | 0.045 s | 0.39 s | 81.6% | 93.4% |
+
+Tried and dropped: snapping starts to pause ends, temperature, blank bias, no pause penalty.

@@ -65,14 +65,14 @@ def prepare(model: str) -> None:
             continue
         song = d / "song.wav"
         duration = media.decode(DIR / "mp3" / f"{n}.mp3", song, 900)
-        _, vocals = separate.separate(song, DIR / "stems", model)
+        instrumental, vocals = separate.separate(song, DIR / "stems", model)
         import soundfile as sf
 
         audio, sr = sf.read(vocals, dtype="float32")
         np.save(d / "vocals.npy", align.emissions(audio, sr))
         (d / "info.json").write_text(json.dumps({"duration": duration, "pauses": vad.pauses(audio, sr)}))
-        mixed, sr = sf.read(song, dtype="float32")
-        np.save(d / "mix.npy", align.emissions(mixed, sr))
+        backing, sr = sf.read(instrumental, dtype="float32")
+        np.save(d / "mix.npy", align.emissions(audio + backing, sr))  # the song, as the aligner makes it
         print(n, flush=True)
 
 
@@ -93,10 +93,11 @@ def aligned(name: str) -> list[float]:
     d = DIR / "songs" / name
     info = json.loads((d / "info.json").read_text())
     pauses = [tuple(p) for p in info["pauses"]]
-    emitted = np.load(d / "vocals.npy")
-    heard, align.emissions = align.emissions, lambda *a, **k: emitted
+    emitted = iter([np.load(d / "vocals.npy"), np.load(d / "mix.npy")])
+    heard, align.emissions = align.emissions, lambda *a, **k: next(emitted)
+    silent = np.zeros(1)  # the model's output is saved: no audio is heard again
     try:
-        words = align.align(None, 0, lines_of(name), pauses)
+        words = align.align(silent, 0, lines_of(name), pauses, backing=silent)
     finally:
         align.emissions = heard
     doc = timing.build(lines_of(name), words, pauses, info["duration"])
