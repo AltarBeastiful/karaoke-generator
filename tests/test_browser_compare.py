@@ -314,3 +314,14 @@ def test_the_line_buttons_stand_at_the_left_of_their_words(serve, phone, size):
         for w in phone.locator("#lines .line").nth(i).locator("button").all():
             assert box(w)["left"] >= left - 0.5
     phone.screenshot(path=f"/tmp/claude-1000/s/323944260916/scratchpad/versions-{size[0]}.png")
+
+
+def test_switching_a_line_clears_the_marks_of_the_words_it_moves_and_undo_gives_them_back(serve, page):
+    edit(page, shifted(serve))
+    align_again(page)
+    word(page, "there").click()
+    press(page, "w")
+    version(page, 0).click()
+    expect(word(page, "there")).not_to_have_attribute("aria-description", re.compile("marked wrong"))
+    button(page, "Undo").click()
+    expect(word(page, "there")).to_have_attribute("aria-description", re.compile("marked wrong"))
