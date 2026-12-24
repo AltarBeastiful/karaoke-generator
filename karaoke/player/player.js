@@ -10,6 +10,7 @@ const SKIP = 2;     // seconds the left and right arrows go back or forward
 const ZOOMS = [30, 16, 8, 4, 2, 1];  // the seconds of the song the timeline can show
 const SLOP = 6;     // a press on the timeline that moves no further than this many px is a click
 const EDGE = 24;    // a word dragged to within this many px of the timeline's end scrolls it
+const FAR = 0.5;  // a re-time that moved a start by more than this is counted apart, to be checked
 const GAP = C.gap;  // nudged words stay this far apart
 const LEAD = 1;     // a replay starts this long before the line
 const CORRECTION = 'karaoke.correction';  // where the browser keeps the value set on the page
@@ -388,7 +389,11 @@ function entries() {
   history.forEach((action, k) => { for (const [w, , asSaved] of action) if (asSaved) since.set(w, k); });
   const removed = removedWords();
   const entryOf = new Map([...words.filter(w => differs(w)), ...removed].map(w => [w, [w]]));
+  // Aligning again with other lyrics is listed, as one entry with the words it added and removed. A re-time that
+  // did neither is not: the summary by Align again says what it moved.
+  const lyrics = action => action.was && action.some(([w]) => !w.saved || removed.includes(w));
   history.forEach((action, k) => {
+    if (action.was && !lyrics(action)) return;
     const [first, ...rest] = action.map(([w]) => w).filter(w => entryOf.has(w) && k >= (since.get(w) ?? 0));
     for (const w of rest) {
       const entry = entryOf.get(first), other = entryOf.get(w);
@@ -405,11 +410,13 @@ function entries() {
     else places.set(w, next -= 0.001);
   }
   const at = entry => Math.min(...entry.map(w => places.get(w)));
-  const realigned = new Set(history.flatMap((action, k) =>
-    action.was ? action.map(([w]) => w).filter(w => k >= (since.get(w) ?? 0)) : []));
+  const touched = chosen => new Set(history.flatMap((action, k) =>
+    chosen(action) ? action.map(([w]) => w).filter(w => k >= (since.get(w) ?? 0)) : []));
+  const realigned = touched(lyrics), edited = touched(action => !action.was);
   return [...new Set(entryOf.values())].sort((a, b) => at(a) - at(b))
     .map(([head, ...others]) => [head, ...others.sort((a, b) => places.get(a) - places.get(b))])
     .map(entry => Object.assign(entry, {realigned: entry.some(w => realigned.has(w)),
+                                        listed: entry.some(w => realigned.has(w) || edited.has(w)),
                                         added: entry.filter(w => !w.saved).length,
                                         removed: entry.filter(w => removed.includes(w)).length}));
 }
@@ -422,7 +429,6 @@ function entryName(entry) {
     return 'Lyrics changed: ' + [[entry.added, 'added'], [entry.removed, 'removed'], [changed, 'changed']]
       .filter(([n]) => n).map(n => n.join(' ')).join(', ');
   }
-  if (entry.realigned) return `Aligned again: ${entry.length} word${entry.length > 1 ? 's' : ''}`;
   if (!others.length) return head.data.text;
   const how = others.every(w => w.data.flags?.includes('pushed')) ? 'pushed' : 'more';
   return `${head.data.text}, +${others.length} ${how}`;
@@ -499,9 +505,9 @@ function jump(w) {
 
 // the count and the list of unsaved changes, in the panel and in the preview
 function showChanges() {
-  const list = entries();
-  const lineBreaks = !list.length && relaid();  // the lyrics are divided otherwise, and nothing else is changed
-  const n = list.flat().length || +lineBreaks;
+  const all = entries(), list = all.filter(entry => entry.listed);
+  const lineBreaks = !all.length && relaid();  // the lyrics are divided otherwise, and nothing else is changed
+  const n = all.flat().length || +lineBreaks;  // the words a re-time changed count too, listed or not
   const text = n ? `${n} unsaved change${n > 1 ? 's' : ''}` : 'No unsaved changes';
   for (const id of ['total', 'pending-count']) $(id).textContent = text;
   $('count').replaceChildren(`${n} unsaved`, hiddenWhenNarrow(n === 1 ? ' change' : ' changes'));
@@ -509,7 +515,7 @@ function showChanges() {
   $('count').ariaLabel = text;  // whole, however narrow the screen
   $('count').disabled = !n;
   $('count').setAttribute('aria-expanded', $('tools').classList.contains('listing'));
-  $('changes').replaceChildren(...list.map((entry, k) => changeItem(entry, k, list)));
+  $('changes').replaceChildren(...list.map((entry, k) => changeItem(entry, k, all)));
   if (lineBreaks) {
     $('changes').append(Object.assign(document.createElement('li'), {textContent: 'Lines and sections changed'}));
   }
@@ -543,7 +549,7 @@ function changeItem(entry, k, all) {
     element.append(...content);
     return element;
   };
-  // what aligning did has no revert of its own: undo and discard take it back
+  // new lyrics have no revert of their own: undo and discard take them back
   const name = entryName(entry), back = entry.realigned ? entry : revertedWith(entry, all);
   if (entry.length > 1 || entry.realigned) add('b', 'name', name);
   else item.className = 'single';
@@ -602,6 +608,7 @@ function show() {
     $(id).disabled = !selected || aligning && id !== 'replay';
   }
   drawTimeline();
+  showSummary();
   drawVersions();
   const left = words.filter(isFlagged).length;
   $('flags').replaceChildren(left ? left + ' flagged' : 'No flagged', hiddenWhenNarrow(` word${left === 1 ? '' : 's'} left`));
@@ -674,6 +681,30 @@ function drawRows() {
     }), Object.assign(document.createElement('b'), {className: 'row-name', textContent: name}));
     return row;
   }));
+}
+
+// The words the last re-time not yet saved moved, in song order, each with how far its start went: from where it was
+// just before the run or, on a page reloaded during it, as last saved. A new word was nowhere before.
+function moves() {
+  const versions = comparison();
+  return words.flatMap(w => {
+    const {retimed, mine, saved} = versions?.get(w) ?? {}, was = mine ?? saved;
+    const by = was ? ms(Math.abs(retimed.start - was.start)) : 0;
+    return by ? [{word: w, by}] : [];
+  });
+}
+
+const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+// what the re-time did, and the buttons to go through it: in place of an entry for it among the unsaved changes
+function showSummary() {
+  const re = !!comparison(), moved = moves();
+  $('summary').hidden = $('stepper').hidden = !re;
+  $('prev-change').disabled = $('next-change').disabled = !moved.length;
+  if (!re) return;
+  const far = moved.filter(({by}) => by > FAR).length;
+  $('summary').textContent = moved.length ? `${count(moved.length, 'word')} moved on `
+    + `${count(new Set(moved.map(({word}) => word.line)).size, 'line')}, ${far} by more than ${FAR} s.` : 'No word moved.';
 }
 
 // The words about this stretch of the song as blocks, the selected one with its edges. The view stays put
@@ -1203,6 +1234,16 @@ function nextFlagged() {
   next.button.scrollIntoView({block: 'center'});
 }
 
+// Select the next word the re-time moved, or the one before (-1), going round at the ends of the song.
+function stepChange(by) {
+  const moved = moves().map(({word}) => word), from = selected ? selected.i : -by * Infinity;
+  const beyond = (by > 0 ? moved : moved.toReversed()).find(w => (w.i - from) * by > 0);
+  const w = beyond ?? moved.at(by > 0 ? 0 : -1);
+  if (!w) return;
+  select(w);
+  w.button.scrollIntoView({block: 'center'});
+}
+
 function discard() {
   if (aligning || !confirm('Discard all unsaved changes?')) return;
   const first = history.find(action => action.was);
@@ -1655,6 +1696,8 @@ $('align-cancel').onclick = () => {
 };
 $('move-here').onclick = moveHere;
 $('next').onclick = nextFlagged;
+$('prev-change').onclick = () => stepChange(-1);
+$('next-change').onclick = () => stepChange(1);
 $('replay').onclick = () => replay();
 $('mark').onclick = mark;
 $('wrong').onclick = toggleWrong;
@@ -1675,16 +1718,21 @@ const marked = id => {
 };
 const homes = DOCK.map(marked), tucked = TUCKED.map(marked);
 const gear = marked('settings');  // which a phone keeps with Align again: the tools have no room for it
+// what a re-time did: a phone puts the summary by Align again, and keeps the buttons with the count, to stay at
+// hand down the lyrics
+const summary = marked('summary'), stepper = marked('stepper');
 function arrange() {
   if (docked.matches) {
     $('actions').append(...homes.map(([button]) => button));
     $('sound').append(...tucked.map(([control]) => control));
     $('aligner').querySelector('.buttons').append(gear[0]);
+    $('aligner').append(summary[0]);
+    $('count').after(stepper[0]);
     $('tools').append($('timeline'));  // to stay at the top with them
     $('lines').before($('aligner'));  // above the lyrics and scrolling with them: the top has no room for it
   } else {
     $('unsaved').before($('aligner'));
-    for (const [control, home] of [...homes, ...tucked, gear]) home.after(control);
+    for (const [control, home] of [...homes, ...tucked, gear, summary, stepper]) home.after(control);
     $('main').prepend($('timeline'));
   }
 }

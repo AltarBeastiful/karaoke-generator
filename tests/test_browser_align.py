@@ -25,7 +25,7 @@ def shows(page, text, start):
     expect(selected(page)).to_have_text(f"{text}: {start:.2f} s")
 
 
-def test_the_result_is_unsaved_one_entry_and_one_undo_takes_it_back(serve, page):
+def test_the_result_is_unsaved_and_one_undo_takes_it_back(serve, page):
     app = serve()
     edit(page, app)
     nudge(page, "there", "Control+ArrowRight", 1)
@@ -35,10 +35,8 @@ def test_the_result_is_unsaved_one_entry_and_one_undo_takes_it_back(serve, page)
     shows(page, "there", 4.55)
     shows(page, "my", 5.10)
     expect(total(page)).to_have_text("15 unsaved changes")
-    entry = page.locator("#changes li")
-    expect(entry).to_have_count(1)
-    expect(entry.locator(".name")).to_have_text("Aligned again: 15 words")
-    expect(entry.get_by_role("button", name="Revert")).to_have_count(0)
+    # what aligning did is not listed: the earlier edit still is, as before
+    expect(unsaved(page)).to_have_text(["there start 4.50 → 4.55 s, end 4.90 → 5.10 s"])
     assert app.words()[0][2][0] == 5.0  # nothing stored
 
     button(page, "Undo").click()
@@ -201,3 +199,17 @@ def test_align_again_works_on_a_phone(serve, phone):
     expect(status(phone)).to_contain_text("Aligned again")
     button(phone, "Undo").tap()
     expect(status(phone)).to_be_visible()
+
+
+def test_reverting_a_listed_word_takes_along_neighbours_that_aligning_moved(serve, page):
+    app = serve()
+    app.aligner.shift = 0.5
+    edit(page, app)
+    nudge(page, "there", "Control+ArrowRight", 2)  # 4.60
+    align_again(page)  # "hello" 4.50, "there" 5.00
+    entry = page.locator("#changes li")
+    expect(entry).to_have_count(1)
+    expect(entry.locator(".also")).to_contain_text("Also reverts hello")
+    entry.get_by_role("button", name="Revert there").click()
+    shows(page, "there", 4.50)
+    shows(page, "hello", 4.00)

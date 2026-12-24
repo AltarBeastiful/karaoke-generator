@@ -51,15 +51,17 @@ __CSS__</style></head><body>
   <section id="aligner" aria-labelledby="h-align">
    <h2 id="h-align">Aligner</h2>
    <div class="buttons">
-    <button id="align" disabled>Align again</button>
+    <button id="align" aria-describedby="align-hint" disabled>Align again</button>
     <button id="edit-lyrics" aria-haspopup="dialog" disabled>Edit lyrics</button>
     <button id="align-cancel" hidden>Cancel</button>
    </div>
+   <p id="align-hint">Re-times every word that is not pinned.</p>
   </section>
   <section id="unsaved" aria-labelledby="h-unsaved">
    <h2 id="h-unsaved">Unsaved changes</h2>
    <span id="total"></span>
    <button id="count" aria-expanded="false" aria-controls="changes"></button>
+   <div id="retime"><p id="summary" hidden></p><div id="stepper" hidden><button id="prev-change" aria-label="Previous change" title="Previous change" disabled>◀</button><button id="next-change" aria-label="Next change" title="Next change" disabled>▶</button></div></div>
    <ul id="changes" aria-label="Changed words"></ul>
    <div class="buttons">
     <button id="undo" aria-keyshortcuts="Control+Z Meta+Z" disabled>Undo <kbd aria-hidden="true">Ctrl Z</kbd></button>
