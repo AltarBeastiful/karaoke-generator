@@ -134,6 +134,7 @@ This builds on the timing editor and its redesign. Their specs still hold where 
 
 - Dragging a block and "Move here" set the start and push neighbours exactly as a tap does. "Move here" uses the playhead as it is, without the reaction correction.
 - A pinned word is the existing "checked" mark. No new field.
+- Changed after first use (2026-12-24), and overriding stories 29 and 30: only tapping, "Move here" and pinning ("Pin", the P key) pin a word. Dragging, nudging and line moves leave the pin as it was, since a word is often moved just to look at it.
 - "Line earlier" and "Line later" (and Shift with the arrows) mark only the line's first word checked. Other words of the line keep whatever mark they had and move with it.
 - Because pinning is now visible, a change of the mark alone is an unsaved change, including unpinning a word that was never flagged.
 

@@ -125,8 +125,9 @@ def test_unchanged_words_keep_pin_and_end(serve, page):
     app = serve()
     edit(page, app)
     word(page, "there").click()
-    press(page, "Control+ArrowRight")  # pinned at 4.55
-    press(page, "Control+ArrowDown")  # and its end, set by hand
+    press(page, "Control+ArrowRight")
+    press(page, "Control+ArrowDown")  # its end, set by hand
+    press(page, "p")  # pinned at 4.55
     apply(page, "hello there", "well hello there")
     assert app.aligner.asked[-1][1] == {2: 4.55}
     shows(page, "there", 4.55)
@@ -277,8 +278,10 @@ def test_a_revert_that_would_take_a_word_just_added_is_disabled(serve, page):
     aligned(serve, page)
     word(page, "friend").click()
     press(page, "Control+ArrowDown", 5)
+    press(page, "p")
     word(page, "sing").click()
     press(page, "Control+ArrowLeft", 18)
+    press(page, "p")
     save(page)
     word(page, "sing").click()
     press(page, "Control+ArrowRight", 10)

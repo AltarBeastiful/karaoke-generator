@@ -63,7 +63,7 @@ const ms = x => Math.round(x * 1000) / 1000;
 // What an edit changes, and what of it is saved. Every edit may change a word's start, flags and checked. Its end
 // is apart: the server recalculates ends, and takes one that differs from its own for set by hand. So each word has
 // `serverEnd`, the end as the server has it: any other end here was set on this page and is not saved yet.
-const editable = w => ({start: w.data.start, flags: w.data.flags, checked: w.data.checked});
+const editable = w => ({start: w.data.start, flags: w.data.flags, checked: w.data.checked, seen: w.data.seen});
 const editableWithEnd = w => ({...editable(w), end: w.data.end, end_set: w.data.end_set});  // for a change of end
 const fields = w => ({...editable(w), end_set: w.data.end_set});  // what `saved` keeps
 const endUnsaved = w => w.data.end !== w.serverEnd;
@@ -73,10 +73,10 @@ const savedEnd = w => w.savedEnd ?? w.serverEnd;
 // a failed render the server's list is ahead of what was last saved: `savedListed` has a word's place on it.
 // A word aligned again has `wasListed`, its place on the list as saved: `flagged` then holds the result's list.
 const listed = w => (w.wasListed === undefined && w.savedListed) || flagged.has(w.key);
-const flaggedAs = (w, {checked, flags}, on = listed(w)) => !checked && (on || !!flags?.length);
+const flaggedAs = (w, {checked, seen, flags}, on = listed(w)) => !checked && !seen && (on || !!flags?.length);
 const flaggedSaved = w => flaggedAs(w, w.saved, w.wasListed ?? listed(w));
 const isFlagged = w => flaggedAs(w, w.data);
-// a person has set or confirmed its start: the word's "checked" mark
+// a person has placed or confirmed its start on purpose: the word's "checked" mark
 const isPinned = w => !!w.data.checked;
 // an unsaved change: the word's timing, or whether it was confirmed as right, is not what was last saved
 const differs = (w, data = w.data) => !w.saved || data.start !== w.saved.start || data.end !== savedEnd(w)
@@ -457,8 +457,8 @@ function show() {
   $('flags').replaceChildren(left ? left + ' flagged' : 'No flagged', hiddenWhenNarrow(` word${left === 1 ? '' : 's'} left`));
   // one button for both, as no pinned word is flagged: confirm a flagged word, or unpin a pinned one
   const pinned = !!selected && isPinned(selected);
-  $('mark').textContent = pinned ? 'Unpin' : 'Mark as right';
-  $('mark').disabled = aligning || !(pinned || selected && isFlagged(selected));
+  $('mark').firstElementChild.textContent = pinned ? 'Unpin' : 'Pin';
+  $('mark').disabled = aligning || !selected;
   $('next').disabled = !left;
   $('undo').disabled = aligning || !history.length || undoWaits();
   showChanges();
@@ -700,7 +700,7 @@ function moveWord() {
   const {w, from, grabbed, x} = drag;
   undoChanges(drag.changes);  // back where they were, to push only what is in the way now
   const moved = Math.round((timeAt(x) - grabbed) / FINE) * FINE;
-  drag.changes = moved ? startAt(w, from + moved) : [];
+  drag.changes = moved ? startAt(w, from + moved, false) : [];
   if (w.data.start === from) {
     undoChanges(drag.changes);
     drag.changes = [];
@@ -780,7 +780,7 @@ function dragTo(e) {
     restore(w, before);
   } else {
     Object.assign(w.data, edge === 'start' ? {start: drag.value} : {end: drag.value, end_set: true});
-    markChecked(w);
+    unflag(w);
   }
   show();
 }
@@ -837,8 +837,13 @@ function markChecked(w) {
   Object.assign(w.data, {checked: true, flags: []});
 }
 
+// A word moved by hand has been looked at, so it is no longer flagged. Moving it does not pin it.
+function unflag(w) {
+  Object.assign(w.data, {seen: true, flags: []});
+}
+
 function mark() {
-  if (aligning) return;
+  if (!selected || aligning) return;
   const before = editable(selected);
   if (isPinned(selected)) selected.data.checked = undefined;
   else markChecked(selected);
@@ -855,7 +860,7 @@ function room(group) {
           (after ? after.data.start - GAP : doc.duration) - last.data.start].map(r => Math.max(0, r));
 }
 
-// move the starts of such a run by one step. Only its first word is checked: moving a line
+// move the starts of such a run by one step. Only its first word stops being flagged: moving a line
 // is a rough move, which does not say that each of its words is now right.
 function nudge(group, direction, step) {
   if (aligning) return;
@@ -865,7 +870,7 @@ function nudge(group, direction, step) {
   for (const w of group) {
     w.data.start = ms(w.data.start + delta);
   }
-  markChecked(group[0]);
+  unflag(group[0]);
   remember(changes);
   anchor = 'start';
   follow = false;  // on the word, which the replay is about to leave behind
@@ -881,7 +886,7 @@ function nudgeEnd(direction, step) {
   if (end === shown) return;
   const before = editableWithEnd(w);
   Object.assign(w.data, {end, end_set: true});
-  markChecked(w);
+  unflag(w);
   remember([[w, before]]);
   anchor = 'end';
   follow = false;
@@ -897,18 +902,18 @@ function push(w, side) {
     const limit = ms(words[i - side].data.start + side * GAP), other = words[i];
     if (side * (other.data.start - limit) >= 0) break;
     moved.push([other, editable(other)]);
-    Object.assign(other.data, {start: limit, checked: undefined,
+    Object.assign(other.data, {start: limit, checked: undefined, seen: undefined,
                                flags: [...new Set([...(other.data.flags || []), 'pushed'])]});
   }
   return moved;
 }
 
 // Put a word's start at `t`, however far that is, pushing the words in its way: the edit, for the undo history.
-function startAt(w, t) {
+function startAt(w, t, pin = true) {
   const before = editable(w);
   // within the song, leaving room for the words on either side
   w.data.start = ms(Math.max(w.i * GAP, Math.min(t, doc.duration - (words.length - 1 - w.i) * GAP)));
-  markChecked(w);
+  (pin ? markChecked : unflag)(w);
   return [[w, before], ...push(w, -1), ...push(w, 1)];
 }
 
@@ -1484,6 +1489,8 @@ addEventListener('keydown', e => {
     if (!e.repeat) tap();  // a held key is one tap
   } else if (e.key === 'l' || e.key === 'L') {
     if (!e.repeat) tapLine();
+  } else if (e.key === 'p' || e.key === 'P') {
+    if (!e.repeat) mark();
   } else if (e.key === 'Enter') {
     nextFlagged();
   } else if (e.key === '?') {

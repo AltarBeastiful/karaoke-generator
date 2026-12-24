@@ -584,7 +584,7 @@ def flags_left(page):
 
 
 def mark_button(page):
-    return page.get_by_role("button", name="Mark as right")
+    return button(page, "Pin")
 
 
 def test_marked_and_retimed_words_stay_off_the_review_list_after_saving(serve, page):
@@ -593,7 +593,7 @@ def test_marked_and_retimed_words_stay_off_the_review_list_after_saving(serve, p
     expect(flags_left(page)).to_have_text("2 flagged words left")
     expect(mark_button(page)).to_be_disabled()
     word(page, "hello").click()
-    expect(mark_button(page)).to_be_disabled()  # not flagged
+    expect(mark_button(page)).to_be_enabled()  # any word can be pinned
 
     press(page, "Enter")
     mark_button(page).click()
@@ -612,7 +612,7 @@ def test_marked_and_retimed_words_stay_off_the_review_list_after_saving(serve, p
     assert doc["review"] == []
     there, sing = doc["lines"][0]["words"][1], doc["lines"][1]["words"][0]
     assert (there["start"], there["flags"], there["checked"]) == (4.5, [], True)
-    assert (sing["start"], sing["flags"], sing["checked"]) == (6.55, [], True)
+    assert (sing["start"], sing["flags"], sing.get("checked"), sing["seen"]) == (6.55, [], None, True)
     page.reload()
     page.get_by_role("button", name="Edit timing").click()
     expect(flags_left(page)).to_have_text("No flagged words left")
@@ -1115,7 +1115,7 @@ def test_the_buttons_do_on_a_phone_what_the_keys_do(serve, phone):
     edit(phone, app)
     button(phone, "Next flagged").tap()
     expect(selected(phone)).to_have_text("there: 4.50 s")
-    button(phone, "Mark as right").tap()
+    button(phone, "Pin").tap()
     button(phone, "Next flagged").tap()
     expect(selected(phone)).to_have_text("sing: 6.50 s")
 
@@ -1161,7 +1161,7 @@ def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, p
     edit(page, serve(long_doc()))
     for name, controls in (("Selected word", ("Start word now", "Start line now", "Line earlier", "Line later")),
                            ("Playback", ("Replay line", "Vocals", "1×")),
-                           ("To check", ("Next flagged", "Mark as right")),
+                           ("To check", ("Next flagged", "Pin")),
                            ("Unsaved changes", ("Undo", "Save"))):
         expect(region(page, name).get_by_role("heading", name=name)).to_be_visible()
         for control in controls:
@@ -1174,7 +1174,7 @@ def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, p
 
 
 KEYCAPS = {"Play": "Space", "Start word now": "S", "Start line now": "L", "Start earlier": "Ctrl ←", "Start later": "Ctrl →", "End earlier": "Ctrl ↓", "End later": "Ctrl ↑",
-           "Line earlier": "Shift ←", "Line later": "Shift →", "Next flagged": "Enter", "Undo": "Ctrl Z"}
+           "Pin": "P", "Line earlier": "Shift ←", "Line later": "Shift →", "Next flagged": "Enter", "Undo": "Ctrl Z"}
 
 
 def test_left_and_right_go_back_and_forward_in_the_song_and_change_no_word(serve, page):
@@ -1197,12 +1197,12 @@ def test_each_button_with_a_key_shows_it_and_a_list_has_all_the_keys(serve, page
     edit(page, serve())
     for name, key in KEYCAPS.items():
         expect(button(page, name).locator("kbd")).to_have_text(key)
-    for name in ("Replay line", "Mark as right", "Save"):
+    for name in ("Replay line", "Save"):
         expect(button(page, name).locator("kbd")).to_have_count(0)
     keys = page.get_by_role("dialog", name="Keyboard controls")
     expect(keys).to_be_hidden()
     button(page, "?").click()
-    for text in ("Space", "S", "L", "← →", "Ctrl ← →", "Shift ← →", "Ctrl ↑ ↓", "Alt", "Enter", "Ctrl Z"):
+    for text in ("Space", "S", "L", "← →", "Ctrl ← →", "Shift ← →", "Ctrl ↑ ↓", "Alt", "P", "Enter", "Ctrl Z"):
         expect(keys.locator("dt", has_text=re.compile(f"^{text}$"))).to_be_visible()
     button(page, "Close").click()
     expect(keys).to_be_hidden()
@@ -1246,7 +1246,7 @@ def test_the_buttons_wait_for_something_to_work_on(serve, phone):
 
 
 ACTIONS = ("Start word now", "Start line now", "Move here", "Line earlier", "Line later", "Replay line",
-           "Mark as right", "Next flagged", "Undo", "Save")
+           "Pin", "Next flagged", "Undo", "Save")
 
 
 def box(locator):
@@ -2333,7 +2333,9 @@ def test_a_word_put_back_as_it_was_saved_leaves_the_list(serve, page):
     press(page, "Control+ArrowDown")
     expect(total(page)).to_have_text("No unsaved changes")
     nudge(page, "sing", "Control+ArrowRight", 1)
-    press(page, "Control+ArrowLeft")  # back in place, but pinned by hand now
+    press(page, "Control+ArrowLeft")
+    expect(total(page)).to_have_text("No unsaved changes")
+    press(page, "p")  # pinned, its times as saved
     expect(unsaved(page)).to_have_text(["sing 6.50 s, confirmed as right"])
 
 
@@ -2365,7 +2367,7 @@ def test_changed_words_are_marked_in_the_lyrics_apart_from_flagged_ones(serve, p
     nudge(page, "friend", "Control+ArrowRight", 1)
     expect(word(page, "friend")).not_to_have_css("box-shadow", "none")
     expect(word(page, "friend")).not_to_have_css("outline-style", "dashed")
-    expect(word(page, "friend")).to_have_attribute("aria-description", "pinned, unsaved change")
+    expect(word(page, "friend")).to_have_attribute("aria-description", "unsaved change")
     expect(word(page, "there")).to_have_css("box-shadow", "none")  # flagged, not changed
     press(page, "Control+z")
     expect(word(page, "friend")).to_have_css("box-shadow", "none")
@@ -2863,7 +2865,7 @@ def test_words_put_back_are_no_longer_one_entry_with_those_changed_along_with_th
     press(page, "Shift+ArrowLeft")
     nudge(page, "there", "Control+ArrowRight", 1)
     nudge(page, "friend", "Control+ArrowRight", 1)
-    expect(entries_listed(page)).to_have_count(3)  # "hello" too: the line moves pinned it
+    expect(entries_listed(page)).to_have_count(2)  # the line moves, there and back, left nothing
     expect(revert(page, "there")).to_be_visible()
 
 
@@ -3037,7 +3039,36 @@ def pins(app):
     return [w["text"] for w in stored(app) if w.get("checked")]
 
 
-def test_a_line_move_pins_only_the_lines_first_word(serve, page):
+def test_moving_a_word_to_look_at_it_does_not_pin_it(serve, page):
+    app = serve(flagged_doc())
+    edit(page, app)
+    nudge(page, "there", "Control+ArrowRight", 1)  # flagged, and retimed now
+    expect(word(page, "there")).not_to_have_class(re.compile(r"\bf\b"))
+    assert not marked_pinned(word(page, "there"))
+    nudge(page, "my", "Control+ArrowUp", 1)
+    word(page, "along").click()
+    press(page, "Shift+ArrowRight")
+    save(page)
+    assert pins(app) == []
+    assert [e["text"] for e in stored(app)[:1]] == ["hello"]
+    expect(word(page, "there")).not_to_have_class(re.compile(r"\bf\b"))  # off the saved list too
+
+
+def test_p_pins_the_selected_word_and_unpins_it(serve, page):
+    app = serve()
+    edit(page, app)
+    nudge(page, "my", "Control+ArrowRight", 1)
+    press(page, "p")
+    assert marked_pinned(word(page, "my"))
+    press(page, "p")
+    assert not marked_pinned(word(page, "my"))
+    press(page, "P")
+    nudge(page, "my", "Control+ArrowRight", 1)  # a pinned word stays pinned as it is fine-tuned
+    save(page)
+    assert pins(app) == ["my"]
+
+
+def test_a_line_move_keeps_every_pin_as_it_was(serve, page):
     doc = make_doc()
     for w in doc["lines"][1]["words"][1:3]:  # "along", "with"
         w["flags"] = ["low_confidence"]
@@ -3047,13 +3078,14 @@ def test_a_line_move_pins_only_the_lines_first_word(serve, page):
     word(page, "with").click()
     button(page, "Line later").click()
     save(page)
-    assert pins(app) == ["sing"]
+    assert pins(app) == []
     assert [w["flags"] for w in stored(app)[4:8]] == [[], ["low_confidence"], ["low_confidence"], []]
 
-    word(page, "there").click()
-    press(page, "Shift+ArrowLeft")
+    word(page, "hello").click()
+    press(page, "p")
+    press(page, "Shift+ArrowRight")
     save(page)
-    assert pins(app) == ["hello", "sing"]
+    assert pins(app) == ["hello"]
 
 
 def marked_pinned(element):
@@ -3071,6 +3103,7 @@ def test_pinned_words_are_marked_in_the_lyrics_and_on_the_timeline(serve, page):
     assert not marked_pinned(word(page, "my"))
 
     nudge(page, "my", "Control+ArrowRight")
+    press(page, "p")
     expect(word(page, "my")).to_have_attribute("aria-description", "pinned, unsaved change")
     assert marked_pinned(word(page, "my")) and marked_pinned(page.locator("#block"))
     others = page.locator("#others .block")
@@ -3110,7 +3143,7 @@ def test_unpinning_a_word_is_an_unsaved_change_that_can_be_reverted_and_saved(se
     expect(total(page)).to_have_text("1 unsaved change")
     expect(unsaved(page)).to_have_text(["there 4.50 s, unpinned"])
     assert warns_before_leaving(page)
-    expect(button(page, "Mark as right")).to_be_disabled()
+    expect(button(page, "Pin")).to_be_enabled()
 
     revert(page, "there").click()
     assert marked_pinned(word(page, "there"))
@@ -3389,7 +3422,7 @@ def drag_block(page, text, seconds):
     page.mouse.up()
 
 
-def test_dragging_a_whole_block_sets_the_words_start_pins_it_and_selects_it(serve, page):
+def test_dragging_a_whole_block_sets_the_words_start_and_selects_it_without_pinning(serve, page):
     app = serve()
     edit(page, app)
     button(page, "Zoom out").click(click_count=2)  # 16 s: the first line is well within the view
@@ -3397,12 +3430,12 @@ def test_dragging_a_whole_block_sets_the_words_start_pins_it_and_selects_it(serv
     before = x_of(page, 4.0)
     drag_block(page, "friend", 0.5)  # from 5.5 s, with room after it
     expect(selected(page)).to_have_text("friend: 6.00 s")
-    expect(word(page, "friend")).to_have_attribute("aria-description", "pinned, unsaved change")
+    expect(word(page, "friend")).to_have_attribute("aria-description", "unsaved change")
     assert x_of(page, 4.0) == pytest.approx(before, abs=2)  # the view stays where it is
     expect_playing_from(page, 3.0)  # the line, 1 s before it
     save(page)
     assert starts(app)[:4] == [4.0, 4.5, 5.0, 6.0]
-    assert pins(app) == ["friend"]
+    assert pins(app) == []
 
 
 def test_a_dragged_block_pushes_the_words_in_its_way_as_one_undo_step(serve, page):
@@ -3426,7 +3459,7 @@ def test_a_dragged_block_pushes_the_words_in_its_way_as_one_undo_step(serve, pag
     drag_block(page, "there", 1.5)
     save(page)
     assert starts(app)[:5] == [4.0, 6.0, 6.12, 6.24, 6.5]
-    assert pins(app) == ["there"]
+    assert pins(app) == []
     assert [w["flags"] for w in stored(app)[1:4]] == [[], ["pushed"], ["pushed"]]
 
 

@@ -39,7 +39,7 @@ A word whose timing a person should check. It stops being flagged once someone h
 _Avoid_: Error, wrong word (it may well be right)
 
 **Pinned word**:
-A word whose start a person has set or confirmed as right. Aligning the lyrics again leaves it where it is and places the other words around it.
+A word whose start a person has placed on purpose, by tapping it or sending it to the playhead, or has confirmed as right. Moving it by dragging or nudging does not pin it. Aligning the lyrics again leaves it where it is and places the other words around it.
 _Avoid_: Anchor, locked word, checked word
 
 **Unsaved change**:

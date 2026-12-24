@@ -28,7 +28,8 @@ def shows(page, text, start):
 def test_the_result_is_unsaved_one_entry_and_one_undo_takes_it_back(serve, page):
     app = serve()
     edit(page, app)
-    nudge(page, "there", "Control+ArrowRight", 1)  # pinned at 4.55, not saved
+    nudge(page, "there", "Control+ArrowRight", 1)
+    press(page, "p")  # pinned at 4.55, not saved
     align_again(page)
     assert app.aligner.asked[-1][1] == {1: 4.55}
     shows(page, "there", 4.55)
@@ -45,6 +46,7 @@ def test_the_result_is_unsaved_one_entry_and_one_undo_takes_it_back(serve, page)
     shows(page, "there", 4.55)  # the earlier edit is kept
     expect(total(page)).to_have_text("1 unsaved change")
     expect(unsaved(page)).to_have_text(["there start 4.50 → 4.55 s"])
+    button(page, "Undo").click()  # the pin
     button(page, "Undo").click()
     expect(total(page)).to_have_text("No unsaved changes")
 
@@ -54,6 +56,7 @@ def test_saving_the_result_stores_it_with_hand_set_ends_of_pinned_words(serve, p
     edit(page, app)
     word(page, "there").click()
     press(page, "Control+ArrowDown", 2)  # its end, set by hand and not saved
+    press(page, "p")
     align_again(page)
     save(page)
     assert app.words()[0][:3] == [(4.1, 4.5), (4.5, 4.8), (5.1, 5.6)]
@@ -87,7 +90,7 @@ def test_editing_is_locked_while_it_runs_and_playback_is_not(serve, page):
     app.aligner.gate.clear()
     align_button(page).click()
     expect(status(page)).to_contain_text("Aligning… 50 %")
-    for name in ("Start word now", "Start line now", "Line later", "Start later", "Mark as right", "Undo", "Align again"):
+    for name in ("Start word now", "Start line now", "Line later", "Start later", "Pin", "Undo", "Align again"):
         expect(button(page, name)).to_be_disabled()
     expect(save_button(page)).to_be_disabled()
     tap_at(page, 9.0)

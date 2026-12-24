@@ -12,6 +12,7 @@ API (GET/PUT /jobs/{id}/timing) and rendering.  It is plain JSON:
   "changes": [{"by", "line", "word", "field", "old", "new", "why"}]
 }
 
+"seen" is optional: true once a person has moved the word without pinning it. It is off the review list too.
 "checked" is optional: true once a person has retimed the word or marked it as right,
 which keeps it off the review list. "end_set" is optional: true once a person has set
 the word's end, which later saves then keep (see settle_ends).
@@ -208,7 +209,7 @@ def review_list(lines: list[dict]) -> list[dict]:
     out = []
     for li, ln in enumerate(lines):
         for wi, w in enumerate(ln["words"]):
-            if w.get("checked"):
+            if w.get("checked") or w.get("seen"):
                 continue
             reasons = list(w.get("flags") or [])
             if w["end"] - w["start"] > LONG_WORD:
