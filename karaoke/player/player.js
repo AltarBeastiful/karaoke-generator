@@ -17,6 +17,8 @@ const WAVE = 'karaoke.wave';  // and whether the sound wave is hidden
 const HIDDEN_ROWS = 'karaoke.hidden-rows';  // and which versions the timeline is not to show
 // the earlier versions a re-time's result is compared with, in the order their rows go down the timeline
 const EARLIER = {mine: 'Mine', saved: 'Saved'};
+// and all those a line can be switched between, in the order its button goes through them
+const VERSIONS = {retimed: 'Re-timed', ...EARLIER};
 const $ = id => document.getElementById(id);
 // a phone, or a window as narrow as one; player.css has the same query
 const docked = matchMedia('(max-width:700px),(pointer:coarse)');
@@ -178,7 +180,10 @@ function layOut() {
       section = l.section;
       box = $('lines').appendChild(document.createElement('section'));
     }
-    const row = box.appendChild(document.createElement('div'));
+    // the words in a box of their own: what compares versions stands beside them
+    const lyric = box.appendChild(document.createElement('div'));
+    lyric.className = 'lyric';
+    const row = lyric.appendChild(document.createElement('div'));
     row.className = 'line';
     row.append(...lines[li].map(w => w.button));
   });
@@ -205,6 +210,102 @@ function goBack(was) {
 // where there is no such version: a new word has neither earlier one, and a page reloaded during the run has no
 // `mine`. It is kept on the re-time's action on the history, so undo, discard and save drop it with that.
 const comparison = () => history.findLast(action => action.versions)?.versions;
+
+// What a word is like in `version`, given its entry in the comparison. A word new to the lyrics has only its
+// re-timed self. One that started elsewhere than the run put it is pinned, to stay there at the next re-time.
+function inVersion(entry, version) {
+  const at = entry[version] ?? entry.retimed;
+  return at.start === entry.retimed.start ? at : {...at, checked: true, flags: []};
+}
+
+// whether a person would see no difference between these two sets of fields of a word
+const alike = (w, a, b) => a.start === b.start && a.end === b.end && !!a.checked === !!b.checked
+  && flaggedAs(w, a) === flaggedAs(w, b);
+
+// The versions a line can be switched between, each unlike those before it, and the one it is on: the one its
+// words are like, else the one it was last switched to.
+function lineVersions(line, versions) {
+  const of = (w, version) => inVersion(versions.get(w), version);
+  const same = (a, b) => line.every(w => alike(w, of(w, a), of(w, b)));
+  const offered = [];
+  for (const version of Object.keys(VERSIONS)) {
+    if (!offered.some(other => same(other, version))) offered.push(version);
+  }
+  const chosen = history.findLast(a => a.switched?.of === versions && a.switched.words.has(line[0]))?.switched.to;
+  const last = offered.find(version => same(version, chosen ?? 'retimed')) ?? 'retimed';
+  const like = test => offered.filter(version => line.every(w => test(w, of(w, version))));
+  let found = like((w, at) => alike(w, w.data, at));
+  if (!found.length) found = like((w, at) => w.data.start === at.start && w.data.end === at.end);
+  return {offered, on: found.includes(last) || !found.length ? last : found[0]};
+}
+
+// What pressing a line's button does: the next version it can be switched to, and the words that then take it,
+// its own and, as for a revert, the lines of those they would collide with. Undefined if it can go to none.
+function nextSwitch(line, {offered, on}, versions) {
+  const from = offered.indexOf(on);
+  for (let k = 1; k < offered.length; k++) {
+    const version = offered[(from + k) % offered.length];
+    const place = w => {
+      const at = inVersion(versions.get(w), version);
+      return {start: at.start, end: at.end, byHand: at.end_set};
+    };
+    // only the version's own spacing may be closer than GAP
+    const saved = w => versions.get(w)[version] && place(w);
+    const {back, fits} = broughtBack(line, lines, place, saved);
+    if (fits) return {version, back};
+  }
+}
+
+function switchLine(line) {
+  if (drag || aligning) return;  // one edit at a time
+  const versions = comparison();
+  const next = nextSwitch(line, lineVersions(line, versions), versions);
+  if (!next) return;
+  const changes = [], alignedEnds = new Map();
+  for (const w of next.back) {
+    const to = inVersion(versions.get(w), next.version);
+    if (alike(w, w.data, to) && !!w.data.end_set === !!to.end_set) continue;
+    changes.push([w, editableWithEnd(w)]);
+    alignedEnds.set(w, w.alignedEnd);
+    Object.assign(w.data, to);
+    w.alignedEnd = to.end;  // so that undoing a later edit comes back to this end
+  }
+  remember(changes);
+  Object.assign(history.at(-1), {alignedEnds, switched: {of: versions, to: next.version, words: new Set(next.back)}});
+  show();
+}
+
+// each changed line's button: the version it is on, and what else pressing it would move
+function drawVersions() {
+  const versions = comparison();
+  [...$('lines').querySelectorAll('.lyric')].forEach((lyric, i) => {
+    const line = lines[i];
+    const found = versions && lineVersions(line, versions);
+    const changed = found?.offered.length > 1;
+    lyric.classList.toggle('v', changed);
+    let button = lyric.querySelector('.version'), note = lyric.querySelector('.also');
+    if (!changed) {
+      button?.remove();
+      note?.remove();
+      return;
+    }
+    if (!button) {
+      button = lyric.appendChild(Object.assign(document.createElement('button'), {className: 'version'}));
+      button.onclick = () => switchLine(lines[i]);
+      note = lyric.appendChild(Object.assign(document.createElement('small'), {className: 'also', id: 'version-also-' + i}));
+      button.setAttribute('aria-describedby', note.id);
+    }
+    const next = nextSwitch(line, found, versions);
+    button.textContent = VERSIONS[found.on];
+    button.dataset.version = found.on;
+    button.ariaLabel = `Line ${i + 1}: ${VERSIONS[found.on]}` + (next ? `. Switch to ${VERSIONS[next.version]}` : '');
+    button.disabled = !!drag || aligning || !next;
+    const also = next?.back.filter(w => !line.includes(w)
+      && !alike(w, w.data, inVersion(versions.get(w), next.version))) ?? [];
+    note.textContent = !next ? 'Cannot switch: too close to the new words'
+      : also.length ? 'Also switches ' + also.map(w => w.data.text).join(', ') : '';
+  });
+}
 
 // Take a document aligned again as one edit of the whole. It is on the history as the words it changed, added
 // and removed, with the document `was` before. Each of its words says in "was" where it was in the one sent,
@@ -320,23 +421,20 @@ function entryName(entry) {
   return `${head.data.text}, +${others.length} ${how}`;
 }
 
-// The words that go back to saved when `entry` is reverted: its own, and, for as long as one of them would
+// The words that go back to an earlier timing along with those of `first`: for as long as one going back would
 // then be out of order or too close to a neighbour, or an end set by hand would run past the next word's start
-// (where the server would cut it off), that neighbour's whole entry. Words saved closer than GAP, or overlapping,
-// may go back to being so.
-function revertedWith(entry, all) {
-  const back = new Set(entry);
-  // a word just added may be drawn in, but has nothing to go back to: the revert is then not offered
-  const goesBack = w => back.has(w) && !!w.saved;
-  const start = w => goesBack(w) ? w.saved.start : w.data.start;
-  const end = w => goesBack(w) ? savedEnd(w) : w.data.end;
-  // any other end is the server's to work out again
-  const byHand = w => goesBack(w) ? w.saved.end_set || savedEnd(w) !== w.serverEnd : w.data.end_set;
-  // a word just added has no saved place beside its neighbour
+// (where the server would cut it off), that neighbour's whole group of `all`. `earlier(w)` is {start, end, byHand}
+// as the word goes back to, or nothing: a word just added may be drawn in, but has nothing to go back to. Words
+// which were closer than GAP, or overlapping, as `spaced(w)` has them, may be so again. `fits` says whether all
+// are in order in the end.
+function broughtBack(first, all, earlier, spaced) {
+  const back = new Set(first);
+  const at = w => (back.has(w) && earlier(w)) || {start: w.data.start, end: w.data.end, byHand: w.data.end_set};
   const inOrder = (a, b) => {
-    const both = a.saved && b.saved;
-    return ms(start(b) - start(a)) >= Math.min(GAP, both ? ms(b.saved.start - a.saved.start) : GAP)
-      && !(byHand(a) && ms(end(a) - start(b)) > Math.max(0, both ? ms(savedEnd(a) - b.saved.start) : 0));
+    const was = spaced(a), then = spaced(b);
+    const both = was && then;
+    return ms(at(b).start - at(a).start) >= Math.min(GAP, both ? ms(then.start - was.start) : GAP)
+      && !(at(a).byHand && ms(at(a).end - at(b).start) > Math.max(0, both ? ms(was.end - then.start) : 0));
   };
   for (let more = true; more;) {
     more = false;
@@ -349,7 +447,16 @@ function revertedWith(entry, all) {
       }
     }
   }
-  return [...back].sort((a, b) => a.i - b.i);
+  const fits = words.every((b, i) => !i || !(back.has(b) || back.has(words[i - 1])) || inOrder(words[i - 1], b));
+  return {back: [...back].sort((a, b) => a.i - b.i), fits};
+}
+
+// the words that go back to saved when `entry` is reverted
+function revertedWith(entry, all) {
+  const saved = w => w.saved && {start: w.saved.start, end: savedEnd(w),
+    // any other end is the server's to work out again
+    byHand: w.saved.end_set || savedEnd(w) !== w.serverEnd};
+  return broughtBack(entry, all, saved, saved).back;
 }
 
 const putBack = w => Object.assign(w.data, w.saved, {end: savedEnd(w)});
@@ -487,6 +594,7 @@ function show() {
     $(id).disabled = !selected || aligning && id !== 'replay';
   }
   drawTimeline();
+  drawVersions();
   const left = words.filter(isFlagged).length;
   $('flags').replaceChildren(left ? left + ' flagged' : 'No flagged', hiddenWhenNarrow(` word${left === 1 ? '' : 's'} left`));
   // one button for both, as no pinned word is flagged: confirm a flagged word, or unpin a pinned one
@@ -524,9 +632,9 @@ const inSong = from => Math.max(-zoom / 2, Math.min(from, doc.duration - zoom / 
 
 // The timeline's rows of old positions, each {key, name, words: [{word, at: {start, end}}]}, drawn under the words
 // as they are now and over the same sound wave. A version gets a row if some word is elsewhere in it than in each
-// version already shown, the re-timed one first.
-function oldRows() {
-  const versions = comparison();
+// version already shown, the re-timed one first: it is the words as they are, until a line is switched away from it.
+// Then it has a row of its own.
+function oldRows(versions, switched) {
   if (!versions) return [];
   const elsewhere = (a, b) => [...versions.values()].some(
     v => v[a] && v[b] && (v[a].start !== v[b].start || v[a].end !== v[b].end));
@@ -534,14 +642,17 @@ function oldRows() {
   for (const key of Object.keys(EARLIER)) {
     if (!hiddenRows.has(key) && shown.every(other => elsewhere(key, other))) shown.push(key);
   }
-  return shown.slice(1).map(key => ({key, name: EARLIER[key],
+  return shown.slice(switched ? 0 : 1).map(key => ({key, name: VERSIONS[key],
     words: words.filter(w => versions.get(w)?.[key]).map(w => ({word: w, at: versions.get(w)[key]}))}));
 }
 
 function drawRows() {
-  const rows = oldRows();
+  const versions = comparison();
+  const switched = !!versions && lines.some(line => lineVersions(line, versions).on !== 'retimed');
+  const rows = oldRows(versions, switched);
   $('track').style.setProperty('--n', rows.length);
   $('now-name').hidden = !rows.length;
+  $('now-name').textContent = switched ? 'Now' : VERSIONS.retimed;
   $('old').replaceChildren(...rows.map(({key, name, words}) => {
     const row = Object.assign(document.createElement('div'), {className: 'row'});
     row.dataset.row = key;
@@ -1042,7 +1153,10 @@ function undo() {
   if (aligning || undoWaits()) return;
   const action = history.pop() || [];
   if (action.was) goBack(action.was);
-  else for (const [w, fields] of action) restore(w, fields);
+  else {
+    for (const [w, end] of action.alignedEnds ?? []) w.alignedEnd = end;
+    for (const [w, fields] of action) restore(w, fields);
+  }
   show();
 }
 
