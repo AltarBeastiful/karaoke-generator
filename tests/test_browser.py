@@ -1239,7 +1239,7 @@ def test_each_button_with_a_key_shows_it_and_a_list_has_all_the_keys(serve, page
     keys = page.get_by_role("dialog", name="Keyboard controls")
     expect(keys).to_be_hidden()
     button(page, "?").click()
-    for text in ("Space", "S", "L", "← →", "Ctrl ← →", "Shift ← →", "Ctrl ↑ ↓", "Alt", "P", "Enter", "Ctrl Z"):
+    for text in ("Space", "S", "L", "← →", "Ctrl ← →", "Shift ← →", "Ctrl ↑ ↓", "Alt", "P", "W", "Enter", "Ctrl Z"):
         expect(keys.locator("dt", has_text=re.compile(f"^{text}$"))).to_be_visible()
     button(page, "Close").click()
     expect(keys).to_be_hidden()
@@ -1283,7 +1283,7 @@ def test_the_buttons_wait_for_something_to_work_on(serve, phone):
 
 
 ACTIONS = ("Start word now", "Start line now", "Move here", "Line earlier", "Line later", "Replay line",
-           "Pin", "Next flagged", "Undo", "Save")
+           "Pin", "Mark wrong", "Next flagged", "Undo", "Save")
 
 
 def box(locator):

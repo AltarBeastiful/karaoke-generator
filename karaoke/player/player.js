@@ -21,7 +21,7 @@ const $ = id => document.getElementById(id);
 // a phone, or a window as narrow as one; player.css has the same query
 const docked = matchMedia('(max-width:700px),(pointer:coarse)');
 // the buttons that then lie at the bottom of the screen, in this order, and under Save how it is going
-const DOCK = ['play', 'tap', 'tap-line', 'move-here', 'line-earlier', 'line-later', 'replay', 'mark', 'next', 'undo', 'save', 'status'];
+const DOCK = ['play', 'tap', 'tap-line', 'move-here', 'line-earlier', 'line-later', 'replay', 'mark', 'wrong', 'next', 'undo', 'save', 'status'];
 // and those of the panel and the timeline that a phone keeps among its tools
 const TUCKED = ['vocals', 'wave-switch', 'speeds'];
 // The only player. Two, one per stem, cannot be kept in step: putting them back is heard as
@@ -32,6 +32,7 @@ let doc;              // the timing document: edited in place and sent back whol
 let lines = [];       // per line, its words as below
 let words = [];       // {data: the doc's word, line, saved: fields() as last saved, span: preview, button: editor, fill: its text there}
                       // A word added by new lyrics has no `saved` until a save.
+                      // `wrong`: marked as such by a person, for the AI to retime. It is state of the page only.
 const slots = document.querySelectorAll('.l');  // the four line positions, top to bottom
 const runUps = document.querySelectorAll('.r');  // the run-up bar of each
 let flagged = new Set();  // keys of the words on the server's review list
@@ -84,7 +85,7 @@ const listed = w => (w.wasListed === undefined && w.savedListed) || flagged.has(
 const flaggedAs = (w, {checked, seen, flags}, on = listed(w)) => !checked && !seen && (on || !!flags?.length);
 const flaggedSaved = w => flaggedAs(w, w.saved, w.wasListed ?? listed(w));
 const isFlagged = w => flaggedAs(w, w.data);
-// a person has placed or confirmed its start on purpose: the word's "checked" mark
+// a person has placed or confirmed its start on purpose: the word's "checked" field
 const isPinned = w => !!w.data.checked;
 // an unsaved change: the word's timing, or whether it was confirmed as right, is not what was last saved
 const differs = (w, data = w.data) => !w.saved || data.start !== w.saved.start || data.end !== savedEnd(w)
@@ -102,9 +103,15 @@ const dirty = () => words.some(w => differs(w)) || !!removedWords().length || re
 function settle() {
   for (const w of words) if (!differs(w)) Object.assign(w.data, w.saved);
 }
-// put an edit, just made, on the undo history: its words with their fields as they were before it
+// Put an edit, just made, on the undo history: its words with their fields as they were before it.
+// A word it has moved or pinned by hand has been dealt with and loses its mark, which undo gives back.
+// One only pushed out of the way keeps it.
 function remember(changes) {
-  history.push(changes.map(([w, before]) => [w, before, !differs(w, {...w.data, ...before})]));
+  const dealtWith = changes.filter(([w, before]) => w.wrong && (isPinned(w) && !before.checked
+    || w.data.start !== before.start && !w.data.flags?.includes('pushed'))).map(([w]) => w);
+  for (const w of dealtWith) w.wrong = false;
+  history.push(Object.assign(changes.map(([w, before]) => [w, before, !differs(w, {...w.data, ...before})]),
+                             {unmarked: dealtWith}));
 }
 // undo: put back a word's fields as they were before an edit
 function restore(w, fields) {
@@ -152,7 +159,7 @@ function newWord(data) {
   w.fill = w.button.appendChild(document.createElement('span'));
   w.fill.className = 'fill';
   w.fill.textContent = data.text;
-  w.button.onclick = () => select(w);
+  w.button.onclick = e => e.shiftKey && selected && !aligning ? markStretch(selected, w) : select(w);
   return w;
 }
 
@@ -471,11 +478,12 @@ const hiddenWhenNarrow = words => Object.assign(document.createElement('span'), 
 function show() {
   settle();
   for (const w of words) {
+    if (isPinned(w)) w.wrong = false;  // confirmed as right, also by undoing the unpin that marking made
     const flag = isFlagged(w) ? ' f' : '';
     const changed = differs(w);
     w.span.className = 'w fill' + flag;
-    w.button.className = 'w' + flag + (isPinned(w) ? ' p' : '') + (changed ? ' c' : '');
-    const about = [isPinned(w) && 'pinned', changed && 'unsaved change'].filter(Boolean).join(', ');
+    w.button.className = 'w' + flag + (isPinned(w) ? ' p' : '') + (w.wrong ? ' x' : '') + (changed ? ' c' : '');
+    const about = [isPinned(w) && 'pinned', w.wrong && 'marked wrong', changed && 'unsaved change'].filter(Boolean).join(', ');
     if (about) w.button.setAttribute('aria-description', about);
     else w.button.removeAttribute('aria-description');
     w.span.title = w.button.title = w.data.start.toFixed(2) + 's';
@@ -493,6 +501,8 @@ function show() {
   const pinned = !!selected && isPinned(selected);
   $('mark').firstElementChild.textContent = pinned ? 'Unpin' : 'Pin';
   $('mark').disabled = aligning || !selected;
+  $('wrong').firstElementChild.textContent = selected?.wrong ? 'Unmark' : 'Mark wrong';
+  $('wrong').disabled = aligning || !selected;
   $('next').disabled = !left;
   $('undo').disabled = aligning || !history.length || undoWaits();
   showChanges();
@@ -566,6 +576,7 @@ function drawTimeline() {
   $('zoom-in').disabled = zoom === ZOOMS.at(-1);
   $('block').hidden = !w;
   $('block').classList.toggle('p', !!w && isPinned(w));
+  $('block').classList.toggle('x', !!w?.wrong);
   const start = w?.data.start, end = w && shownEnd(w), edge = w && (anchor === 'end' ? end : start);
   $('start').textContent = w ? start.toFixed(2) : '–';
   $('end').textContent = w ? end.toFixed(2) : '–';
@@ -585,7 +596,7 @@ function drawTimeline() {
   $('others').replaceChildren(...words.filter(o =>
     o !== w && o.data.start < viewFrom + zoom && shownEnd(o) > viewFrom).map(o => {
     const block = document.createElement('div');
-    block.className = 'block' + (isFlagged(o) ? ' f' : '') + (isPinned(o) ? ' p' : '');
+    block.className = 'block' + (isFlagged(o) ? ' f' : '') + (isPinned(o) ? ' p' : '') + (o.wrong ? ' x' : '');
     block.textContent = o.data.text;
     block.dataset.i = o.i;
     span(block, o.data.start, shownEnd(o));
@@ -918,6 +929,28 @@ function mark() {
   show();
 }
 
+// Mark words as wrong, or with `on` false take their marks back. Marking a pinned word unpins it, which is an edit.
+function setWrong(marks, on) {
+  const pinned = on ? marks.filter(isPinned) : [];
+  const changes = pinned.map(w => [w, editable(w)]);
+  for (const w of pinned) w.data.checked = undefined;
+  if (changes.length) remember(changes);
+  for (const w of marks) w.wrong = on;
+}
+
+function toggleWrong() {
+  if (!selected || aligning) return;
+  setWrong([selected], !selected.wrong);
+  show();
+}
+
+// Shift-click: mark the words from the selected one to `w`, or, all of them being marked, unmark them.
+function markStretch(from, w) {
+  const stretch = words.slice(Math.min(from.i, w.i), Math.max(from.i, w.i) + 1);
+  setWrong(stretch, !stretch.every(o => o.wrong));
+  select(w);
+}
+
 // How far a run of neighbouring words can move earlier and later: up to GAP short of the words
 // around it. Words already closer than that are not brought closer still.
 function room(group) {
@@ -1043,6 +1076,7 @@ function undo() {
   const action = history.pop() || [];
   if (action.was) goBack(action.was);
   else for (const [w, fields] of action) restore(w, fields);
+  for (const w of action.unmarked || []) w.wrong = true;
   show();
 }
 
@@ -1509,6 +1543,7 @@ $('move-here').onclick = moveHere;
 $('next').onclick = nextFlagged;
 $('replay').onclick = () => replay();
 $('mark').onclick = mark;
+$('wrong').onclick = toggleWrong;
 $('undo').onclick = undo;
 $('save').onclick = $('preview-save').onclick = save;
 $('discard').onclick = $('preview-discard').onclick = discard;
@@ -1577,6 +1612,8 @@ addEventListener('keydown', e => {
     if (!e.repeat) tapLine();
   } else if (e.key === 'p' || e.key === 'P') {
     if (!e.repeat) mark();
+  } else if (e.key === 'w' || e.key === 'W') {
+    if (!e.repeat) toggleWrong();
   } else if (e.key === 'Enter') {
     nextFlagged();
   } else if (e.key === '?') {
