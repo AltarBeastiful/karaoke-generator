@@ -1391,6 +1391,45 @@ def test_the_lyrics_show_a_spinner_while_they_are_looked_for(page, serve):
         expect(field).to_have_js_property("inert", False)
 
 
+def wav(tags):
+    """A silent 3 s WAV with RIFF INFO tags."""
+    def chunk(name, data):
+        return name + len(data).to_bytes(4, "little") + data + b"\0" * (len(data) % 2)
+
+    fmt = b"".join(n.to_bytes(size, "little") for n, size in ((1, 2), (1, 2), (8000, 4), (16000, 4), (2, 2), (16, 2)))
+    info = b"".join(chunk(k, v.encode() + b"\0") for k, v in tags.items())
+    return chunk(b"RIFF", b"WAVE" + chunk(b"fmt ", fmt) + chunk(b"data", bytes(48000)) + chunk(b"LIST", b"INFO" + info))
+
+
+def test_the_search_reads_the_tags_here_and_does_not_upload_the_song(page, serve):
+    app = serve()
+    sent = []
+    page.on("request", lambda r: r.url.endswith("/lyrics/search") and sent.append(r.post_data_buffer))
+    page.goto(app.url + "/new")
+    page.locator("[name=audio]").set_input_files(
+        {"name": "x.wav", "mimeType": "audio/wav", "buffer": wav({b"IART": "Band", b"INAM": "Song"})})
+    expect(page.locator("[name=title]")).to_have_value("Song")
+    expect(page.locator("[name=artist]")).to_have_value("Band")
+    expect(page.locator("#swap")).to_be_hidden()
+    assert b'name="duration"\r\n\r\n3\r\n' in sent[0] and b"RIFF" not in sent[0]
+
+
+def test_title_and_artist_from_a_file_name_can_be_swapped(page, serve):
+    app = serve()
+    page.goto(app.url + "/new")
+    title, artist, swap = page.locator("[name=title]"), page.locator("[name=artist]"), page.locator("#swap")
+    page.locator("[name=audio]").set_input_files(
+        {"name": "Nobody - Song.mp3", "mimeType": "audio/mpeg", "buffer": b"ID3fake"})
+    expect(artist).to_have_value("Nobody")
+    for now in (("Nobody", "Song"), ("Song", "Nobody")):
+        swap.click()
+        expect(title).to_have_value(now[0])
+        expect(artist).to_have_value(now[1])
+        expect(swap).to_be_enabled()
+    title.fill("Mine")
+    expect(swap).to_be_hidden()
+
+
 def test_an_uncertain_match_waits_to_be_picked(page, serve):
     app = serve()
     page.goto(app.url + "/new")

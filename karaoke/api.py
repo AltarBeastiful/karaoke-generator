@@ -1,6 +1,6 @@
 """HTTP API.
 
-POST   /lyrics/search           artist, title and/or the audio -> lyrics found on LRCLIB
+POST   /lyrics/search           artist, title, the file's tags and name, or the audio -> lyrics found on LRCLIB
 POST   /jobs                    upload audio + lyrics -> 202 {id, ...}
 POST   /jobs/{id}/cancel        stop a queued or running job
 GET    /jobs                    list jobs
@@ -233,6 +233,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     def form():
         return web.form_html(better)
 
+    @app.get("/music-metadata.js")
+    def tag_reader():
+        return FileResponse(web.PAGES / "vendor" / "music-metadata.js", media_type="text/javascript")
+
     @app.get("/fonts/{name}")
     def font(name: str):
         if name not in web.FONTS:
@@ -259,8 +263,15 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         artist: str = Form(""),
         title: str = Form(""),
         audio: UploadFile | None = File(None),
+        # what the upload form reads in the browser, instead of sending the audio
+        tag_artist: str = Form(""),
+        tag_title: str = Form(""),
+        filename: str = Form(""),
+        duration: float | None = Form(None),
     ):
-        tags, duration, name = {}, None, ""
+        tags, name = {"artist": tag_artist[:300], "title": tag_title[:300]}, filename[:300]
+        if duration is not None and not 0 < duration < float("inf"):
+            duration = None
         if audio is not None and audio.filename:
             name = audio.filename
             ext = Path(name).suffix.lower()
@@ -274,13 +285,17 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                     duration = await run_in_threadpool(media.probe_duration, song)
                 except (media.MediaError, ValueError):
                     pass  # an unreadable file still has a name to search by
-        found_artist, found_title = finder.guess(tags, name)
+        found_artist, found_title, guessed = finder.guess(tags, name)
+        guessed = guessed and not artist.strip() and not title.strip() and bool(found_artist and found_title)
         artist, title = artist.strip()[:120] or found_artist, title.strip()[:120] or found_title
         try:
-            matches = await run_in_threadpool(finder.search, artist, title, duration, fetch_lyrics)
+            fetch = fetch_lyrics
+            if guessed:
+                artist, title, fetch = await run_in_threadpool(finder.either_order, artist, title, fetch)
+            matches = await run_in_threadpool(finder.search, artist, title, duration, fetch)
         except finder.FinderError as e:
             raise HTTPException(502, str(e)) from None
-        return {"artist": artist, "title": title, "matches": matches}
+        return {"artist": artist, "title": title, "guessed": guessed, "matches": matches}
 
     @app.post("/jobs", status_code=202, dependencies=[Depends(auth)])
     async def create_job(

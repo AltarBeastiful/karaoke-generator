@@ -5,7 +5,11 @@ const f = $('f'), el = n => f.elements[n], status = $('status');
 const list = $('matches'), msg = $('found');
 const FOUND = ['title', 'artist', 'lyrics'];
 let matches = [], asked = 0, own = '';
-FOUND.forEach(n => el(n).addEventListener('input', () => delete el(n).dataset.auto));
+const swap = $('swap');  // offered when nothing but the order in one text says which is the artist
+FOUND.forEach(n => el(n).addEventListener('input', () => {
+  delete el(n).dataset.auto;
+  if (n !== 'lyrics') swap.hidden = true;
+}));
 const fill = (n, v) => { const i = el(n); if (v && (!i.value || i.dataset.auto)) { i.value = v; i.dataset.auto = 1; } };
 // a match also names the artist, where the file did not; what was typed stays
 const use = m => { el('lyrics').value = m.lyrics; el('lyrics').dataset.auto = 1; fill('artist', m.artist); };
@@ -14,18 +18,31 @@ const time = s => s ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padS
 function busy(on) {
   FOUND.forEach(k => { el(k).inert = on; });
   $('spin').hidden = !on;
+  swap.disabled = on;
 }
 async function find() {
   const n = ++asked;
   busy(true);
   try { await search(n); } finally { if (n === asked) busy(false); }
 }
+// The song's tags and length, read here so that the search does not have to upload it
+let read = {};
+async function readSong(file) {
+  if (read.file !== file) {
+    read = {file, info: import('./music-metadata.js')
+      .then(m => m.parseBlob(file, {duration: true, skipCovers: true}))
+      .then(m => ({tag_artist: m.common.artist, tag_title: m.common.title, duration: m.format.duration}))
+      .catch(() => ({}))};  // an unreadable file still has a name to search by
+  }
+  return {filename: file.name, ...await read.info};
+}
 async function search(n) {
   const fd = new FormData(), file = el('audio').files[0];
   for (const k of ['title', 'artist']) if (!el(k).dataset.auto) fd.append(k, el(k).value);
-  if (file) fd.append('audio', file);
   list.hidden = true;
   msg.textContent = '';
+  if (file) for (const [k, v] of Object.entries(await readSong(file))) if (v) fd.append(k, v);
+  if (n !== asked) return;
   let r, j;
   try {
     r = await fetch('lyrics/search', {method: 'POST', body: fd, headers: headers()});
@@ -39,6 +56,7 @@ async function search(n) {
   if (!r.ok) { msg.textContent = 'Lyric search failed: ' + (j.detail || r.status); return; }
   fill('title', j.title);
   fill('artist', j.artist);
+  if (j.guessed) swap.hidden = false;
   matches = j.matches;
   if (!matches.length) {
     msg.textContent = j.title ? 'No lyrics found.' : 'No title to search for.';
@@ -72,10 +90,20 @@ list.onchange = e => {
   else { el('lyrics').value = own; delete el('lyrics').dataset.auto; }
 };
 $('find').onclick = find;
+// the two swapped count as typed: they are searched for as they are, and the button stays to swap back
+swap.onclick = () => {
+  const title = el('title'), artist = el('artist'), lyrics = el('lyrics');
+  [title.value, artist.value] = [artist.value, title.value];
+  delete title.dataset.auto;
+  delete artist.dataset.auto;
+  if (lyrics.dataset.auto) { lyrics.value = ''; delete lyrics.dataset.auto; }  // they were the other order's
+  find();
+};
 
 // ------------------------------------------------- the song
 el('audio').onchange = () => {
   $('songname').textContent = el('audio').files[0]?.name || 'Choose a song';
+  swap.hidden = true;
   FOUND.forEach(k => { if (el(k).dataset.auto) { el(k).value = ''; delete el(k).dataset.auto; } });
   if (el('audio').files[0]) find();
 };

@@ -1,6 +1,8 @@
 import shutil
 import subprocess
 
+import urllib.error
+
 import pytest
 
 from karaoke import finder, media
@@ -26,7 +28,7 @@ from karaoke import finder, media
      ("Simple Minds", "Don't You (Forget About Me)")),
 ])
 def test_guess(tags, filename, expected):
-    assert finder.guess(tags, filename) == expected
+    assert finder.guess(tags, filename)[:2] == expected
 
 
 def entry(lyrics="la la", duration=200.0, **extra):
@@ -74,3 +76,47 @@ def test_probe_tags(tmp_path, ext):
                     "-metadata", "artist=Band", str(p)], check=True)
     tags = media.probe_tags(p)
     assert (tags["title"], tags["artist"]) == ("Song", "Band")
+
+
+@pytest.mark.parametrize("tags, filename, expected", [
+    ({}, "Band - Song.mp3", ("Band", "Song", True)),
+    ({"title": "Band - Song (Official Video)"}, "x.mp3", ("Band", "Song", True)),
+    ({"artist": "Band", "title": "Band - Song"}, "x.mp3", ("Band", "Song", False)),
+    ({"artist": "Band", "title": "Song - Band"}, "x.mp3", ("Band", "Song", False)),
+    ({"artist": "Band"}, "Song - Band.mp3", ("Band", "Song", False)),
+    ({"artist": "Band", "title": "Song"}, "x.mp3", ("Band", "Song", False)),
+    ({}, "Song.mp3", ("", "Song", False)),
+])
+def test_guess_says_when_the_order_is_only_the_text_s(tags, filename, expected):
+    assert finder.guess(tags, filename) == expected
+
+
+@pytest.mark.parametrize("given, swapped, expected", [(1, 3, ("Song", "Band")), (3, 1, ("Band", "Song")),
+                                                      (2, 2, ("Band", "Song"))])
+def test_either_order_takes_the_one_with_more_results_and_asks_each_once(given, swapped, expected):
+    asked = []
+
+    def fetch(params):
+        asked.append(params)
+        n = given if params["artist_name"] == "Band" else swapped
+        return [{"trackName": params["track_name"], "artistName": params["artist_name"], "plainLyrics": "la"}] * n
+
+    artist, title, again = finder.either_order("Band", "Song", fetch)
+    assert (artist, title) == expected
+    assert finder.search(artist, title, fetch=again)[0]["artist"] == expected[0]
+    assert len(asked) == 2
+
+
+def test_a_429_is_waited_out(monkeypatch):
+    calls = []
+
+    def refuse(req, timeout):
+        calls.append(req)
+        raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {"Retry-After": "30"}, None)
+
+    monkeypatch.setattr(finder, "_wait_until", 0.0)
+    monkeypatch.setattr(finder.urllib.request, "urlopen", refuse)
+    for _ in range(2):
+        with pytest.raises(finder.FinderError, match="try again in 30 s"):
+            finder._get({"q": "x"})
+    assert len(calls) == 1

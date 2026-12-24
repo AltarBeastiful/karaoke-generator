@@ -39,7 +39,7 @@ karaoke = "karaoke.cli:main"
 include = ["karaoke*"]
 
 [tool.setuptools.package-data]
-karaoke = ["player/*", "pages/*", "pages/fonts/*", "backgrounds/*"]
+karaoke = ["player/*", "pages/*", "pages/fonts/*", "pages/vendor/*", "backgrounds/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
