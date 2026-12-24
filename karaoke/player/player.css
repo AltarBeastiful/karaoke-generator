@@ -55,7 +55,12 @@
  #pending[hidden],#pending [hidden],.edit #pending,#preview-status:empty{display:none}
  #preview-status a{color:var(--hi)}
  body:has(#pending:not([hidden])) #info{visibility:hidden}
- #tap,#tap-line,#move-here,#speeds{grid-column:1/-1} #speeds{display:flex;gap:6px} #speeds button{flex:1}
+ #tap,#tap-line,#move-here,#speeds{grid-column:1/-1}
+ /* the playback speed: its name, then the three joined as one switch with the one in use filled */
+ #speeds{display:flex;align-items:center} #speeds span{margin-right:8px} #speeds button{flex:1;border-radius:0}
+ #speeds button+button{border-left:0} #speeds button:first-of-type{border-radius:6px 0 0 6px}
+ #speeds button:last-of-type{border-radius:0 6px 6px 0}
+ #speeds [aria-pressed=true]{background:var(--hi);color:#100a18}
  #tools label{display:block;margin-top:8px}
  #status{display:block} #status:not(:empty){margin-top:8px} #status a{color:var(--hi)}
  #actions{display:none}
@@ -166,11 +171,10 @@
  }
  /* a phone held upright: the count, without its last words, shares the row of the flagged words */
  @media (max-width:500px){ #tools #flags{flex:1 1 0;min-width:5em;line-height:1.2} #count .long{display:none}
-  #wave-switch span{display:none} #wave-switch{text-transform:capitalize} }
+  #speeds span,#wave-switch span{display:none} #wave-switch{text-transform:capitalize} }
  /* a very narrow one: the flagged words leave theirs out too */
  @media (max-width:359px){
   #tools{padding:8px;margin:0 -12px 12px;column-gap:4px}
-  #speeds{gap:4px}
   #tools #flags{min-width:min-content}
   #tools #flags,#tools #count{font-size:12px}
   #tools #count{padding:6px 7px}
@@ -187,7 +191,7 @@
   #tools #timeline{row-gap:4px}
   /* one row for the sound and the unsaved count: "Sound wave" is cut to "Wave", and the flagged words get a
      thin row of their own, after that one */
-  #tools{column-gap:3px;row-gap:5px} #tools #speeds{gap:1px}
+  #tools{column-gap:3px;row-gap:5px}
   #tools #vocals,#tools #wave-switch,#tools #count{padding:0 5px;font-size:12px}
   #tools #speeds button{min-width:32px;padding:0 3px}
   #wave-switch span{display:none} #wave-switch{text-transform:capitalize}

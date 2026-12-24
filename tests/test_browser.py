@@ -416,7 +416,7 @@ def expect_filled(locator, percent):
 def test_words_in_the_edit_list_fill_as_long_as_they_are_sung(serve, page):
     edit(page, serve(flagged_doc()))  # "there" is flagged; it is sung from 4.5 s to 4.9 s
     word(page, "there").click()
-    page.get_by_role("button", name="½×").click()
+    page.get_by_role("button", name="50%").click()
     seek(page, 4.6)
     expect_filled(word(page, "there"), 25)
     expect_filled(word(page, "hello"), 100)
@@ -695,13 +695,13 @@ def test_switching_tracks_while_paused_stays_paused_in_place(serve, page):
 def test_half_and_three_quarter_speed_keep_the_pitch(serve, page):
     edit(page, serve())
     play(page)
-    for name, rate in (("½×", 0.5), ("¾×", 0.75), ("1×", 1.0)):
+    for name, rate in (("50%", 0.5), ("75%", 0.75), ("100%", 1.0)):
         button = page.get_by_role("button", name=name, exact=True)
         button.click()
         expect(button).to_have_attribute("aria-pressed", "true")
         assert audio(page)["rate"] == rate
         assert audio(page)["keeps_pitch"]
-    page.get_by_role("button", name="½×").click()
+    page.get_by_role("button", name="50%").click()
     toggle = page.locator("#toggle")
     toggle.click()  # the preview always plays at full speed
     expect_track(page, "instrumental.wav")
@@ -1078,7 +1078,7 @@ def correction(page):
 def test_the_correction_is_listeners_time_so_it_shrinks_at_half_speed(serve, page):
     app = serve()
     edit(page, app)
-    page.get_by_role("button", name="½×").click()
+    page.get_by_role("button", name="50%").click()
     word(page, "there").click()
     tap_at(page, 4.8)
     save(page)
@@ -1160,7 +1160,7 @@ def region(page, name):
 def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, page):
     edit(page, serve(long_doc()))
     for name, controls in (("Selected word", ("Start word now", "Start line now", "Line earlier", "Line later")),
-                           ("Playback", ("Replay line", "Vocals", "1×")),
+                           ("Playback", ("Replay line", "Vocals", "100%")),
                            ("To check", ("Next flagged", "Pin")),
                            ("Unsaved changes", ("Undo", "Save"))):
         expect(region(page, name).get_by_role("heading", name=name)).to_be_visible()
@@ -3261,6 +3261,7 @@ def test_a_press_that_does_not_move_plays_from_that_moment_and_selects_a_block(s
     button(page, "Zoom out").click(click_count=2)  # 16 s: the first two lines are in view
     expect(page.locator("#track .block").filter(has_text="hello")).to_be_visible()
     before = x_of(page, 4.0)
+    play(page)
     page.mouse.click(x_of(page, 6.0), track_y(page))  # between "friend" and "sing"
     expect_playing_from(page, 6.0)
     expect(selected(page)).to_have_text("Select a word to fix its timing.")
@@ -3271,6 +3272,17 @@ def test_a_press_that_does_not_move_plays_from_that_moment_and_selects_a_block(s
     page.mouse.click(x_of(page, 7.3), track_y(page))  # on the selected block too
     expect_playing_from(page, 7.3)
     expect(button(page, "Undo")).to_be_disabled()
+
+
+def test_a_press_leaves_a_paused_song_paused_at_that_moment(serve, page):
+    edit(page, serve())
+    button(page, "Zoom out").click(click_count=2)
+    page.wait_for_function("document.querySelector('#au').readyState > 0")
+    page.mouse.click(x_of(page, 7.2), track_y(page))  # on "along"
+    expect(selected(page)).to_have_text("along: 7.00 s")
+    page.wait_for_timeout(300)
+    at, paused = playback(page)
+    assert at == pytest.approx(7.2, abs=0.1) and paused
 
 
 def test_ctrl_and_the_wheel_zoom_keeping_the_moment_under_the_pointer(serve, page):
@@ -3340,6 +3352,7 @@ def test_with_the_wave_hidden_the_timeline_still_scrolls_and_plays(serve, page):
     edit(page, serve())
     button(page, "Sound wave").click()
     button(page, "Zoom out").click(click_count=2)
+    play(page)
     page.mouse.click(x_of(page, 6.0), track_y(page))
     expect_playing_from(page, 6.0)
     before = x_of(page, 4.0)
@@ -3360,7 +3373,7 @@ def fingers(page):
 
 
 @pytest.mark.parametrize("size", [(390, 844), (320, 568), (844, 390)], ids=["upright", "small", "sideways"])
-def test_on_a_phone_a_swipe_scrolls_a_pinch_zooms_and_a_tap_plays(serve, phone, size):
+def test_on_a_phone_a_swipe_scrolls_a_pinch_zooms_and_a_tap_moves_the_playhead(serve, phone, size):
     phone.set_viewport_size({"width": size[0], "height": size[1]})
     edit(phone, serve())
     finger = fingers(phone)
@@ -3393,7 +3406,8 @@ def test_on_a_phone_a_swipe_scrolls_a_pinch_zooms_and_a_tap_plays(serve, phone, 
 
     phone.touchscreen.tap(x_of(phone, 5.2), y)  # on "my"
     expect(selected(phone)).to_have_text("my: 5.00 s")
-    expect_playing_from(phone, 5.15)
+    at, paused = playback(phone)
+    assert at == pytest.approx(5.2, abs=0.1) and paused
 
 
 def block_of(page, text):

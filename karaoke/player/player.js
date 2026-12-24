@@ -616,12 +616,11 @@ function scrollView(px) {
   drawTimeline();
 }
 
-// play from the moment at `x`, selecting `w` if that is on its block; the view stays where it is
-function playAt(x, w) {
+// put the playhead at the moment at `x`, playing on or staying paused, and select `w` if that is on its block; the view stays where it is
+function seekAt(x, w) {
   au.currentTime = Math.max(0, Math.min(timeAt(x), doc.duration));
   follow = true;
   held = false;
-  au.play().catch(() => {});
   if (!w) return;
   if (w !== selected) anchor = 'start';
   selected = viewOf = w;
@@ -679,7 +678,7 @@ function liftFromTrack(e, cancelled) {
   const {moved, word} = press;
   press = null;
   if (drag?.edge === 'word') dropWord(cancelled);
-  else if (!cancelled && !moved) playAt(e.clientX, word);
+  else if (!cancelled && !moved) seekAt(e.clientX, word);
 }
 
 // Take the word whose block is pressed: its start follows the pointer, pushing the words in its way.
@@ -795,7 +794,7 @@ function drop(cancelled, x) {
     remember([[w, before]]);
     replay(false);
   } else if (!moved) {
-    playAt(x);
+    seekAt(x);
   }
   show();
 }
@@ -1324,7 +1323,7 @@ function sound() {
   load(editing && vocals ? C.mix : C.audio);
   au.playbackRate = au.defaultPlaybackRate = editing ? speed : 1;
   $('vocals').setAttribute('aria-pressed', vocals);
-  for (const b of $('speeds').children) b.setAttribute('aria-pressed', +b.dataset.rate === speed);
+  for (const b of $('speeds').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.rate === speed);
 }
 
 // When the song reaches another line, bring it into view in the list, unless it is there already.
@@ -1370,7 +1369,7 @@ $('wave-switch').onclick = () => {
 };
 // the track's size varies with the screen, and it has none while the preview is shown
 new ResizeObserver(drawWave).observe($('track'));
-for (const b of $('speeds').children) b.onclick = () => { speed = +b.dataset.rate; sound(); };
+for (const b of $('speeds').querySelectorAll('button')) b.onclick = () => { speed = +b.dataset.rate; sound(); };
 au.preservesPitch = true;
 function setCorrection(value) {
   const n = parseFloat(value);

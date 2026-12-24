@@ -128,7 +128,7 @@ This builds on the timing editor and its redesign. Their specs still hold where 
 
 - The timeline is shown whenever edit mode is on. It is no longer tied to a selected word, though the start and end controls still are.
 - The zoom steps run from about 30 s to 1 s. It is still drawn by the page's own code, with no added library.
-- A press that does not move is a click (play from there, and select if on a block). A press that moves is a drag: on the background it scrolls, on a block it moves the word, on an edge of the selected block it sets the start or end as today.
+- A press that does not move is a click (move the playhead there, without starting a paused song, and select if on a block; changed after first use, 2026-12-24, overriding story 16). A press that moves is a drag: on the background it scrolls, on a block it moves the word, on an edge of the selected block it sets the start or end as today.
 
 **Moving and pinning**
 
