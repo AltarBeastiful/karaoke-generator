@@ -38,5 +38,6 @@ The script runs the `slow` end-to-end path, so it is run by hand, not in CI. Its
 | vocal track only | 0.053 s | 0.78 s | 75.1% | 88.7% |
 | with the whole song at 0.15, starts 20 ms early | 0.046 s | 0.47 s | 79.8% | 91.3% |
 | the same, then the AI review | 0.045 s | 0.39 s | 81.6% | 93.4% |
+| vocals, and vocals slowed to 75% at 0.4, in place of the whole song (no AI) | 0.044 s | 0.39 s | 82.0% | 93.7% |
 
 Tried and dropped: snapping starts to pause ends, temperature, blank bias, no pause penalty.

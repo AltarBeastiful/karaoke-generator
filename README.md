@@ -16,7 +16,7 @@ It runs as a small web API (FastAPI) or from the command line. You supply the au
 | Decode the upload | no | ffmpeg |
 | Separate vocals / instrumental | **yes** | [Demucs](https://github.com/facebookresearch/demucs) `htdemucs`, or a RoFormer model [you choose](#separation-models) |
 | Find pauses in the singing | no | level threshold on the vocal stem (`karaoke/vad.py`) |
-| Time every word | **yes, partly** | Meta's MMS forced-alignment model (torchaudio) gives per-frame letter probabilities for the vocal track and, at a small weight, for the whole song; a CTC Viterbi pass (`karaoke/align.py`, plain numpy) places the known letters over the whole song |
+| Time every word | **yes, partly** | Meta's MMS forced-alignment model (torchaudio) gives per-frame letter probabilities for the vocal track, heard once as it is and once slowed down; a CTC Viterbi pass (`karaoke/align.py`, plain numpy) places the known letters over the whole song |
 | Timing rules | no | words don't straddle pauses, a word fills for as long as it is held (until the next pause or the next word), line splitting, sections (`karaoke/align.py`, `karaoke/timing.py`) |
 | Tidy the lyrics split, check flagged words | **optional LLM**, off by default | any CLI that reads a prompt on stdin (default: headless Claude Code) — see below |
 | Subtitles, background, video | no | `karaoke/subtitles.py`, `karaoke/media.py`, ffmpeg + libass |
@@ -134,7 +134,7 @@ Each full run also writes `making.json` beside the timing document: the app vers
 
 The aligner is a speech model applied to singing. On the test song every word was within about 0.1 s of a hand-checked timing except one, which came out 0.25–0.5 s off depending on the run and was **not** flagged. Preview in `/player`, fix such words in `timing.json`, `PUT` it back.
 
-`scripts/benchmark.py` measures word starts on 20 songs with hand-made times (the English part of JamendoLyrics). Averaged over the songs, 80% of words start within 0.1 s and 91% within 0.3 s; the worst song has 69% within 0.3 s, so loud or layered singing still needs the editor.
+`scripts/benchmark.py` measures word starts on 20 songs with hand-made times (the English part of JamendoLyrics). Averaged over the songs, 82% of words start within 0.1 s and 94% within 0.3 s; the worst song has 72% within 0.3 s, so loud or layered singing still needs the editor.
 
 ## Fixing timing in the browser
 

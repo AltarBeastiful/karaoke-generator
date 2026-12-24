@@ -61,18 +61,17 @@ def prepare(model: str) -> None:
     for n in names():
         d = DIR / "songs" / n
         d.mkdir(parents=True, exist_ok=True)
-        if (d / "mix.npy").exists():
+        if (d / "slow.npy").exists():
             continue
         song = d / "song.wav"
         duration = media.decode(DIR / "mp3" / f"{n}.mp3", song, 900)
-        instrumental, vocals = separate.separate(song, DIR / "stems", model)
+        _, vocals = separate.separate(song, DIR / "stems", model)
         import soundfile as sf
 
         audio, sr = sf.read(vocals, dtype="float32")
         np.save(d / "vocals.npy", align.emissions(audio, sr))
         (d / "info.json").write_text(json.dumps({"duration": duration, "pauses": vad.pauses(audio, sr)}))
-        backing, sr = sf.read(instrumental, dtype="float32")
-        np.save(d / "mix.npy", align.emissions(audio + backing, sr))  # the song, as the aligner makes it
+        np.save(d / "slow.npy", align.emissions(audio, round(sr * align.SLOW)))  # as the aligner hears it
         print(n, flush=True)
 
 
@@ -93,11 +92,10 @@ def aligned(name: str) -> list[float]:
     d = DIR / "songs" / name
     info = json.loads((d / "info.json").read_text())
     pauses = [tuple(p) for p in info["pauses"]]
-    emitted = iter([np.load(d / "vocals.npy"), np.load(d / "mix.npy")])
+    emitted = iter([np.load(d / "vocals.npy"), np.load(d / "slow.npy")])
     heard, align.emissions = align.emissions, lambda *a, **k: next(emitted)
-    silent = np.zeros(1)  # the model's output is saved: no audio is heard again
     try:
-        words = align.align(silent, 0, lines_of(name), pauses, backing=silent)
+        words = align.align(None, 1, lines_of(name), pauses)  # the model's output is saved: no audio is heard
     finally:
         align.emissions = heard
     doc = timing.build(lines_of(name), words, pauses, info["duration"])
@@ -132,7 +130,7 @@ def main() -> None:
     elif a.step == "prepare":
         prepare(a.model)
     else:
-        results = {n: measure(aligned(n), reference(n)) for n in names() if (DIR / "songs" / n / "mix.npy").exists()}
+        results = {n: measure(aligned(n), reference(n)) for n in names() if (DIR / "songs" / n / "slow.npy").exists()}
         if a.json:
             a.json.write_text(json.dumps(results, indent=1))
         report(results)

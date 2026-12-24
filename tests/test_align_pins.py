@@ -72,13 +72,13 @@ def test_pins_closer_than_a_word_is_long_are_no_error_with_nothing_to_place_betw
     assert starts("abcdabcd a", pins={0: 2.0, 1: 2.04}) == [[2.0, 2.04]]
 
 
-def test_a_letter_the_vocals_hide_is_found_in_the_whole_song_and_starts_are_moved_early(monkeypatch):
+def test_a_letter_missed_at_full_speed_is_found_slowed_down_and_starts_are_moved_early(monkeypatch):
     silence = np.zeros(500, dtype=int)
-    letter = silence.copy()
-    letter[150:155] = VOCAB["a"]
-    heard = iter([emissions_for(silence), emissions_for(letter)])  # the vocals, then the whole song
+    letter = np.zeros(round(500 / align.SLOW), dtype=int)
+    frame = round(150 / align.SLOW)  # the same moment in the longer audio
+    letter[frame:frame + 7] = VOCAB["a"]
+    heard = iter([emissions_for(silence), emissions_for(letter)])  # at its own speed, then slowed
     monkeypatch.setattr(align, "vocab", lambda: VOCAB)
     monkeypatch.setattr(align, "emissions", lambda audio, sr, report=None: next(heard))
-    audio = np.zeros(16000, dtype="float32")
-    [[word]] = align.align(audio, 16000, parse("a"), backing=audio)
-    assert word.start == round(3.0 - align.EARLY_S, 3)
+    [[word]] = align.align(np.zeros(16000, dtype="float32"), 16000, parse("a"))
+    assert word.start == pytest.approx(3.0 - align.EARLY_S, abs=0.021)

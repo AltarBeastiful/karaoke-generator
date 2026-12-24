@@ -90,7 +90,7 @@ def test_a_full_run_reports_each_step_and_the_fractions_the_models_give(tmp_path
         report(0.5)
         return write_audio(cache / "inst.wav"), write_audio(cache / "voc.wav")
 
-    def aligned(vocals, sr, lines, pauses, report=None, backing=None):
+    def aligned(vocals, sr, lines, pauses, report=None):
         report(0.25)
         return [[align.TimedWord(w.text, 1.0 + 2 * i + j, 1.4 + 2 * i + j, 0.9) for j, w in enumerate(ln.words)]
                 for i, ln in enumerate(lines)]
