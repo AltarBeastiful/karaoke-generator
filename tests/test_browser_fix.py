@@ -39,6 +39,8 @@ def test_marked_words_move_are_pinned_and_compared_and_the_rest_stay_marked(serv
     expect(button(page, "Unpin")).to_be_visible()
     expect(marked(page)).to_have_text(["my"])
     expect(names(page)).to_have_text(["Re-timed", "Mine"])
+    expect(page.locator("#summary")).to_have_text("1 word moved on 1 line, 0 by more than 0.5 s.")
+    expect(page.locator("#changes li")).to_have_count(0)  # the summary stands in for an entry
     assert app.words()[0][1][0] == 4.5  # nothing stored
     assert app.aligner.asked == []
 
@@ -114,8 +116,8 @@ def test_a_page_reloaded_while_it_runs_takes_the_result_and_marks_what_did_not_m
     mark(page, "there", "my")
     ai.fixes([1, 4.7])
     ai.hold()
-    fix_button(page).click()
-    expect(status(page)).to_contain_text("Fixing marked words")
+    with page.expect_response(lambda r: r.request.method == "POST" and "/align" in r.url):  # it has the request
+        fix_button(page).click()
     page.on("dialog", lambda d: d.accept())  # it warns before leaving
     page.reload()
     button(page, "Edit timing").click()
