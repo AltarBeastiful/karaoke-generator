@@ -1,6 +1,6 @@
 # Comparing a re-time, and having the AI fix marked words
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 

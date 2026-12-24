@@ -6,13 +6,17 @@ Spec: [../spec.md](../spec.md)
 
 **Blocked by:** 02, 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Only marked words move; other changes in the answer are dropped, as are moves that break word order or land in a pause
-- [ ] It works on a karaoke made without the AI review option
-- [ ] Moved words are pinned and unmarked; switching their line back removes that pin
-- [ ] Marked words that did not move stay marked, with a message to use Move here, then Align again
-- [ ] While it runs this is shown and it can be cancelled, as Align again
-- [ ] When the AI cannot be reached the page says why and nothing changes
-- [ ] Align again behaves as before
-- [ ] API tests with a stand-in AI command and browser tests cover the above
+- [x] Only marked words move; other changes in the answer are dropped, as are moves that break word order or land in a pause
+- [x] It works on a karaoke made without the AI review option
+- [x] Moved words are pinned and unmarked; switching their line back removes that pin
+- [x] Marked words that did not move stay marked, with a message to use Move here, then Align again
+- [x] While it runs this is shown and it can be cancelled, as Align again
+- [x] When the AI cannot be reached the page says why and nothing changes
+- [x] Align again behaves as before
+- [x] API tests with a stand-in AI command and browser tests cover the above
+
+## Answer
+
+Built on branch `alignment-fixing` and merged into `main`, with the code review fixes in 28c8c0c.
