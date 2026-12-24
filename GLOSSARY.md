@@ -39,8 +39,20 @@ A word whose timing a person should check. It stops being flagged once someone h
 _Avoid_: Error, wrong word (it may well be right)
 
 **Pinned word**:
-A word whose start a person has placed on purpose, by tapping it or sending it to the playhead, or has confirmed as right. Moving it by dragging or nudging does not pin it. Aligning the lyrics again leaves it where it is and places the other words around it.
+A word whose start a person has placed on purpose, by tapping it or sending it to the playhead, or has confirmed as right, or had the AI fix after marking it. Moving it by dragging or nudging does not pin it. Aligning the lyrics again leaves it where it is and places the other words around it.
 _Avoid_: Anchor, locked word, checked word
+
+**Marked word**:
+A word a person has said is wrong, for the AI to retime. Only a person marks one, whereas a flagged word is the app's own doubt.
+_Avoid_: Flagged word, wrong word
+
+**Re-time**:
+One run that moves many words at once: aligning the lyrics again, or having the AI fix the marked words.
+_Avoid_: Realign (that is only the first of the two)
+
+**Version**:
+One of the three timings of a line that can be compared after a re-time: Saved (as last saved), Mine (just before the re-time) and Re-timed (as the re-time left it).
+_Avoid_: Before and after (there are three), revision
 
 **Unsaved change**:
 A word that was added or removed, or whose text, timing, or whether it was confirmed as right differs from what was last saved. A word counts once, however many times it was edited. When no word has changed, the same words divided otherwise into lines or sections count as one.

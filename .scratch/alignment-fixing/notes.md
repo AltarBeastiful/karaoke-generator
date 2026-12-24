@@ -1,0 +1,91 @@
+# Fixing alignment by hand: measurements and experiments
+
+Background to [spec.md](spec.md), which says what was agreed. The ideas list below is from before that.
+
+## Goal for the next session
+
+Some songs will always need hand fixing (loud, layered or backing singing). Make that easy: the person should
+spend as few actions as possible to get a song right.
+
+## Where things stand (2026-12-24)
+
+### Aligner
+
+| State | Change | median | mean | within 0.1 s | within 0.3 s | worst song, 0.3 s |
+|---|---|---|---|---|---|---|
+| before this session | vocal track only | 0.053 s | 0.78 s | 75.1% | 88.7% | 63% |
+| earlier this session (`a84fbbc`) | plus the whole song at 0.15, starts 20 ms early | 0.046 s | 0.47 s | 79.8% | 91.3% | 69% |
+| deployed, then AI review | | 0.045 s | 0.39 s | 81.6% | 93.4% | 69% |
+| **deployed** (`271fcf5`) | the whole-song listen replaced by the vocals slowed to 75% at 0.4 | 0.044 s | 0.39 s | 82.0% | 93.7% | 72% |
+
+Averages over the 20 English JamendoLyrics songs, word starts against hand-made times.
+
+To do:
+- [x] Deployed 2026-12-24.
+- [ ] Time it on the server (2 cores). The slowed pass is 1.33 times as long as a normal one, so expect about
+  17% longer than `a84fbbc`. Not measured.
+
+With the AI review on top of the slowed listen: median 0.043 s, mean 0.33 s, within 0.1 s 83.0%, within 0.3 s
+94.7%. Within 0.3 s, against before this session: 16 songs better, 2 the same, 2 worse (HILA 94.1 to 93.2%, Tom
+Orlando 94.2 to 93.8%).
+
+The person's song ("In This River", 180 words, against a reference rebuilt from repeated lines and not checked by
+ear), words within 0.3 s: 156 before this session, 168 deployed, 176 with the slowed listen, 178 with the AI review.
+
+Also done: the AI timing review now sees the whole song and also runs on **Align again**; `scripts/benchmark.py`
+(`fetch`, `prepare`, `score`) measures accuracy. Its saved data predates the slowed listen except `slow.npy`.
+
+### What fails
+
+- The model mostly fails where it cannot hear the words: backing syllables, repeated refrains, heavy choruses.
+  Accuracy goes with the model's confidence (rank correlation +0.75), hardly with tempo or words per second.
+- Small offsets (0.15 to 0.5 s) are visible on the spectrogram, but the AI review gets numbers only, no audio.
+
+### Experiments on fixing
+
+**Pins** (simulated on 20 songs, pinning the true start of the worst line's first word, then Align again):
+
+| pins | 0 | 1 | 3 | 5 | 10 |
+|---|---|---|---|---|---|
+| within 0.3 s | 91.3% | 91.8% | 94.2% | 95.0% | 95.4% |
+
+**Flag, then the AI retimes** (5 songs; the prompt gets the flagged lines with loudness and sound-change curves
+of the vocals every 40 ms; flags taken from the reference, so kinder than a person's):
+
+| flagged | marked words fixed (within 0.15 s) | unmarked wrong words fixed | good words broken |
+|---|---|---|---|
+| every wrong word | 108 of 180 | none left unmarked | none: only flagged words could move |
+| worst word of each bad line | 57 of 97 | 3 of 83 | 22 of 429 |
+| a section's first word, when off | 7 of 9 | 0 of 43 | 3 of 178 |
+
+- With every wrong word flagged, offsets of 0.15 to 0.5 s: 97 of 132 fixed, median error 0.20 s to 0.06 s.
+  Above 0.5 s: 11 of 48. Those want a pin and Align again.
+- About $1 at API prices for the five songs, per run.
+- The person expects to flag mostly the first word of a section that is a bit off. The AI fixes what is marked
+  and seldom its neighbours.
+
+**Tried, not worth it:** snapping starts to sound onsets (every detector and window broke more words than it
+fixed), snapping to pause ends, letting gaps absorb unlisted singing, decoder temperature and blank bias, the AI
+reading the curves with nothing flagged (26 fixed, 14 broken, five songs).
+
+## The editor today
+
+- A word is pinned by **Move here**, tapping `S` (word) or `L` (line), or `P`. Dragging and nudging do not pin,
+  so **Align again** moves those words back.
+- **Align again** keeps pinned words and re-times the rest. Flagging something as wrong does not exist.
+
+## Ideas to discuss (none built or agreed)
+
+- A "wrong" flag on words, a line or a section, and a button that has the AI retime only the flagged ones.
+- Flag several at once (select a stretch), since the AI seldom fixes unmarked words.
+- After the AI fixes a flagged word, pin it and align again, so its neighbours follow. Untested.
+- Point the person at low-confidence stretches, which no rule flags today.
+- Make dragging a word optionally pin it.
+- Keep the model's output per song, so Align again takes seconds.
+
+## Experiment scripts
+
+Not in the repository, in `~/.cache/karaoke-bench/` (run with `venv/bin/python`): `flagged.py` (all wrong words),
+`flagged2.py` (one per line), `flagged4.py` (section's first word), `curve.py` (nothing flagged), `pins.py`,
+`onset.py`, `tempo.py`. They start from the saved documents in `ai/` or from `mix.npy`, and were written against
+the aligner as deployed: those that call `align.align(..., backing=...)` need updating.
