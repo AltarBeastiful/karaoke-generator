@@ -68,6 +68,29 @@ of the vocals every 40 ms; flags taken from the reference, so kinder than a pers
 fixed), snapping to pause ends, letting gaps absorb unlisted singing, decoder temperature and blank bias, the AI
 reading the curves with nothing flagged (26 fixed, 14 broken, five songs).
 
+### Fix marked as shipped (2026-12-24)
+
+`karaoke.fix.fix_marked` (merge `7f5785d`) with `review.CommandLLM` (claude-sonnet-5-6), the worst word of each
+bad line marked on the same five songs from the same saved documents. One run, about $0.75 at API prices in 7
+calls (about $1.15 in the experiment).
+
+| | marked words fixed (within 0.15 s) | unmarked wrong words fixed | good words broken |
+|---|---|---|---|
+| experiment, other words free to move | 57 of 97 | 3 of 83 | 22 of 429 |
+| **shipped**, only marked words move | 67 of 97 | 0 (cannot move) | 0 (cannot move) |
+
+- Marked words within 0.3 s: 67 before, 75 after. Median error 0.23 s to 0.08 s. 78 came closer, 11 went further.
+- 6 marked words stayed where they were, all because the order or pause rule dropped the AI's move.
+- By song: HILA 13 of 19, Quentin_Hannappe 3 of 3, Avercage 18 of 31, Color_Out 18 of 28, Cortez 15 of 16.
+- The marks come from the reference, so every marked word really is wrong: kinder than a person's.
+- The gain over 57 is one run against one run, and the wording, the curves and the rules all differ from the
+  experiment's, so it does not say which of them made it.
+- **Bug found, not fixed:** `fix.curves` raises `ValueError` when 44.1 kHz vocals are a whole number of 40 ms
+  steps long (`n_fft` is odd, 5645, and the padding is one sample short). Quentin_Hannappe's are; it was measured
+  with the last sample dropped.
+- Script: `~/.cache/karaoke-bench/fix_marked.py`; marks, answers and new documents in `fixed/` beside it (it reads
+  those back instead of asking again).
+
 ## The editor today
 
 - A word is pinned by **Move here**, tapping `S` (word) or `L` (line), or `P`. Dragging and nudging do not pin,
