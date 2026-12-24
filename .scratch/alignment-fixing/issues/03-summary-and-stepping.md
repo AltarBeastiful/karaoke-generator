@@ -6,10 +6,14 @@ Spec: [../spec.md](../spec.md)
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The hint is shown by Align again
-- [ ] The summary gives words moved, lines touched and moves of more than 0.5 s
-- [ ] Previous change and Next change select the changed words and bring them into view
-- [ ] The "Aligned again" list entry is gone; other unsaved changes are listed as before, and Undo and Discard behave as before
-- [ ] Browser tests cover the summary and the buttons
+- [x] The hint is shown by Align again
+- [x] The summary gives words moved, lines touched and moves of more than 0.5 s
+- [x] Previous change and Next change select the changed words and bring them into view
+- [x] The "Aligned again" list entry is gone; other unsaved changes are listed as before, and Undo and Discard behave as before
+- [x] Browser tests cover the summary and the buttons
+
+## Answer
+
+Built on branch `alignment-fixing` and merged into `main`, with the code review fixes in 28c8c0c.

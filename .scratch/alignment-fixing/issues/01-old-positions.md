@@ -6,12 +6,16 @@ Spec: [../spec.md](../spec.md)
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] After a re-time, the Re-timed row and any row that differs from it are shown and named; identical rows are not
-- [ ] Words are matched across versions by their earlier selves, also when the re-time divides lines differently
-- [ ] All rows share one sound wave, and the timeline takes a list of rows so that more waves can be tried later
-- [ ] On a phone the extra rows cost little height and the timeline stays usable
-- [ ] The gear icon hides the Saved or Mine row, and the browser remembers it
-- [ ] The rows stay until Save, Discard or the next re-time, which compares against what there was just before it
-- [ ] Browser tests with the stubbed aligner cover the rows and the settings
+- [x] After a re-time, the Re-timed row and any row that differs from it are shown and named; identical rows are not
+- [x] Words are matched across versions by their earlier selves, also when the re-time divides lines differently
+- [x] All rows share one sound wave, and the timeline takes a list of rows so that more waves can be tried later
+- [x] On a phone the extra rows cost little height and the timeline stays usable
+- [x] The gear icon hides the Saved or Mine row, and the browser remembers it
+- [x] The rows stay until Save, Discard or the next re-time, which compares against what there was just before it
+- [x] Browser tests with the stubbed aligner cover the rows and the settings
+
+## Answer
+
+Built on branch `alignment-fixing` and merged into `main`, with the code review fixes in 28c8c0c.

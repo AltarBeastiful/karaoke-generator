@@ -6,8 +6,12 @@ Spec: [../spec.md](../spec.md)
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Recorded in notes.md: marked words fixed (within 0.15 s) out of those marked, good words broken, and the cost of the run
-- [ ] The shipped prompt and rules are what was measured, not a copy of them
-- [ ] The result is compared with the 57 of 97 measured earlier with other words free to move
+- [x] Recorded in notes.md: marked words fixed (within 0.15 s) out of those marked, good words broken, and the cost of the run
+- [x] The shipped prompt and rules are what was measured, not a copy of them
+- [x] The result is compared with the 57 of 97 measured earlier with other words free to move
+
+## Answer
+
+Measured in 11b820a, recorded in [../notes.md](../notes.md): 67 of 97 marked words fixed, no good word broken, $0.75.

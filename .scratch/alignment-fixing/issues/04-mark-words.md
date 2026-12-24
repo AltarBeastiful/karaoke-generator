@@ -6,11 +6,15 @@ Spec: [../spec.md](../spec.md)
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The button and W mark and unmark the selected word, and W is in the keyboard controls list
-- [ ] Shift-click marks a stretch of words
-- [ ] Marked words are told apart from flagged words in the lyrics and on the timeline
-- [ ] Moving or pinning a word by hand clears its mark, and marking a pinned word unpins it
-- [ ] A mark is state of the page: not stored in the timing document and not an unsaved change
-- [ ] Browser tests cover marking and clearing
+- [x] The button and W mark and unmark the selected word, and W is in the keyboard controls list
+- [x] Shift-click marks a stretch of words
+- [x] Marked words are told apart from flagged words in the lyrics and on the timeline
+- [x] Moving or pinning a word by hand clears its mark, and marking a pinned word unpins it
+- [x] A mark is state of the page: not stored in the timing document and not an unsaved change
+- [x] Browser tests cover marking and clearing
+
+## Answer
+
+Built on branch `alignment-fixing` and merged into `main`, with the code review fixes in 28c8c0c.

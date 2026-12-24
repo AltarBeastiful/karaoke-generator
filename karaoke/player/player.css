@@ -33,13 +33,18 @@
  #tools h2{font:700 13px system-ui;margin:0 0 4px;opacity:.75}
  #tools .buttons{display:grid;grid-template-columns:1fr 1fr;gap:6px}
  #tools .buttons button{padding:6px 8px}
+/* in one row, with Cancel too: the panel has no height for a second */
+#tools #aligner .buttons{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:auto}
+#tools #aligner button{padding:6px 2px}
  #selected,#flags,#total{display:block;margin-bottom:6px;font-size:16px}
  /* the unsaved changes stay at the foot of the panel: how many there are is always on screen */
  #tools #unsaved{position:sticky;bottom:-6px;flex:1 1 0;padding-bottom:14px;background:#1a1030;display:grid;
- grid-template-columns:auto 1fr;grid-template-rows:auto minmax(76px,1fr) auto auto}
- #unsaved #changes,#unsaved .buttons,#unsaved #status{grid-column:1/-1}
+ grid-template-columns:auto 1fr;grid-template-rows:auto auto minmax(var(--list,76px),1fr) auto auto}
+ #tools #unsaved:has(#summary:not([hidden])){--list:20px}
+ #unsaved #retime,#unsaved #changes,#unsaved .buttons,#unsaved #status{grid-column:1/-1}
  /* the list's entries give it no height of their own: a long one would cover the parts above */
- #unsaved #changes{grid-row:2;contain:size} #unsaved .buttons{grid-row:3} #unsaved #status{grid-row:4}
+ #unsaved #retime{grid-row:2} #unsaved #changes{grid-row:3;contain:size}
+ #unsaved .buttons{grid-row:4} #unsaved #status{grid-row:5}
  #count{display:none}
  #unsaved h2{line-height:20px} #total{text-align:right;line-height:20px}
  #tools #total{font-size:14px}
@@ -56,13 +61,18 @@
  .line button.p{position:relative}
  .line button.p::before,.block.p::before,#block.p::before{content:'';position:absolute;top:2px;left:2px;
  width:6px;height:6px;border-radius:50%;background:#7dffb0;pointer-events:none}
+ /* a word marked as wrong: an amber cross and tint, apart from a flag's red dashes */
+ .line button.x{position:relative;background:#ffb02040}
+ .line button.x::after,.block.x::after,#block.x::after{content:'✕';position:absolute;top:0;right:1px;
+ content:'✕' / '';font:900 11px/1 system-ui;color:#ffb020;-webkit-text-fill-color:#ffb020;pointer-events:none}
+ .block.x{background:#ffb02059;border-color:#ffb020}
  /* in the preview: what is unsaved, above the picture */
  #pending{position:fixed;top:8px;left:8px;right:130px;z-index:1;display:flex;flex-wrap:wrap;align-items:center;
  justify-content:center;gap:4px 10px;font:14px system-ui}
  #pending[hidden],#pending [hidden],.edit #pending,#preview-status:empty{display:none}
  #preview-status a{color:var(--hi)}
  body:has(#pending:not([hidden])) #info{visibility:hidden}
- #tap,#tap-line,#move-here{grid-column:1/-1}
+ #tap,#tap-line{grid-column:1/-1}
  /* the playback speed: its name, then the three joined as one switch with the one in use filled */
  #speeds{display:flex;align-items:center} #speeds span{margin-right:8px} #speeds button{flex:1;border-radius:0}
  #speeds button+button{border-left:0} #speeds button:first-of-type{border-radius:6px 0 0 6px}
@@ -70,6 +80,16 @@
  #speeds [aria-pressed=true]{background:var(--hi);color:#100a18}
  #tools label{display:block;margin-top:8px}
  #status{display:block} #status:not(:empty){margin-top:8px} #status a{color:var(--hi)}
+ #align-hint,#summary{margin:6px 0 0;font-size:12px;line-height:1.3} #align-hint{color:#bcb8c6}
+ #summary[hidden],#stepper[hidden]{display:none!important}
+ /* what a re-time did, above the list of unsaved changes, which gives it some of its height */
+ #retime{display:flex;align-items:center;gap:8px} #retime #summary{flex:1;margin:0 0 4px}
+ #retime #stepper{display:flex;gap:4px;margin-bottom:4px} #retime #stepper button{padding:4px 10px}
+ /* in the panel, which has little height to spare, the hint shares the heading's row */
+ #tools #aligner{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px}
+ #tools #aligner>*{grid-column:1/-1}
+ #tools #aligner h2{grid-column:1} #tools #align-hint{grid-area:1/2;margin:0;text-align:right;font-size:11px;
+ line-height:17px}
  #actions{display:none}
  /* a button with a key: its name, then the key as a keycap */
  button[aria-keyshortcuts]{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left}
@@ -78,6 +98,7 @@
  /* above the panel's parts: what is heard and seen while editing, as icons, and the list of keys */
  #view{position:absolute;top:8px;left:14px;display:flex;gap:6px} #view button{width:30px;height:30px;padding:0}
  #view #vocals,#view #wave-switch,#timeline #replay{font-size:0}
+ #settings svg{display:block}
  button svg{display:none;width:18px;height:18px;margin:auto;fill:none;stroke:currentColor;stroke-width:2;
  stroke-linecap:round;stroke-linejoin:round}
  #view svg,#timeline #replay svg{display:block}
@@ -94,6 +115,13 @@
  #keys h2{font-size:16px;margin:0 0 14px}
  #keys dl{display:grid;grid-template-columns:auto 1fr;gap:10px 14px;align-items:baseline;margin:0 0 16px}
  #keys dd{margin:0}
+ #options{color:#fff;background:#1a1030;border:1px solid #4a3a6e;border-radius:10px;padding:20px 24px;
+ max-width:min(440px,calc(100vw - 32px));font:14px/1.4 system-ui}
+ #options::backdrop{background:#0c0a1ecc}
+ #options h2{font-size:16px;margin:0 0 8px} #options p{margin:0 0 8px;opacity:.75}
+ #options label{display:flex;align-items:center;gap:10px;min-height:44px}
+ #options input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--hi)}
+ #options form{display:flex;justify-content:flex-end} #options button{min-height:44px;min-width:88px}
  #lyrics{color:#fff;background:#1a1030;border:1px solid #4a3a6e;border-radius:10px;padding:16px;
  box-sizing:border-box;width:min(560px,calc(100vw - 24px));font:14px/1.4 system-ui}
  #lyrics::backdrop{background:#0c0a1ecc}
@@ -111,9 +139,11 @@
  .edge output{min-width:3.4em;text-align:center;font-variant-numeric:tabular-nums;font-weight:700;font-size:16px}
  .edge button{justify-content:center;min-width:52px;padding:5px 8px}
  #zoom-out{margin-left:auto} #zoom-out,#zoom-in{width:32px;padding:5px 0} #zoom{min-width:2.4em;text-align:center}
- #track{order:1;width:100%;height:64px;position:relative;overflow:hidden;background:#0c0a1e;
+ /* --n rows of old positions, each --row high, lie under the words as they are and add to the track's height */
+ #track{--row:16px;--base:64px;--old:calc(var(--n,0) * var(--row));height:calc(var(--base) + var(--old));
+ order:1;width:100%;position:relative;overflow:hidden;background:#0c0a1e;
  border-radius:6px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
- .block,#block{position:absolute;top:10px;bottom:10px;box-sizing:border-box;border-radius:4px;
+ .block,#block{position:absolute;top:10px;bottom:calc(10px + var(--old));box-sizing:border-box;border-radius:4px;
  font:600 13px system-ui;line-height:42px;white-space:pre;text-align:center}
  /* the sound wave of the vocals, behind the blocks: they let it through */
  #wave{position:absolute;inset:0;width:100%;height:100%;color:#8d79c4;pointer-events:none} #wave[hidden]{display:none}
@@ -135,7 +165,27 @@
  #edge-end{left:100%}
  #block #edge-end::after{left:0;border-left:0;border-radius:0 5px 5px 0;
  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 14' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2l4 5-4 5'/%3E%3C/svg%3E")}
+ /* where the words were: thinner blocks in the colour of their version, each row named at its left */
+ #old{position:absolute;left:0;right:0;bottom:4px;pointer-events:none}
+ #old .row{position:relative;height:var(--row);--of:#ffc24d} #old .row[data-row=saved]{--of:#5ad1ff}
+ #old .row[data-row=retimed]{--of:#7ee787}
+ .old{position:absolute;top:1px;bottom:1px;box-sizing:border-box;overflow:hidden;white-space:pre;text-align:center;
+ font:600 10px/1 system-ui;display:flex;align-items:center;justify-content:center;border-radius:3px;
+ border:1px solid color-mix(in srgb,var(--of) 60%,transparent);background:color-mix(in srgb,var(--of) 14%,transparent)}
+ .old.sel{border-color:var(--of);background:color-mix(in srgb,var(--of) 40%,transparent)}
+ .row-name{position:absolute;left:0;z-index:1;padding:0 4px;border-radius:0 3px 3px 0;background:#0c0a1ee6;
+ font:700 9px/10px system-ui;pointer-events:none}
+ .row-name[hidden]{display:none}
+ #now-name{top:0}
+ #old .row-name{top:50%;margin-top:-5px;color:var(--of)}
  #playhead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;pointer-events:none}
+ /* a changed line has its version's button at its far left, and under its words what else that would move */
+ /* not positioned, or it would be drawn over the sticky timeline when it scrolls under it */
+ .lyric.v{display:grid;grid-template-columns:68px 1fr 68px;column-gap:4px;align-items:start}
+ .lyric.v .version{grid-area:1/1;margin-top:6px} .lyric.v .line{grid-area:1/2} .lyric .also{grid-area:2/1/auto/4}
+ .lyric .version{min-height:32px;padding:2px;justify-content:center;font:700 11px system-ui;--of:#7ee787;color:var(--of)}
+ .lyric .version[data-version=mine]{--of:#ffc24d} .lyric .version[data-version=saved]{--of:#5ad1ff}
+ .lyric .also{display:block;text-align:center;font:12px system-ui;opacity:.75} .lyric .also:empty{display:none}
  #lines section{margin-bottom:28px} .line{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 6px;margin:6px 0}
  .line button{font:inherit;background:none;border-color:transparent;padding:2px 4px}
  .fill{background:linear-gradient(90deg,var(--hi) var(--fill,0%),#fff var(--fill,0%));
@@ -150,13 +200,14 @@
  @media (max-width:700px),(pointer:coarse){
   .edit #editor{display:block;padding:0 12px 190px}
   #lines{padding:0}
+  #tools{z-index:1}  /* or a disabled button scrolled under it is painted over it */
   #tools{display:flex;flex-flow:row wrap;align-items:center;gap:8px;height:auto;overflow:visible;border-radius:0;
    margin:0 -12px 12px;padding:8px 12px}
   #tools section:not(#timeline),#tools .buttons,#sound{display:contents}
   #tools h2,#view,kbd{display:none}
   #selected,#flags{display:inline;margin:0;font-size:14px}
   /* the count opens the list, and Discard with it */
-  #total,#changes,#discard{display:none}
+  #total,#changes,#discard,#retime{display:none}
   #tools #count{display:block}
   /* after Discard, and short enough to end above the buttons */
   #tools #changes{contain:none}
@@ -184,15 +235,17 @@
   .edge button:last-of-type{grid-column:3}
   #zoom{display:none}
   #zoom-out{grid-area:2/1;margin:0;width:auto} #zoom-in{grid-area:2/4;width:auto}
-  #track{grid-area:2/2/3/4;height:56px}
+  #track{--row:12px;--base:56px;grid-area:2/2/3/4}
   .block,#block{line-height:34px}
   #block i{width:24px}
   #correction{font-size:16px;width:4em}
-  #actions{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;position:fixed;left:0;right:0;bottom:0;
+  #actions{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;position:fixed;left:0;right:0;bottom:0;
    padding:8px 8px 70px;background:#1a1030}
   #actions button{display:block;text-align:center;grid-column:auto;min-height:52px;padding:2px;font-size:12px;line-height:1.15}
   /* six to a row leaves little room for names, hence their size; this one stands out */
   #actions #play{grid-column:span 2;min-width:0;margin:0;font-size:18px}
+  /* seven columns: two rows of them, with this one as wide as two below Play's */
+  #actions #wrong{grid-column:span 2}
   /* how a save is going: a line of its own under the buttons, ending under Save */
   #actions #status{grid-column:1/-1;margin:0;text-align:right;font:13px/1.3 system-ui}
   /* room for it under the lyrics */
@@ -200,6 +253,9 @@
   .edit audio{bottom:8px;left:8px;width:calc(100% - 16px)}
   #aligner h2{display:none} #aligner .buttons{display:flex;justify-content:center;gap:6px;margin-bottom:8px}
   #aligner button{min-height:44px;min-width:44px}
+  #align-hint,#summary{margin:0 0 8px;text-align:center}
+  /* Previous and Next change: arrows beside the count, to cost the timeline and the lyrics no room */
+  #tools #stepper{display:flex;gap:6px;margin:0 0 0 auto} #stepper button{padding:0}
   .line{gap:6px 4px;margin:8px 0} .line button{padding:5px 6px}
  }
  /* a phone held upright: the count, without its last words, shares the row of the flagged words */
@@ -212,6 +268,9 @@
   #tools #flags,#tools #count{font-size:12px}
   #tools #count{padding:6px 7px}
   #flags .long{display:none}
+  /* too narrow for seven columns: six, each button in one */
+  #actions{grid-template-columns:repeat(6,minmax(0,1fr))} #actions #play,#actions #wrong{grid-column:auto}
+  #actions #play{font-size:15px;border-color:#fff}
  }
  /* held sideways, the preview's bar fits beside its button */
  @media (min-width:600px){ #pending{top:8px;right:130px} #as-saved{width:auto} }
@@ -230,19 +289,22 @@
   #wave-switch span{display:none} #wave-switch{text-transform:capitalize}
   #tools #flags{order:1;flex:none;width:100%;font-size:12px;line-height:1.2}
   #tools #discard{order:1} #tools #timeline{order:2} #tools.listing #changes{order:3}
-  #track{height:44px} .block,#block{top:7px;bottom:7px;line-height:28px}
+  #track{--row:11px;--base:44px} .block,#block{top:7px;bottom:calc(7px + var(--old));line-height:28px}
  }
  /* held sideways: fewer rows of buttons, to leave room for the lyrics */
  @media (max-height:500px) and (pointer:coarse){
   .edit #editor{padding-bottom:140px}
   .edit #editor:has(#status:not(:empty)){padding-bottom:180px}
-  #actions{grid-template-columns:repeat(12,minmax(0,1fr))}
+  #actions{grid-template-columns:repeat(13,minmax(0,1fr))} #actions #wrong{grid-column:auto}
  }
  /* and the timeline in one row */
  @media (max-height:500px) and (pointer:coarse) and (min-width:600px){
   #count .long,#flags .long,#wave-switch span{display:none} #wave-switch{text-transform:capitalize}
   #tools #timeline{grid-template-columns:auto auto 44px 1fr 44px}
   .edge[data-edge=start]{grid-area:1/1} .edge[data-edge=end]{grid-area:1/2}
-  #zoom-out{grid-area:1/3} #track{grid-area:1/4;height:48px} #zoom-in{grid-area:1/5}
+  #zoom-out{grid-area:1/3} #track{--base:48px;grid-area:1/4} #zoom-in{grid-area:1/5}
   .block,#block{line-height:26px}
+  /* Previous and Next change share the first row: there is no height for another */
+  #tools:has(#stepper:not([hidden])) #selected{width:calc(100% - 285px);margin-right:0}
+  #tools #stepper{order:-1;margin:0 175px 0 0}
  }
