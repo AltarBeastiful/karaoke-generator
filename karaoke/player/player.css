@@ -118,6 +118,14 @@
  #options{color:#fff;background:#1a1030;border:1px solid #4a3a6e;border-radius:10px;padding:20px 24px;
  max-width:min(440px,calc(100vw - 32px));font:14px/1.4 system-ui}
  #options::backdrop{background:#0c0a1ecc}
+/* how to fix a song: opened by the ? beside the aligner's name */
+#fix-help-button{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;padding:0;
+border-radius:50%;font:700 11px/1 system-ui;vertical-align:top}
+#fix-help{color:#fff;background:#1a1030;border:1px solid #4a3a6e;border-radius:10px;padding:18px 22px;
+max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/1.4 system-ui}
+#fix-help::backdrop{background:#0c0a1ecc}
+#fix-help h3{font-size:16px;margin:0 0 10px} #fix-help ol{padding-left:20px;margin:0 0 10px} #fix-help li{margin-bottom:8px}
+#fix-help p{margin:0 0 10px;opacity:.75} #fix-help>button{display:block;margin-left:auto;min-height:44px;min-width:88px}
  #options h2{font-size:16px;margin:0 0 8px} #options p{margin:0 0 8px;opacity:.75}
  #options label{display:flex;align-items:center;gap:10px;min-height:44px}
  #options input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--hi)}
@@ -251,7 +259,9 @@
   /* room for it under the lyrics */
   .edit #editor:has(#status:not(:empty)){padding-bottom:240px}
   .edit audio{bottom:8px;left:8px;width:calc(100% - 16px)}
-  #aligner h2{display:none} #aligner .buttons{display:flex;justify-content:center;gap:6px;margin-bottom:8px}
+  /* on a phone the aligner has no heading: its ? joins the row of the buttons */
+  #aligner h2{display:none} #aligner .buttons #fix-help-button{width:32px;min-width:32px;font-size:16px}
+  #aligner .buttons{display:flex;justify-content:center;gap:6px;margin-bottom:8px}
   #aligner button{min-height:44px;min-width:44px}
   #align-hint,#summary{margin:0 0 8px;text-align:center}
   /* Previous and Next change: arrows beside the count, to cost the timeline and the lyrics no room */

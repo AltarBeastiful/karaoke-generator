@@ -49,7 +49,18 @@ __CSS__</style></head><body>
    </div>
   </section>
   <section id="aligner" aria-labelledby="h-align">
-   <h2 id="h-align">Aligner</h2>
+   <h2><span id="h-align">Aligner</span> <button id="fix-help-button" popovertarget="fix-help" aria-label="How to fix a song" title="How to fix a song">?</button></h2>
+   <div id="fix-help" popover role="dialog" aria-labelledby="h-fix-help">
+    <h3 id="h-fix-help">How to fix a song</h3>
+    <ol>
+     <li><b>A passage far off</b> (more than half a second): select its first word, press <b>S</b> as you hear it start, then <b>Align again</b>.</li>
+     <li><b>Mark every word that is still off</b>, and only those: <b>Mark wrong</b> or <b>W</b>. A word you do not mark never moves; a word you mark is moved even if it was right, so Shift-click a stretch only when all of it is off.</li>
+     <li>Press <b>Fix marked</b> and listen. Mark what is still off and press it <b>once more</b>. A third time seldom helps.</li>
+     <li><b>Still off, or not moved:</b> place the word yourself with <b>Move here</b> or <b>S</b>.</li>
+    </ol>
+    <p>Dragging or nudging does not pin a word, so Align again may move it back. A line made worse can be switched back with the button on its left. Save when it sounds right.</p>
+    <button popovertarget="fix-help" popovertargetaction="hide">Close</button>
+   </div>
    <div class="buttons">
     <button id="align" aria-describedby="align-hint" disabled>Align again</button>
     <button id="edit-lyrics" aria-haspopup="dialog" disabled>Edit lyrics</button>

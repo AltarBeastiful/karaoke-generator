@@ -226,7 +226,6 @@ def test_the_rows_cost_a_phone_little_height(serve, phone, size):
     button(phone, "Settings").tap()
     assert box(phone.get_by_role("checkbox", name="Saved"))["width"] > 0
     button(phone, "Close").tap()
-    phone.screenshot(path=f"/tmp/claude-1000/s/323944260916/scratchpad/rows-{size[0]}.png")
 
 
 def test_stepping_stays_at_hand_on_a_phone(serve, phone):
@@ -242,7 +241,6 @@ def test_stepping_stays_at_hand_on_a_phone(serve, phone):
         b = box(button(phone, name))
         assert b["height"] >= 44 and b["width"] >= 44, name
         assert b["top"] >= 0 and b["bottom"] <= box(phone.locator("#tools"))["bottom"]  # with the tools, which stay
-    phone.screenshot(path="/tmp/claude-1000/s/323944260916/scratchpad/stepping.png")
 
 
 def test_the_panel_keeps_room_for_the_summary_and_the_list(serve, page):
@@ -396,7 +394,6 @@ def test_the_line_buttons_stand_at_the_left_of_their_words(serve, phone, size):
         left = box(version(phone, i))["right"]
         for w in phone.locator("#lines .line").nth(i).locator("button").all():
             assert box(w)["left"] >= left - 0.5
-    phone.screenshot(path=f"/tmp/claude-1000/s/323944260916/scratchpad/versions-{size[0]}.png")
 
 
 def test_switching_a_line_clears_the_marks_of_the_words_it_moves_and_undo_gives_them_back(serve, page):

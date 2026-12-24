@@ -127,3 +127,15 @@ def test_a_phone_marks_with_the_button_at_the_bottom(serve, phone):
     word(phone, "there").tap()
     button(phone, "Mark wrong").tap()
     expect(marked(phone)).to_have_text(["there"])
+
+
+def test_the_question_mark_says_how_to_fix_a_song(serve, page):
+    edit(page, serve())
+    help = page.get_by_role("dialog", name="How to fix a song")
+    expect(help).to_be_hidden()
+    button(page, "How to fix a song").click()
+    expect(help).to_contain_text("Mark every word that is still off")
+    press(page, "w")  # the editing keys wait while it is read
+    expect(marked(page)).to_have_count(0)
+    press(page, "Escape")
+    expect(help).to_be_hidden()

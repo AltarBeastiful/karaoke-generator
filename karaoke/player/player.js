@@ -1785,6 +1785,7 @@ const marked = id => {
 };
 const homes = DOCK.map(marked), tucked = TUCKED.map(marked);
 const gear = marked('settings');  // which a phone keeps with Align again: the tools have no room for it
+const helpButton = marked('fix-help-button');  // there too, as a phone shows no heading for it to be beside
 // what a re-time did: a phone puts the summary by Align again, and keeps the buttons with the count, to stay at
 // hand down the lyrics
 const summary = marked('summary'), stepper = marked('stepper');
@@ -1792,14 +1793,14 @@ function arrange() {
   if (docked.matches) {
     $('actions').append(...homes.map(([button]) => button));
     $('sound').append(...tucked.map(([control]) => control));
-    $('aligner').querySelector('.buttons').append(gear[0]);
+    $('aligner').querySelector('.buttons').append(gear[0], helpButton[0]);
     $('aligner').append(summary[0]);
     $('count').after(stepper[0]);
     $('tools').append($('timeline'));  // to stay at the top with them
     $('lines').before($('aligner'));  // above the lyrics and scrolling with them: the top has no room for it
   } else {
     $('unsaved').before($('aligner'));
-    for (const [control, home] of [...homes, ...tucked, gear, summary, stepper]) home.after(control);
+    for (const [control, home] of [...homes, ...tucked, gear, helpButton, summary, stepper]) home.after(control);
     $('main').prepend($('timeline'));
   }
 }
@@ -1813,7 +1814,7 @@ addEventListener('keydown', e => {
   // Alt with left or right is Back and Forward in the browser: never while editing
   if (e.altKey && arrow) e.preventDefault();
   // with the list of keys open, keys are for the list; Alt is only for finer steps
-  if ($('keys').open || $('lyrics').open || $('options').open || e.altKey && !arrow) return;
+  if ($('keys').open || $('lyrics').open || $('options').open || $('fix-help').matches(':popover-open') || e.altKey && !arrow) return;
   if (drag) {  // one edit at a time
     e.preventDefault();
     return;
@@ -1856,7 +1857,7 @@ addEventListener('keydown', e => {
 
 // some browsers press a focused button when Space is let go
 addEventListener('keyup', e => {
-  if (e.key === ' ' && document.body.classList.contains('edit') && !$('lyrics').open && !$('options').open) {
+  if (e.key === ' ' && document.body.classList.contains('edit') && !$('lyrics').open && !$('options').open && !$('fix-help').matches(':popover-open')) {
     e.preventDefault();
   }
 }, true);

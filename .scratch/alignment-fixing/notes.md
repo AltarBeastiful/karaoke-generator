@@ -112,3 +112,36 @@ Not in the repository, in `~/.cache/karaoke-bench/` (run with `venv/bin/python`)
 `flagged2.py` (one per line), `flagged4.py` (section's first word), `curve.py` (nothing flagged), `pins.py`,
 `onset.py`, `tempo.py`. They start from the saved documents in `ai/` or from `mix.npy`, and were written against
 the aligner as deployed: those that call `align.align(..., backing=...)` need updating.
+
+## Marking again (2026-12-24)
+
+Same five songs, starting from the first Fix marked run. 609 words in the lines concerned; "wrong" is over 0.15 s.
+
+| | wrong words left |
+|---|---|
+| before any fix | 180 |
+| after one run, worst word of each bad line marked | 113 |
+| then the same words marked again: second, third run | 106, 104 |
+| instead, every wrong word marked: second, third run | 66, 56 |
+
+Marking every wrong word is what counts; one more run is worth it, a third little. Second and third runs cost $1.35.
+The page's "How to fix a song" help says so. The script is `~/.cache/karaoke-bench/again.py`.
+
+## Marking few words and guessing the rest (2026-12-24)
+
+The person marks only the first wrong word of each bad line (97 clicks, 180 wrong words). None of these pays off.
+
+| then | marked | wrong left | good words broken |
+|---|---|---|---|
+| Fix marked, those words only | 97 | 113 | 0 |
+| the rest of the line too, the guessed ones called "maybe wrong" | 447 | 119 | 9 |
+| the rest of the line too, all called wrong (2 songs of 5) | 160 | n/a | 88 |
+| Fix marked, then Align again (moved words pinned) | | 121 | 26 |
+| Move here on the marked words (true times) | | 83 | 0 |
+| the same, then Align again | | 90 | 28 |
+| Move here, and the same shift for the rest of the line | | 201 | 162 |
+
+- A rule reaches every wrong word (the rest of the line) but also 267 good ones. The model's confidence does not
+  tell them apart well enough (49% of guessed marks good at best).
+- Told a word is wrong, the model moves it even when it was right. So marks must be exact.
+- Scripts in `~/.cache/karaoke-bench/`: `guess.py`, `guess_ai.py`, `maybe_ai.py`, `delta.py`, `follow.py`.
