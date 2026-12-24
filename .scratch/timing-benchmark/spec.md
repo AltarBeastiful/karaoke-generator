@@ -2,6 +2,8 @@
 
 Status: ready-for-human
 
+Changed 2026-12-24: `scripts/benchmark.py` measures word starts on the 20 English songs of JamendoLyrics, whose word times were made by hand, so no song has to be checked first. The songs stay outside the repository. It does not yet cover the tempo, the flags or the pass mark below.
+
 ## Goal
 
 Measure word timing across several songs, so changes to the timing rules (and the beat grid) are judged by numbers rather than one song.
