@@ -2,7 +2,7 @@
 import pytest
 
 from .test_browser import (  # noqa: F401  (the fixtures)
-    box, browser, button, edit, expect, nudge, page, phone, press, save, serve, total, word, make_doc,
+    box, browser, button, edit, expect, long_doc, nudge, page, phone, press, save, selected, serve, total, unsaved, word, make_doc,
 )
 from .test_browser_align import align_again, align_button
 from .test_browser_lyrics import retype
@@ -28,6 +28,57 @@ def shifted(serve, by=0.3):
     app = serve()
     app.aligner.shift = by  # every unpinned word comes out this much later
     return app
+
+
+def summary(page):
+    return page.locator("#summary")
+
+
+def test_a_hint_by_align_again_says_what_it_re_times(serve, page):
+    edit(page, serve())
+    expect(align_button(page)).to_have_accessible_description("Re-times every word that is not pinned.")
+    expect(page.get_by_text("Re-times every word that is not pinned.")).to_be_visible()
+
+
+def test_a_summary_says_what_the_re_time_moved(serve, page):
+    edit(page, shifted(serve))
+    expect(summary(page)).to_be_hidden()
+    for text in ("and", "then", "it", "ends"):  # a whole line pinned: it stays
+        word(page, text).click()
+        press(page, "p")
+    nudge(page, "there", "Control+ArrowLeft", 5)  # 4.25, and 4.80 after the run: more than 0.5 s
+    align_again(page)
+    expect(summary(page)).to_have_text("11 words moved on 3 lines, 1 by more than 0.5 s.")
+    nudge(page, "my", "Control+ArrowRight", 1)  # an edit on top is not the run's
+    expect(summary(page)).to_have_text("11 words moved on 3 lines, 1 by more than 0.5 s.")
+    button(page, "Undo").click()
+    button(page, "Undo").click()  # the re-time
+    expect(summary(page)).to_be_hidden()
+
+
+def test_previous_and_next_change_go_through_the_moved_words(serve, page):
+    edit(page, shifted(serve))
+    expect(button(page, "Next change")).to_be_hidden()
+    for text in ("hello", "my", "ends"):
+        word(page, text).click()
+        press(page, "p")
+    word(page, "ends").click()
+    align_again(page)
+    for name, now in (("Next change", "there"), ("Next change", "friend"), ("Previous change", "there"),
+                      ("Previous change", "it"), ("Next change", "there")):  # round the ends of the song
+        button(page, name).click()
+        expect(selected(page)).to_contain_text(f"{now}: ")
+        expect(word(page, now)).to_be_in_viewport()
+        expect(page.locator("#block")).to_contain_text(now)
+
+
+def test_a_re_time_that_moves_nothing_says_so(serve, page):
+    edit(page, shifted(serve))
+    align_again(page)
+    button(page, "Align again").click()  # the same times again
+    expect(summary(page)).to_have_text("No word moved.")
+    expect(button(page, "Next change")).to_be_disabled()
+    expect(button(page, "Previous change")).to_be_disabled()
 
 
 def test_after_a_re_time_the_old_positions_are_a_named_row(serve, page):
@@ -157,14 +208,46 @@ def test_the_rows_cost_a_phone_little_height(serve, phone, size):
     edit(phone, shifted(serve))
     word(phone, "there").tap()
     button(phone, "Line later").tap()  # unsaved, so that Saved and Mine differ
+    tools = box(phone.locator("#tools"))["height"]
     height = lambda: box(phone.locator("#track"))["height"]
     before = height()
     align_button(phone).tap()
     expect(phone.locator("#status")).to_contain_text("Aligned again")
     expect(names(phone)).to_have_text(["Re-timed", "Mine", "Saved"])
     assert height() - before <= 2 * 12
+    # besides the rows of old positions, at most one row more: the count's, with Previous and Next change
+    assert box(phone.locator("#tools"))["height"] - tools <= 2 * 12 + 52
     assert phone.evaluate("document.documentElement.scrollWidth") <= size[0]
+    phone.evaluate("scrollTo(0, 0)")  # the list may have followed the song down
     button(phone, "Settings").tap()
     assert box(phone.get_by_role("checkbox", name="Saved"))["width"] > 0
     button(phone, "Close").tap()
     phone.screenshot(path=f"/tmp/claude-1000/s/323944260916/scratchpad/rows-{size[0]}.png")
+
+
+def test_stepping_stays_at_hand_on_a_phone(serve, phone):
+    app = serve(long_doc())
+    app.aligner.shift = 0.3
+    edit(phone, app)
+    align_button(phone).tap()
+    expect(summary(phone)).to_have_text("40 words moved on 40 lines, 0 by more than 0.5 s.")
+    for _ in range(25):  # far down the lyrics
+        button(phone, "Next change").tap()
+    expect(word(phone, "word24")).to_be_in_viewport()
+    for name in ("Previous change", "Next change"):
+        b = box(button(phone, name))
+        assert b["height"] >= 44 and b["width"] >= 44, name
+        assert b["top"] >= 0 and b["bottom"] <= box(phone.locator("#tools"))["bottom"]  # with the tools, which stay
+    phone.screenshot(path="/tmp/claude-1000/s/323944260916/scratchpad/stepping.png")
+
+
+def test_the_panel_keeps_room_for_the_summary_and_the_list(serve, page):
+    app = serve(long_doc())
+    app.aligner.shift = 0.3
+    edit(page, app)
+    for i in range(1, 9):
+        word(page, f"word{i}").click()
+        button(page, "Start later").click()
+    align_again(page)
+    aligner = page.get_by_role("region", name="Aligner")
+    assert box(aligner)["bottom"] <= box(page.get_by_role("region", name="Unsaved changes"))["top"] + 1
