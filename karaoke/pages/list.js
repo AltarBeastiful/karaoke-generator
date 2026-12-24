@@ -236,17 +236,19 @@ const PHASES = {
   'reviewing lyrics': ['Reviewing lyrics', 'Lyrics reviewed'],
   aligning: ['Aligning words', 'Words aligned'],
   'reviewing timing': ['Reviewing timing', 'Timing reviewed'],
+  'fixing words': ['Fixing marked words', 'Marked words fixed'],
   rendering: ['Rendering', 'Rendered'],
 };
 function phases(j) {
   if (j.action === 'render') return ['rendering'];
+  if (j.action === 'align' && j.fixing) return ['fixing words'];
   if (j.action === 'align') return j.options.llm_review ? ['aligning', 'reviewing timing'] : ['aligning'];
   if (j.action === 'rebuild') return ['decoding', 'separating'];
   if (j.action === 'separate') return ['decoding', 'separating', 'rendering'];
-  return Object.keys(PHASES).filter(p => j.options.llm_review || !p.startsWith('reviewing'));
+  return Object.keys(PHASES).filter(p => p !== 'fixing words' && (j.options.llm_review || !p.startsWith('reviewing')));
 }
 const KIND = {render: 'new timing', rebuild: 'rebuilding audio', separate: 'separating again', align: 'aligning again'};
-const byline = j => [j.options.artist, KIND[j.action]].filter(Boolean).join(' · ');
+const byline = j => [j.options.artist, j.action === 'align' && j.fixing ? 'fixing marked words' : KIND[j.action]].filter(Boolean).join(' · ');
 
 function running(box, j) {
   const li = add(add(box, 'ul'), 'li', '', 'entry');

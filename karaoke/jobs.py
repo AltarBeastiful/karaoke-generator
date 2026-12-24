@@ -20,6 +20,7 @@ from typing import Callable, NamedTuple
 
 from . import cancel, separate
 from .align import AlignmentError
+from .review import ReviewError
 
 ACTIVE = ("queued", "running")
 DAY = 24 * 3600
@@ -343,7 +344,8 @@ class JobStore:
     def _end_aligning(self, job_id: str, error: Exception | None) -> None:
         """Called with the lock held. Aligning again only proposes timings: however it ends, the karaoke is as it
         was before, and why there is no proposal is kept apart."""
-        why = error and (str(error) if isinstance(error, AlignmentError) else f"{type(error).__name__}: {error}")
+        plain = isinstance(error, (AlignmentError, ReviewError))  # their message says it all
+        why = error and (str(error) if plain else f"{type(error).__name__}: {error}")
         self.update(job_id, stage=None, cancelling=False, before_cancel=None, used=time.time(), align_error=why,
                     **self.get(job_id)["before_cancel"])
 
