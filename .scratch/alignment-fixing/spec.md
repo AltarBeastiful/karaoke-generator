@@ -14,16 +14,16 @@ spend as few actions as possible to get a song right.
 | State | Change | median | mean | within 0.1 s | within 0.3 s | worst song, 0.3 s |
 |---|---|---|---|---|---|---|
 | before this session | vocal track only | 0.053 s | 0.78 s | 75.1% | 88.7% | 63% |
-| **deployed** (`a84fbbc`) | plus the whole song at 0.15, starts 20 ms early | 0.046 s | 0.47 s | 79.8% | 91.3% | 69% |
+| earlier this session (`a84fbbc`) | plus the whole song at 0.15, starts 20 ms early | 0.046 s | 0.47 s | 79.8% | 91.3% | 69% |
 | deployed, then AI review | | 0.045 s | 0.39 s | 81.6% | 93.4% | 69% |
-| **pushed, not deployed** | the whole-song listen replaced by the vocals slowed to 75% at 0.4 | 0.044 s | 0.39 s | 82.0% | 93.7% | 72% |
+| **deployed** (`271fcf5`) | the whole-song listen replaced by the vocals slowed to 75% at 0.4 | 0.044 s | 0.39 s | 82.0% | 93.7% | 72% |
 
 Averages over the 20 English JamendoLyrics songs, word starts against hand-made times.
 
 To do:
-- [ ] Deploy: `deploy/deploy.sh` (the person runs it: it was blocked for the agent).
+- [x] Deployed 2026-12-24.
 - [ ] Time it on the server (2 cores). The slowed pass is 1.33 times as long as a normal one, so expect about
-  17% longer than what is deployed. Not measured.
+  17% longer than `a84fbbc`. Not measured.
 
 With the AI review on top of the slowed listen: median 0.043 s, mean 0.33 s, within 0.1 s 83.0%, within 0.3 s
 94.7%. Within 0.3 s, against before this session: 16 songs better, 2 the same, 2 worse (HILA 94.1 to 93.2%, Tom
