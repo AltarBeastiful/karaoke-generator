@@ -1,0 +1,170 @@
+"""Comparing a re-time with what there was before it, in a real browser with a stubbed aligner."""
+import pytest
+
+from .test_browser import (  # noqa: F401  (the fixtures)
+    box, browser, button, edit, expect, nudge, page, phone, press, save, serve, total, word, make_doc,
+)
+from .test_browser_align import align_again, align_button
+from .test_browser_lyrics import retype
+
+
+def names(page):
+    """The names of the timeline's rows, top to bottom."""
+    return page.locator("#track .row-name:visible")
+
+
+def seconds(page, row, text):
+    """Where the block of the word `text` is in the row `row` of old positions: its start and end in the song."""
+    zoom = float(page.locator("#zoom").text_content().split()[0])
+    track = box(page.locator("#track"))
+    now = box(page.locator("#block"))  # the selected word, at the times the fields show
+    start = float(page.locator("#start").inner_text())
+    block = box(page.locator(f"#track [data-row={row}] .old").filter(has_text=text))
+    at = start + (block["left"] - now["left"]) / track["width"] * zoom
+    return pytest.approx([at, at + block["width"] / track["width"] * zoom], abs=0.02)
+
+
+def shifted(serve, by=0.3):
+    app = serve()
+    app.aligner.shift = by  # every unpinned word comes out this much later
+    return app
+
+
+def test_after_a_re_time_the_old_positions_are_a_named_row(serve, page):
+    edit(page, shifted(serve))
+    expect(names(page)).to_have_count(0)
+    align_again(page)
+    expect(names(page)).to_have_text(["Re-timed", "Mine"])  # Saved is the same as Mine: not shown twice
+    word(page, "there").click()
+    assert [4.5, 4.9] == seconds(page, "mine", "there")
+    assert [5.0, 5.4] == seconds(page, "mine", "my")
+
+
+def test_saved_has_its_own_row_when_there_were_unsaved_edits(serve, page):
+    edit(page, shifted(serve))
+    nudge(page, "there", "Control+ArrowRight", 2)  # 4.6, not saved
+    align_again(page)
+    expect(names(page)).to_have_text(["Re-timed", "Mine", "Saved"])
+    word(page, "there").click()
+    assert [4.6, 4.9] == seconds(page, "mine", "there")
+    assert [4.5, 4.9] == seconds(page, "saved", "there")
+
+
+def test_a_re_time_that_moves_nothing_shows_no_row_for_what_was_just_before(serve, page):
+    edit(page, shifted(serve))
+    align_again(page)
+    button(page, "Align again").click()  # the same times again
+    expect(page.locator("#status")).to_contain_text("no word moved")
+    expect(names(page)).to_have_text(["Re-timed", "Saved"])
+
+
+def test_the_rows_stay_until_undo_save_or_discard(serve, page):
+    edit(page, shifted(serve))
+    page.on("dialog", lambda d: d.accept())
+    align_again(page)
+    nudge(page, "my", "Control+ArrowRight", 1)  # an edit on top keeps them
+    expect(names(page)).to_have_text(["Re-timed", "Mine"])
+    button(page, "Undo").click()
+    button(page, "Undo").click()  # the re-time
+    expect(names(page)).to_have_count(0)
+    expect(page.locator("#track .old")).to_have_count(0)
+    align_again(page)
+    button(page, "Discard").click()
+    expect(names(page)).to_have_count(0)
+    align_again(page)
+    save(page)
+    expect(names(page)).to_have_count(0)
+
+
+def test_the_next_re_time_compares_against_what_there_was_just_before_it(serve, page):
+    app = shifted(serve)
+    edit(page, app)
+    align_again(page)
+    app.aligner.shift = 0.6
+    align_again(page)
+    word(page, "there").click()  # 4.5 as saved, 4.8 after the first run, 5.1 now
+    expect(names(page)).to_have_text(["Re-timed", "Mine", "Saved"])
+    assert [4.8, 5.3] == seconds(page, "mine", "there")
+    assert [4.5, 4.9] == seconds(page, "saved", "there")
+
+
+def test_words_are_found_by_their_earlier_selves_when_the_lines_are_divided_otherwise(serve, page):
+    app = shifted(serve)
+    edit(page, app)
+    retype(page, "hello there", "oh hello\nthere")  # a word added, and a line split
+    expect(page.locator("#status")).to_contain_text("Aligned again")
+    expect(names(page)).to_have_text(["Re-timed", "Mine"])
+    word(page, "there").click()
+    assert [4.5, 4.9] == seconds(page, "mine", "there")
+    assert [4.0, 4.4] == seconds(page, "mine", "hello")
+    expect(page.locator("#track [data-row=mine] .old").filter(has_text="oh")).to_have_count(0)  # it has no earlier self
+
+
+def test_a_page_reloaded_during_the_run_compares_with_what_is_saved(serve, page):
+    app = shifted(serve)
+    edit(page, app)
+    app.aligner.gate.clear()
+    button(page, "Align again").click()
+    expect(page.locator("#status")).to_contain_text("Aligning… 50 %")
+    page.on("dialog", lambda d: d.accept())
+    page.reload()
+    page.get_by_role("button", name="Edit timing").click()
+    app.aligner.gate.set()
+    expect(page.locator("#status")).to_contain_text("Aligned again")
+    expect(names(page)).to_have_text(["Re-timed", "Saved"])
+
+
+def test_the_settings_hide_a_row_and_the_browser_remembers_it(serve, page):
+    app = shifted(serve)
+    edit(page, app)
+    nudge(page, "there", "Control+ArrowRight", 2)
+    align_again(page)
+    settings = page.get_by_role("dialog", name="Settings")
+    button(page, "Settings").click()
+    mine = settings.get_by_role("checkbox", name="Mine")
+    expect(mine).to_be_checked()
+    mine.uncheck()
+    expect(names(page)).to_have_text(["Re-timed", "Saved"])
+    settings.get_by_role("checkbox", name="Saved").uncheck()
+    expect(names(page)).to_have_count(0)
+    press(page, "p")  # keys are for the dialog while it is open
+    button(page, "Close").click()
+    expect(settings).to_be_hidden()
+    settings_of = lambda: [settings.get_by_role("checkbox", name=n).is_checked() for n in ("Mine", "Saved")]
+    button(page, "Undo").click()
+    button(page, "Undo").click()
+    page.reload()
+    page.get_by_role("button", name="Edit timing").click()
+    button(page, "Settings").click()
+    assert settings_of() == [False, False]
+    settings.get_by_role("checkbox", name="Saved").check()
+    button(page, "Close").click()
+    align_again(page)
+    expect(names(page)).to_have_text(["Re-timed", "Saved"])
+
+
+def test_a_hidden_mine_row_lets_an_identical_saved_row_show(serve, page):
+    edit(page, shifted(serve))
+    align_again(page)
+    button(page, "Settings").click()
+    page.get_by_role("checkbox", name="Mine").uncheck()
+    expect(names(page)).to_have_text(["Re-timed", "Saved"])
+
+
+@pytest.mark.parametrize("size", [(390, 844), (320, 568), (844, 390)], ids=["upright", "small", "sideways"])
+def test_the_rows_cost_a_phone_little_height(serve, phone, size):
+    phone.set_viewport_size({"width": size[0], "height": size[1]})
+    edit(phone, shifted(serve))
+    word(phone, "there").tap()
+    button(phone, "Line later").tap()  # unsaved, so that Saved and Mine differ
+    height = lambda: box(phone.locator("#track"))["height"]
+    before = height()
+    align_button(phone).tap()
+    expect(phone.locator("#status")).to_contain_text("Aligned again")
+    expect(names(phone)).to_have_text(["Re-timed", "Mine", "Saved"])
+    assert height() - before <= 2 * 12
+    assert phone.evaluate("document.documentElement.scrollWidth") <= size[0]
+    button(phone, "Settings").tap()
+    assert box(phone.get_by_role("checkbox", name="Saved"))["width"] > 0
+    button(phone, "Close").tap()
+    phone.screenshot(path=f"/tmp/claude-1000/s/323944260916/scratchpad/rows-{size[0]}.png")
