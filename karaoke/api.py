@@ -128,8 +128,12 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     def align_again(job_id, d, progress):
         asked = json.loads((d / ALIGN_REQUEST).read_text(encoding="utf-8"))
         stored = json.loads((d / "timing.json").read_text(encoding="utf-8"))
-        llm = review.CommandLLM() if (store.get(job_id).get("options") or {}).get("llm_review") else None
-        doc = pipeline.realign(d, asked["timing"], stored, asked["lyrics"], aligner or align.align, progress, llm=llm)
+        if marked := asked.get("marked"):  # asked for by name: the karaoke's AI review option has no say
+            doc = pipeline.fix_marked(d, asked["timing"], stored, marked, review.CommandLLM(), progress)
+        else:
+            llm = review.CommandLLM() if (store.get(job_id).get("options") or {}).get("llm_review") else None
+            doc = pipeline.realign(d, asked["timing"], stored, asked["lyrics"], aligner or align.align, progress,
+                                   llm=llm)
         pipeline.write_json(d / ALIGNMENT, doc)
 
     actions = {RUN: run or default_run, RENDER: rerender or default_rerender,
@@ -194,7 +198,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         base = str(request.base_url).rstrip("/") + f"/jobs/{job['id']}"
         keep = ("id", "status", "stage", "error", "action", "created", "updated", "finished", "options", "review",
                 "changes", "review_skipped",
-                "separation_fallback", "filename", "cancelled_at", "align_error")
+                "separation_fallback", "filename", "cancelled_at", "align_error", "fixing")
         out = {k: job.get(k) for k in keep}
         out["position"] = store.position(job["id"])
         running = job["status"] == "running"
@@ -425,7 +429,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     def ask_to_align(job_id: str, body) -> None:
         if not isinstance(body, dict):
             raise HTTPException(400, "send {\"timing\": the timing document, \"lyrics\": the new text if edited}")
-        lyrics = body.get("lyrics")
+        lyrics, marked = body.get("lyrics"), body.get("marked")
         if lyrics is not None:
             if not isinstance(lyrics, str) or len(lyrics) > MAX_LYRICS:
                 raise HTTPException(400, "lyrics are too long")
@@ -437,8 +441,14 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             d, _, doc = editable_timing(job_id, body.get("timing"))
             if not (d / "vocals.wav").exists():
                 raise HTTPException(409, "the vocals were cleared: opening the preview rebuilds them")
-            pipeline.write_json(d / ALIGN_REQUEST, {"timing": doc, "lyrics": lyrics})
+            if marked is not None:
+                count = len(timing.flat_words(doc["lines"]))
+                if not (isinstance(marked, list) and marked
+                        and all(type(i) is int and 0 <= i < count for i in marked)):
+                    raise HTTPException(400, "\"marked\" lists words by their place in the song, counted from 0")
+            pipeline.write_json(d / ALIGN_REQUEST, {"timing": doc, "lyrics": lyrics, "marked": marked})
             (d / ALIGNMENT).unlink(missing_ok=True)
+            store.update(job_id, fixing=marked is not None)
             store.submit(job_id, ALIGN, actions[ALIGN])
 
     @app.post("/jobs/{job_id}/align", status_code=202, dependencies=[Depends(auth)])

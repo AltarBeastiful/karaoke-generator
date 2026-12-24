@@ -33,6 +33,9 @@
  #tools h2{font:700 13px system-ui;margin:0 0 4px;opacity:.75}
  #tools .buttons{display:grid;grid-template-columns:1fr 1fr;gap:6px}
  #tools .buttons button{padding:6px 8px}
+/* in one row, with Cancel too: the panel has no height for a second */
+#tools #aligner .buttons{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:auto}
+#tools #aligner button{padding:6px 2px}
  #selected,#flags,#total{display:block;margin-bottom:6px;font-size:16px}
  /* the unsaved changes stay at the foot of the panel: how many there are is always on screen */
  #tools #unsaved{position:sticky;bottom:-6px;flex:1 1 0;padding-bottom:14px;background:#1a1030;display:grid;
@@ -185,6 +188,7 @@
  @media (max-width:700px),(pointer:coarse){
   .edit #editor{display:block;padding:0 12px 190px}
   #lines{padding:0}
+  #tools{z-index:1}  /* or a disabled button scrolled under it is painted over it */
   #tools{display:flex;flex-flow:row wrap;align-items:center;gap:8px;height:auto;overflow:visible;border-radius:0;
    margin:0 -12px 12px;padding:8px 12px}
   #tools section:not(#timeline),#tools .buttons,#sound{display:contents}

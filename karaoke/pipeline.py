@@ -279,6 +279,32 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
     return doc
 
 
+def fix_marked(job_dir: Path, page: dict, stored: dict, marked: list[int], llm,
+               progress: Progress = _silent) -> dict:
+    """Have the AI retime the marked words of `page`, the document as the editor has it. Nothing is stored.
+
+    The result is a new timing document like `realign`'s, with the same "was" and "was_saved" on its words.
+    "fixed" says how many marked words moved, and "unfixed" lists those that did not, counted through the song.
+    """
+    import soundfile as sf
+
+    from . import fix
+
+    progress("fixing words")
+    vocals, sr = sf.read(job_dir / "vocals.wav", dtype="float32")
+    doc, unfixed = fix.fix_marked(page, marked, vocals, sr, llm, lambda: progress("fixing words"))
+    words = timing.flat_words(doc["lines"])
+    places = {id(old): k for k, old in enumerate(timing.flat_words(stored["lines"]))}
+    for i, (w, saved) in enumerate(zip(words, timing.earlier_selves(words, stored))):
+        w["was"] = i
+        if saved is not None:
+            w["was_saved"] = places[id(saved)]
+    doc["changes"] = stored.get("changes", [])
+    doc["realigned"] = True  # for the save: see timing.settle_ends
+    doc["fixed"], doc["unfixed"] = len(set(marked)) - len(unfixed), unfixed
+    return doc
+
+
 def _lyrics_of(job_dir: Path, page: dict, stored: dict) -> str:
     """The lyrics of the editor's document: as recorded, with their blocks, if those are still its words and it
     divides them into lines and sections as the stored one does. Else as it has them, to keep what is not saved."""

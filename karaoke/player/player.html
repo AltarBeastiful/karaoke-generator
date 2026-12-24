@@ -53,6 +53,7 @@ __CSS__</style></head><body>
    <div class="buttons">
     <button id="align" disabled>Align again</button>
     <button id="edit-lyrics" aria-haspopup="dialog" disabled>Edit lyrics</button>
+    <button id="fix" title="Have the AI move the words marked as wrong, and no others" disabled>Fix marked</button>
     <button id="align-cancel" hidden>Cancel</button>
    </div>
   </section>
@@ -124,8 +125,8 @@ __CSS__</style></head><body>
 </dialog>
 <dialog id="options" aria-labelledby="h-options">
  <h2 id="h-options">Settings</h2>
- <p>After aligning again, the timeline shows where the words were.</p>
- <label><input type="checkbox" data-row="mine"> Show the Mine row: just before aligning again</label>
+ <p>After aligning again or fixing marked words, the timeline shows where the words were.</p>
+ <label><input type="checkbox" data-row="mine"> Show the Mine row: just before that</label>
  <label><input type="checkbox" data-row="saved"> Show the Saved row: as last saved</label>
  <form method="dialog"><button>Close</button></form>
 </dialog>

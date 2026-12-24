@@ -45,7 +45,7 @@ let inRender = [];    // those the render under way was saved with, to take back
 let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental at full speed
 let correction = 0.1;  // reaction time: a tap counts as this much earlier, in the listener's seconds
 let saving = false, rendering = false, renderFailed = false;
-let aligning = false; // words are being aligned again: nothing is edited until the result is in
+let aligning = false; // words are being aligned again, or the marked ones fixed: nothing is edited until the result is in
 let serverLines = [];     // the lines of the server's document, which the preview shows while these differ
 let lastSavedLines = [];  // the lines as last saved: these, except after a failed render
 let savedLayout = ''; // and how they and their sections divided the words
@@ -519,10 +519,11 @@ function showChanges() {
   $('discard').disabled = $('preview-discard').disabled = saving || aligning || !n;
   $('save').disabled = $('preview-save').disabled = saving || aligning || rendering || !(n || renderFailed);
   $('align').disabled = $('edit-lyrics').disabled = saving || aligning || rendering;
+  $('fix').disabled = saving || aligning || rendering || !words.some(w => w.wrong);
   // say which of these are off only until the save or its render is over
   const busy = !aligning && (saving || rendering);
   const why = saving ? 'Saving: back in a moment' : 'Rendering the new video: back when it is done';
-  for (const [ids, waits] of [[['align', 'edit-lyrics'], busy], [['save', 'preview-save'], busy && !!(n || renderFailed)],
+  for (const [ids, waits] of [[['align', 'edit-lyrics', 'fix'], busy], [['save', 'preview-save'], busy && !!(n || renderFailed)],
                               [['discard', 'preview-discard'], saving && !!n], [['undo'], !aligning && !!undoWaits()]]) {
     for (const id of ids) {
       $(id).classList.toggle('waiting', waits);
@@ -1346,27 +1347,33 @@ async function followRender(refused, before) {
   show();
 }
 
-// how the job waits or runs, while its words are aligned again
+// how the job waits or runs, while its words are aligned again or the marked ones fixed
 function progress(job) {
   if (job.cancelling) return 'Cancelling…';
-  if (job.status === 'queued') return `Waiting to align, number ${job.position} in the queue…`;
+  if (job.status === 'queued') return `Waiting to ${job.fixing ? 'fix' : 'align'}, number ${job.position} in the queue…`;
+  if (job.fixing) return 'Fixing marked words…';
   return 'Aligning…' + (job.fraction == null ? '' : ` ${Math.floor(job.fraction * 100)} %`);
 }
 
 // Have the server align the words again around the pinned ones, with new lyrics if given, and take the result as
 // unsaved changes. True if that went well.
-async function alignAgain(lyrics = null) {
+const alignAgain = (lyrics = null) => retime({lyrics}, 'Aligning again…', 'Not aligned');
+
+// Have the AI move the marked words, and no others: the result comes as that of aligning again does.
+const fixMarked = () => retime({marked: words.filter(w => w.wrong).map(w => w.i)}, 'Fixing marked words…', 'Not fixed');
+
+async function retime(asked, starting, refused) {
   if (aligning || saving || rendering || drag) return false;
   aligning = true;
-  say('Aligning again…');
+  say(starting);
   show();
   let job;
   try {
     await pullServerEnds();  // an end of ours the server has since replaced must not pass for set by hand
     job = await getJSON(C.align, {method: 'POST', headers: {'Content-Type': 'application/json'},
-                                  body: JSON.stringify({timing: doc, lyrics})});
+                                  body: JSON.stringify({timing: doc, ...asked})});
   } catch (e) {
-    say(`Not aligned: ${e.message}. Nothing was changed.`);
+    say(`${refused}: ${e.message}. Nothing was changed.`);
     aligning = false;
     show();
     return false;
@@ -1374,7 +1381,7 @@ async function alignAgain(lyrics = null) {
   return followAlign(job);
 }
 
-// Follow the job until the aligner is done, then take its result. `first` is the job as first seen aligning,
+// Follow the job until it is done, then take its result. `first` is the job as first seen aligning or fixing,
 // by a page `reloaded` since it was asked for.
 async function followAlign(first, reloaded) {
   aligning = true;
@@ -1390,25 +1397,55 @@ async function followAlign(first, reloaded) {
       if (e.status && e.status < 500) job = {status: 'failed', align_error: e.message, cancelled_at: first.cancelled_at};
     }
   }
+  const refused = first.fixing ? 'Not fixed' : 'Not aligned';
   let done = false;
   try {
-    if (job.cancelled_at !== first.cancelled_at) say('Aligning again was cancelled. Nothing was changed.');
-    else if (job.align_error) say(`Not aligned: ${job.align_error}. Nothing was changed.`);
+    if (job.cancelled_at !== first.cancelled_at) {
+      say(`${first.fixing ? 'Fixing the marked words' : 'Aligning again'} was cancelled. Nothing was changed.`);
+    } else if (job.align_error) say(`${refused}: ${job.align_error}. Nothing was changed.`);
     else {
-      const result = await getJSON(C.align), skipped = result.review_skipped;
-      delete result.review_skipped;  // said once here: it is no part of the document
-      const moved = takeAligned(result, reloaded);
-      say((moved ? 'Aligned again. Check the result, then save.' : 'Aligned again: no word moved.')
-        + (skipped ? ` The AI review was skipped: ${skipped}` : ''));
-      keepDraft(null);  // the lyrics have moved on from what was typed
+      const result = await getJSON(C.align);
+      if (result.unfixed) takeFix(result, reloaded);
+      else {
+        const skipped = result.review_skipped;
+        delete result.review_skipped;  // said once here: it is no part of the document
+        const moved = takeAligned(result, reloaded);
+        say((moved ? 'Aligned again. Check the result, then save.' : 'Aligned again: no word moved.')
+          + (skipped ? ` The AI review was skipped: ${skipped}` : ''));
+        keepDraft(null);  // the lyrics have moved on from what was typed
+      }
       done = true;
     }
   } catch (e) {
-    say(`Not aligned: ${e.message}. Nothing was changed.`);
+    say(`${refused}: ${e.message}. Nothing was changed.`);
   }
   aligning = false;
   show();
   return done;
+}
+
+// Take the result of Fix marked, which says how many marked words moved ("fixed") and which did not ("unfixed",
+// counted through the song). Those stay marked, also on a page reloaded since, which has no marks of its own.
+function takeFix(result, reloaded) {
+  const {fixed, unfixed} = result;
+  delete result.fixed;  // said once here: neither is part of the document
+  delete result.unfixed;
+  const marks = words.filter(w => w.wrong);
+  const moved = marks.filter(w => !unfixed.includes(w.i));
+  // with nothing moved there is nothing to take, and an earlier re-time's comparison stays. A reloaded page takes
+  // the result all the same: it has the unsaved edits that were sent with the request
+  if ((fixed || reloaded) && takeAligned(result, reloaded)) history.at(-1).unmarked = moved;  // for undo
+  for (const w of moved) w.wrong = false;
+  for (const i of unfixed) words[i].wrong = true;
+  const n = unfixed.length;
+  const left = `use Move here on ${n > 1 ? 'each' : 'it'}, then Align again`;
+  const plural = k => `${k} marked word${k > 1 ? 's' : ''}`;
+  if (!fixed) say(`No marked word moved: ${left}. Nothing was changed.`);
+  else if (!n) say(`Fixed ${plural(fixed)}. Check the result, then save.`);
+  else {
+    say(`Fixed ${fixed} of ${plural(fixed + n)}. ${n} did not move and stay${n > 1 ? '' : 's'} marked: ${left}. `
+      + 'Check the result, then save.');
+  }
 }
 
 // the lyrics as the box holds them: one sung line per line, a blank line between sections
@@ -1647,6 +1684,7 @@ for (const edge of ['start', 'end']) {
 }
 $('align').onclick = () => alignAgain();
 $('edit-lyrics').onclick = editLyrics;
+$('fix').onclick = fixMarked;
 $('lyrics-apply').onclick = applyLyrics;
 $('lyrics-close').onclick = () => $('lyrics').close();
 $('align-cancel').onclick = () => {
