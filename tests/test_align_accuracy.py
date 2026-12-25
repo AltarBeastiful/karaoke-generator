@@ -10,6 +10,9 @@ from .test_align import emissions_for
 VOCAB = {c: i for i, c in enumerate("abcdefghijklmnopqrstuvwxyz'", 1)}
 
 
+LATE_S = dict(align.LATE_S)  # before the fixture sets it aside
+
+
 @pytest.fixture
 def hear(monkeypatch):
     """Make the model hear each letter at the given second (50 frames a second), and silence elsewhere."""
@@ -19,7 +22,7 @@ def hear(monkeypatch):
         for letter, at in (*letters, *faint):
             frame = round(at * 50)
             path[frame:frame + 5] = VOCAB[letter]
-        monkeypatch.setattr(align, "EARLY_S", 0.0)  # these tests are about where letters are placed
+        monkeypatch.setattr(align, "LATE_S", dict.fromkeys(align.LATE_S, 0.0))  # about where letters are placed
         monkeypatch.setattr(align, "vocab", lambda: VOCAB)
         heard = emissions_for(path, vocab_size=len(VOCAB) + 1, miss=-9.0)
         heard[path != 0, 0] = -4.0  # short of hearing it, silence is likelier than another letter
@@ -59,3 +62,16 @@ def test_a_word_stays_with_its_line_unless_it_is_far_clearer_elsewhere(hear):
     hear(12, ("a", 1), ("b", 8), faint=[("b", 2)])
     assert starts("a b") == [1.0, 2.0]
     assert starts("a\nb") == [1.0, 8.0]  # the singer may wait between lines as long as they like
+
+
+@pytest.mark.parametrize("word, start", [("a", 0.945), ("so", 0.945), ("be", 0.995), ("me", 0.985)])
+def test_a_start_is_moved_by_as_much_as_its_first_letter_is_heard_late(hear, monkeypatch, word, start):
+    hear(10, *((c, 1 + k / 5) for k, c in enumerate(word)))
+    monkeypatch.setattr(align, "LATE_S", LATE_S)
+    assert starts(word) == [start]
+
+
+def test_a_pinned_word_is_not_moved_nor_passed_by_the_word_after_it(hear, monkeypatch):
+    hear(10, ("a", 1), ("e", 1.1))
+    monkeypatch.setattr(align, "LATE_S", LATE_S)
+    assert starts("a e", pins={0: 1.08}) == [1.08, 1.08]  # "e", heard at 1.1, is put at 1.045

@@ -27,7 +27,8 @@ SPLIT_GAP_S = 0.4  # a word's letters separated by a pause at least this long co
 # All measured with scripts/benchmark.py.
 SLOW = 0.75  # the speed of the second listen, which also lowers it: better than 0.85
 SLOW_WEIGHT = 0.4  # its share of the letter probabilities; 0.15 to 0.5 do about as well
-EARLY_S = 0.02  # the model hears a letter this much after a person marks its start
+# How long after a person marks a word's start the model hears its first letter, by the kind of that letter.
+LATE_S = {"vowel": 0.055, "s": 0.055, "plosive": 0.005, "other": 0.015}
 WAIT_COST = 0.02  # log-prob penalty for each frame of waiting inside a line, where singers seldom stop
 
 # "I" is sung "ah-ee", and a short "i" is looked for in the wrong place: these are listened for with an "a" first.
@@ -204,6 +205,12 @@ def _listened_for(lines: list[Line]) -> list[str]:
     return ["a" + w if w in I_WORDS else w for w in words]
 
 
+def _lateness(letters: list[str]) -> float:
+    first = next(c for c in letters if c != "'")
+    return LATE_S["vowel" if first in "aeiou" else "s" if first in "sz" else
+                  "plosive" if first in "pbtdkgcqj" else "other"]
+
+
 def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
           report=None, pins: dict[int, float] | None = None) -> list[list[TimedWord]]:
     """Time every word of every line over the whole song.
@@ -272,11 +279,11 @@ def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
             post_cnt[k] += 1
 
     out: list[list[TimedWord]] = [[] for _ in lines]
-    prev_end = 0.0
+    prev_start = prev_end = 0.0
     for (a, b), is_placed in zip(stretches, placed):
         pending = []  # unalignable words waiting for the next aligned word
         if a in pins:
-            prev_end = pins[a]
+            prev_start = prev_end = pins[a]
         for i in range(a, b):
             li, wi, t0, t1 = spans[i]
             text = lines[li].words[wi].text
@@ -289,9 +296,14 @@ def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
                 continue
             letters = [c for c in letters_of[i] if c in voc]
             f0, f1, split = _split_fix(first, last, t0, t1, pause_list, letters)
-            start, end = max(0.0, f0 * FRAME - EARLY_S), f1 * FRAME - EARLY_S
-            if pin is not None:
-                start, end, split = pin, max(end, pin), False
+            late = _lateness(letters)
+            if pin is None:
+                # moved by its own amount, a start must still not pass the word before, or the next pin
+                start = min(max(prev_start, f0 * FRAME - late), pins.get(b, f1 * FRAME))
+                end = max(start, f1 * FRAME - late)
+            else:
+                start, end, split = pin, max(f1 * FRAME - late, pin), False
+            prev_start = start
             conf = float(post_sum[t0:t1].sum() / max(1.0, post_cnt[t0:t1].sum()))
             for pli, ptext in pending:
                 out[pli].append(TimedWord(ptext, round(prev_end, 3), round(prev_end, 3), None, ["not_alignable"]))

@@ -21,7 +21,7 @@ def hear(monkeypatch):
         for letter, at in letters:
             frame = round(at * 50)
             path[frame:frame + 5] = VOCAB[letter]
-        monkeypatch.setattr(align, "EARLY_S", 0.0)  # these tests are about where letters are placed
+        monkeypatch.setattr(align, "LATE_S", dict.fromkeys(align.LATE_S, 0.0))  # these tests are about where letters are placed
         monkeypatch.setattr(align, "vocab", lambda: VOCAB)
         monkeypatch.setattr(align, "emissions", lambda audio, sr, report=None: emissions_for(path))
     return hear
@@ -81,4 +81,4 @@ def test_a_letter_missed_at_full_speed_is_found_slowed_down_and_starts_are_moved
     monkeypatch.setattr(align, "vocab", lambda: VOCAB)
     monkeypatch.setattr(align, "emissions", lambda audio, sr, report=None: next(heard))
     [[word]] = align.align(np.zeros(16000, dtype="float32"), 16000, parse("a"))
-    assert word.start == pytest.approx(3.0 - align.EARLY_S, abs=0.021)
+    assert word.start == pytest.approx(3.0 - align.LATE_S["vowel"], abs=0.021)
