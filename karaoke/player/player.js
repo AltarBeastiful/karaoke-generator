@@ -46,6 +46,7 @@ let inRender = [];    // those the render under way was saved with, to take back
 let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental at full speed
 let correction = 0.1;  // reaction time: a tap counts as this much earlier, in the listener's seconds
 let saving = false, rendering = false, renderFailed = false;
+let retiming = null;  // the run under way, or the last one: one of RUNS
 let aligning = false; // words are being aligned again, or the marked ones fixed: nothing is edited until the result is in
 let serverLines = [];     // the lines of the server's document, which the preview shows while these differ
 let lastSavedLines = [];  // the lines as last saved: these, except after a failed render
@@ -321,6 +322,8 @@ function drawVersions() {
     button.dataset.version = found.on;
     button.ariaLabel = `Line ${i + 1}: ${VERSIONS[found.on]}` + (next ? `. Switch to ${VERSIONS[next.version]}` : '');
     button.disabled = !!drag || aligning || !next;
+    button.classList.toggle('waiting', aligning && !!next);
+    button.title = aligning && next ? whyWaiting() : next ? '' : 'Cannot switch: too close to the new words';
     const also = next?.back.filter(w => !line.includes(w)
       && !alike(w, w.data, inVersion(versions.get(w), next.version))) ?? [];
     note.textContent = !next ? 'Cannot switch: too close to the new words'
@@ -545,20 +548,52 @@ function showChanges() {
   $('save').disabled = $('preview-save').disabled = saving || aligning || rendering || !(n || renderFailed);
   $('align').disabled = $('edit-lyrics').disabled = saving || aligning || rendering;
   $('fix').disabled = saving || aligning || rendering || !words.some(w => w.marked);
-  // say which of these are off only until the save or its render is over
-  const busy = !aligning && (saving || rendering);
-  const why = saving ? 'Saving: back in a moment' : 'Rendering the new video: back when it is done';
-  for (const [ids, waits] of [[['align', 'edit-lyrics', 'fix'], busy], [['save', 'preview-save'], busy && !!(n || renderFailed)],
-                              [['discard', 'preview-discard'], saving && !!n], [['undo'], !aligning && !!undoWaits()]]) {
-    for (const id of ids) {
-      $(id).classList.toggle('waiting', waits);
-      if (waits) $(id).title = why;
-      else $(id).removeAttribute('title');
-    }
-  }
+  showWaiting(n);
   $('align-cancel').hidden = !aligning;
   $('as-saved').textContent = previewLines() === lines ? 'Lines appear and disappear as last saved.'
     : 'The preview shows the karaoke as last saved.';
+}
+
+// Why a button is off when there is nothing for it to do.
+const NOTHING = {
+  ...Object.fromEntries(['tap', 'tap-line', 'move-here', 'wrong', 'mark', 'line-earlier', 'line-later', 'replay',
+    'start-earlier', 'start-later', 'end-earlier', 'end-later'].map(id => [id, 'Select a word first'])),
+  next: 'No flagged word left',
+  fix: 'Mark a word as wrong first',
+  save: 'Nothing to save', 'preview-save': 'Nothing to save',
+  discard: 'No unsaved changes', 'preview-discard': 'No unsaved changes',
+  undo: 'Nothing to undo',
+};
+
+const whyWaiting = () =>
+  `${aligning ? retiming.name : saving ? 'Saving' : 'Rendering the new video'}: back when it is done`;
+
+// Every button that is off says why on hover. Those off only until a re-time, a save or its render is over
+// look it too, unlike one with nothing to do.
+function showWaiting(n) {
+  const why = whyWaiting();
+  const busy = aligning || saving || rendering;
+  const word = aligning && !!selected;
+  const waiting = new Set();
+  for (const [ids, waits] of [
+    [['align', 'edit-lyrics'], busy],
+    [['fix'], busy && words.some(w => w.marked)],
+    [['save', 'preview-save'], busy && !!(n || renderFailed)],
+    [['discard', 'preview-discard'], (aligning || saving) && !!n],
+    [['undo'], aligning ? !!history.length : !!undoWaits()],
+    [['tap', 'tap-line', 'move-here', 'wrong', 'mark', 'line-earlier', 'line-later',
+      'start-earlier', 'start-later', 'end-earlier', 'end-later'], word],
+  ]) {
+    for (const id of ids) if (waits) waiting.add(id);
+  }
+  for (const id of ['align', 'edit-lyrics', ...Object.keys(NOTHING)]) {
+    const button = $(id), waits = waiting.has(id);
+    button.dataset.usual ??= button.title;  // the title to put back
+    button.classList.toggle('waiting', waits);
+    const title = waits ? why : button.disabled && NOTHING[id] || button.dataset.usual;
+    if (title) button.title = title;
+    else button.removeAttribute('title');
+  }
 }
 
 // An entry of the list: its words, each leading to its place, and its revert.
@@ -581,6 +616,7 @@ function changeItem(entry, k, all) {
     button.className = 'word';
     button.onclick = () => jump(w);
     button.disabled = !words.includes(w);  // removed: it has no place to go to
+    if (button.disabled) button.title = 'Removed: it has no place to go to';
     return button;
   });
   if (entry.newLyrics) {
@@ -592,7 +628,10 @@ function changeItem(entry, k, all) {
   button.ariaLabel = 'Revert ' + name;
   // words added or removed come and go only with the lyrics, by undo or discard
   const stuck = back.some(w => !w.saved || !words.includes(w));
-  button.disabled = !!drag || stuck;
+  button.disabled = !!drag || aligning || stuck;
+  button.classList.toggle('waiting', aligning && !stuck);
+  if (stuck) button.title = 'Too close to the new lyrics: use Undo or Discard';
+  else if (aligning) button.title = whyWaiting();
   button.onclick = () => revert(back);
   if (entry.length > 1) item.append(...buttons);
   const also = back.filter(w => !entry.includes(w));
@@ -721,6 +760,8 @@ function showSummary() {
   const re = !!versionsSinceRetime(), moved = movedByRetime();
   $('summary').hidden = $('stepper').hidden = !re;
   $('prev-change').disabled = $('next-change').disabled = !moved.length;
+  $('prev-change').title = moved.length ? 'Previous change' : 'No word moved';
+  $('next-change').title = moved.length ? 'Next change' : 'No word moved';
   if (!re) return;
   const far = moved.filter(({by}) => by > FAR).length;
   $('summary').textContent = moved.length ? `${count(moved.length, 'word')} moved on `
@@ -736,6 +777,8 @@ function drawTimeline() {
   $('zoom').textContent = zoom + ' s';
   $('zoom-out').disabled = zoom === ZOOMS[0];
   $('zoom-in').disabled = zoom === ZOOMS.at(-1);
+  $('zoom-out').title = $('zoom-out').disabled ? 'No further to zoom out' : '';
+  $('zoom-in').title = $('zoom-in').disabled ? 'No further to zoom in' : '';
   $('block').hidden = !w;
   $('block').classList.toggle('p', !!w && isPinned(w));
   $('block').classList.toggle('x', !!w?.marked);
@@ -1368,12 +1411,17 @@ function unsave(sent, before) {
 async function followRender(refused, before) {
   rendering = true;
   show();
-  let job;
+  let job, waited = false;
   for (;;) {
     try {
       job = await getJSON(C.job);
       if (job.status !== 'queued' && job.status !== 'running') break;
-      if (!$('status').textContent) say('Rendering the new video…');
+      waited = true;
+      const task = percent(job) + (job.action === 'separate' ? 'Separating again…' : 'Rendering the new video…');
+      tabTitle(task);
+      // the status may be saying something else, as why a save was turned down: only progress is written over
+      const said = $('status').textContent;
+      if (!said || /(Rendering the new video|Separating again)…$/.test(said)) say(task);
       before ??= job;
     } catch (e) {
       if (e.status && e.status < 500) {
@@ -1388,6 +1436,8 @@ async function followRender(refused, before) {
   const turnedDownByAlign = before?.action === 'align';  // by aligning started elsewhere: there was no render
   const cancelled = job.status === 'cancelled' || !!before && !turnedDownByAlign && job.cancelled_at !== before.cancelled_at;
   renderFailed = cancelled || job.status !== 'done';
+  if (cancelled || !waited) tabTitle();
+  else tabDone(renderFailed ? '✗ Render failed' : '✓ Video ready');
   const again = job.action === 'separate';  // new tracks, not just a new video
   if (again && !renderFailed) {
     forgetWave();
@@ -1410,9 +1460,9 @@ async function followRender(refused, before) {
 
 // what is said of the two runs that re-time words: aligning again, and fixing the marked ones
 const RUNS = {
-  align: {verb: 'align', name: 'Aligning again', starting: 'Aligning again…', running: 'Aligning…',
+  align: {done: 'Aligned',verb: 'align', name: 'Aligning again', starting: 'Aligning again…', running: 'Aligning…',
           refused: 'Not aligned'},
-  fix: {verb: 'fix', name: 'Fixing the marked words', starting: 'Fixing marked words…', running: 'Fixing marked words…',
+  fix: {done: 'Fixed', verb: 'fix', name: 'Fixing the marked words', starting: 'Fixing marked words…', running: 'Fixing marked words…',
         refused: 'Not fixed'},
 };
 const runOf = job => RUNS[job.fixing ? 'fix' : 'align'];
@@ -1422,8 +1472,28 @@ function progress(job) {
   if (job.cancelling) return 'Cancelling…';
   const run = runOf(job);
   if (job.status === 'queued') return `Waiting to ${run.verb}, number ${job.position} in the queue…`;
-  return run.running + (job.fraction == null || job.fixing ? '' : ` ${Math.floor(job.fraction * 100)} %`);
+  return (job.fixing ? '' : percent(job)) + run.running;
 }
+// how far the job is, to start a text with: nothing where the server cannot tell
+const percent = job => job.fraction == null ? '' : `${Math.floor(job.fraction * 100)} % `;
+
+// The tab's title tells of the task under way, for a person who is on another tab. One that ended while they
+// were away blinks there until they come back.
+const TITLE = document.title;
+let blink = null;
+function tabTitle(task) {
+  clearInterval(blink);
+  blink = null;
+  document.title = task ? `${task} · ${TITLE}` : TITLE;
+}
+function tabDone(outcome) {
+  tabTitle();
+  if (!document.hidden) return;
+  tabTitle(outcome);
+  const told = document.title;
+  blink = setInterval(() => { document.title = document.title === told ? TITLE : told; }, 1000);
+}
+addEventListener('visibilitychange', () => { if (!document.hidden && blink) tabTitle(); });
 
 // Have the server align the words again around the pinned ones, with new lyrics if given, and take the result as
 // unsaved changes. True if that went well.
@@ -1432,10 +1502,13 @@ const alignAgain = (lyrics = null) => retime({lyrics}, RUNS.align);
 // Have the AI move the marked words, and no others: the result comes as that of aligning again does.
 const fixMarked = () => retime({marked: words.filter(w => w.marked).map(w => w.i)}, RUNS.fix);
 
-async function retime(asked, {starting, refused}) {
+async function retime(asked, run) {
+  const {starting, refused} = run;
   if (aligning || saving || rendering || drag) return false;
   aligning = true;
+  retiming = run;
   say(starting);
+  tabTitle(starting);
   show();
   let job;
   try {
@@ -1445,6 +1518,7 @@ async function retime(asked, {starting, refused}) {
   } catch (e) {
     say(`${refused}: ${e.message}. Nothing was changed.`);
     aligning = false;
+    tabDone('✗ ' + refused);
     show();
     return false;
   }
@@ -1455,11 +1529,14 @@ async function retime(asked, {starting, refused}) {
 // by a page `reloaded` since it was asked for.
 async function followAlign(first, reloaded) {
   aligning = true;
+  retiming = runOf(first);
   show();
   let job = first;
   while (job.status === 'queued' || job.status === 'running') {
     say(progress(job));
+    tabTitle(progress(job));
     $('align-cancel').disabled = job.cancelling;
+    $('align-cancel').title = job.cancelling ? 'Cancelling…' : '';
     await new Promise(done => setTimeout(done, 1000));
     try {
       job = await getJSON(C.job);
@@ -1467,7 +1544,7 @@ async function followAlign(first, reloaded) {
       if (e.status && e.status < 500) job = {status: 'failed', align_error: e.message, cancelled_at: first.cancelled_at};
     }
   }
-  const {name, refused} = runOf(first);
+  const {name, refused, done: outcome} = runOf(first);
   let done = false;
   try {
     if (job.cancelled_at !== first.cancelled_at) {
@@ -1490,6 +1567,8 @@ async function followAlign(first, reloaded) {
     say(`${refused}: ${e.message}. Nothing was changed.`);
   }
   aligning = false;
+  if (job.cancelled_at !== first.cancelled_at) tabTitle();
+  else tabDone(done ? '✓ ' + outcome : '✗ ' + refused);
   show();
   return done;
 }
@@ -1759,6 +1838,7 @@ $('lyrics-apply').onclick = applyLyrics;
 $('lyrics-close').onclick = () => $('lyrics').close();
 $('align-cancel').onclick = () => {
   $('align-cancel').disabled = true;
+  $('align-cancel').title = 'Cancelling…';
   getJSON(C.cancel, {method: 'POST'}).catch(e => console.error(e));  // too late to cancel: the result comes
 };
 $('move-here').onclick = moveHere;
@@ -1874,6 +1954,7 @@ addEventListener('beforeunload', e => {
 async function rebuilt() {
   const info = $('info'), usual = info.textContent;
   const stopped = why => {
+    tabDone('✗ No audio');
     const again = Object.assign(document.createElement('button'), {textContent: 'Try again'});
     again.onclick = () => location.reload();
     info.replaceChildren(why + ' ', again);
@@ -1897,13 +1978,18 @@ async function rebuilt() {
     if (job?.status === 'failed') return stopped('Rebuilding the audio failed: ' + job.error);
     if (job?.status === 'queued' || job?.status === 'running') before ??= job;
     if (job) {
-      info.textContent = (job.action === 'separate' ? 'Separating the song again.' : 'Rebuilding the audio of this karaoke.')
-        + ' The preview starts when it is ready…';
+      const task = job.action === 'separate' ? 'Separating the song again.' : 'Rebuilding the audio of this karaoke.';
+      info.textContent = percent(job) + task + ' The preview starts when it is ready…';
+      tabTitle(percent(job) + task);
     }
     await new Promise(done => setTimeout(done, 1000));
   }
   info.textContent = usual;
-  if (before) await refreshScreen();  // the model may have changed while this page waited
+  if (!before) tabTitle();
+  else {
+    tabDone('✓ Audio ready');
+    await refreshScreen();  // the model may have changed while this page waited
+  }
   return true;
 }
 
@@ -1917,6 +2003,7 @@ rebuilt().then(async ready => {
   build();
   show();
   $('toggle').disabled = false;
+  $('toggle').removeAttribute('title');
   if (location.hash === '#edit') $('toggle').click();  // the list's links to the editor
   requestAnimationFrame(tick);
   // words may be being aligned again; a render may be under way, or the last one may have failed

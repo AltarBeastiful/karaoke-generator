@@ -160,7 +160,7 @@ def test_a_page_reloaded_during_the_run_compares_with_what_is_saved(serve, page)
     edit(page, app)
     app.aligner.gate.clear()
     button(page, "Align again").click()
-    expect(page.locator("#status")).to_contain_text("Aligning… 50 %")
+    expect(page.locator("#status")).to_contain_text("50 % Aligning…")
     page.on("dialog", lambda d: d.accept())
     page.reload()
     page.get_by_role("button", name="Edit timing").click()
@@ -251,7 +251,7 @@ def test_the_panel_keeps_room_for_the_summary_and_the_list(serve, page):
         word(page, f"word{i}").click()
         button(page, "Start later").click()
     align_again(page)
-    aligner = page.get_by_role("region", name="Aligner")
+    aligner = page.get_by_role("region", name="Alignment")
     assert box(aligner)["bottom"] <= box(page.get_by_role("region", name="Unsaved changes"))["top"] + 1
 
 

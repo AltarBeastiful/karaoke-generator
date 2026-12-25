@@ -182,7 +182,7 @@ def test_a_failure_or_a_cancel_keeps_the_text_even_over_a_reload(serve, page):
     app.aligner.error = None
     app.aligner.gate.clear()
     retype(page, "fiend", "fried")
-    expect(status(page)).to_contain_text("Aligning… 50 %")
+    expect(status(page)).to_contain_text("50 % Aligning…")
     expect(button(page, "Edit lyrics")).to_be_disabled()
     page.on("dialog", lambda d: d.accept())  # leaving warns
     page.reload()
@@ -202,7 +202,7 @@ def test_a_page_reloaded_while_new_lyrics_are_aligned_takes_the_result(serve, pa
     apply(page, "hello", "oh hello")  # unsaved: the page that comes back does not have it
     app.aligner.gate.clear()
     retype(page, "my friend", "friend")
-    expect(status(page)).to_contain_text("Aligning… 50 %")
+    expect(status(page)).to_contain_text("50 % Aligning…")
     page.on("dialog", lambda d: d.accept())
     page.reload()
     page.get_by_role("button", name="Edit timing").click()

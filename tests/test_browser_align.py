@@ -87,10 +87,16 @@ def test_editing_is_locked_while_it_runs_and_playback_is_not(serve, page):
     word(page, "there").click()
     app.aligner.gate.clear()
     align_button(page).click()
-    expect(status(page)).to_contain_text("Aligning… 50 %")
+    expect(status(page)).to_contain_text("50 % Aligning…")
     for name in ("Start word now", "Start line now", "Line later", "Start later", "Pin", "Undo", "Align again"):
         expect(button(page, name)).to_be_disabled()
     expect(save_button(page)).to_be_disabled()
+    # off only until the result is in, which is told apart from a button with nothing to do
+    why = "Aligning again: back when it is done"
+    for name in ("Start word now", "Pin", "Align again", "Edit lyrics"):
+        expect(button(page, name)).to_have_attribute("title", why)
+    expect(button(page, "Fix marked")).not_to_have_attribute("title", why)  # no word is marked
+    expect(page).to_have_title("50 % Aligning… · Karaoke preview")
     tap_at(page, 9.0)
     press(page, "l")
     press(page, "Control+ArrowRight")
@@ -104,6 +110,25 @@ def test_editing_is_locked_while_it_runs_and_playback_is_not(serve, page):
     expect(status(page)).to_contain_text("Aligned again")
     expect(cancel_button(page)).to_be_hidden()
     expect(button(page, "Line later")).to_be_enabled()
+    expect(button(page, "Align again")).not_to_have_attribute("title", why)
+    expect(page).to_have_title("Karaoke preview")
+    # one with nothing to do says what it lacks
+    expect(button(page, "Fix marked")).to_have_attribute("title", "Mark a word as wrong first")
+
+
+def test_a_run_that_ends_while_the_tab_is_hidden_is_told_in_its_title(serve, page):
+    app = serve()
+    edit(page, app)
+    app.aligner.gate.clear()
+    align_button(page).click()
+    expect(status(page)).to_contain_text("50 % Aligning…")
+    page.evaluate("Object.defineProperty(document, 'hidden', {configurable: true, get: () => true})")
+    app.aligner.gate.set()
+    expect(page).to_have_title("✓ Aligned · Karaoke preview")
+    expect(page).to_have_title("Karaoke preview")  # it blinks
+    expect(page).to_have_title("✓ Aligned · Karaoke preview")
+    page.evaluate("delete document.hidden; dispatchEvent(new Event('visibilitychange'))")
+    expect(page).to_have_title("Karaoke preview")
 
 
 def test_no_word_is_moved_far_while_it_runs(serve, page):
@@ -112,7 +137,7 @@ def test_no_word_is_moved_far_while_it_runs(serve, page):
     word(page, "there").click()
     app.aligner.gate.clear()
     align_button(page).click()
-    expect(status(page)).to_contain_text("Aligning… 50 %")
+    expect(status(page)).to_contain_text("50 % Aligning…")
     expect(button(page, "Move here")).to_be_disabled()
     seek(page, 6.0)
     drag_block(page, "there", 1.0)  # it scrolls the timeline, as a drag on the background does
@@ -163,7 +188,7 @@ def test_a_page_reloaded_while_it_runs_waits_and_shows_the_result(serve, page):
     edit(page, app)
     app.aligner.gate.clear()
     align_button(page).click()
-    expect(status(page)).to_contain_text("Aligning… 50 %")  # the server has it
+    expect(status(page)).to_contain_text("50 % Aligning…")  # the server has it
     page.on("dialog", lambda d: d.accept())  # leaving warns
     page.reload()
     page.get_by_role("button", name="Edit timing").click()

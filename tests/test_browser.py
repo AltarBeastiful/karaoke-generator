@@ -1184,7 +1184,7 @@ def test_a_long_list_of_changes_scrolls_and_covers_nothing_above_it(serve, page)
         word(page, f"word{i}").click()
         button(page, "Start later").click()
     assert page.locator("#changes").evaluate("e => e.scrollHeight > e.clientHeight")
-    assert box(region(page, "Aligner"))["bottom"] <= box(region(page, "Unsaved changes"))["top"] + 1
+    assert box(region(page, "Alignment"))["bottom"] <= box(region(page, "Unsaved changes"))["top"] + 1
 
 
 def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, page):
