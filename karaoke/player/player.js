@@ -18,6 +18,7 @@ const HEARD = 0.5;  // a mark made while the song plays is of the word sung this
 const CORRECTION = 'karaoke.correction';  // where the browser keeps the value set on the page
 const WAVE = 'karaoke.wave';  // and whether the sound wave is hidden
 const HIDDEN_ROWS = 'karaoke.hidden-rows';  // and which versions the timeline is not to show
+const VOCALS = 'karaoke.vocals';  // and how loud the vocals are in the sing-along player, 0 to 100, for every song
 // the earlier versions a re-time's result is compared with, in the order their rows go down the timeline
 const EARLIER = {mine: 'Mine', saved: 'Saved'};
 // and all those a line can be switched between, in the order its button goes through them
@@ -57,9 +58,157 @@ function audioPlayer(au) {
   };
 }
 
-// The only audio element. Two, one per stem, cannot be kept in step: putting them back is heard as
-// stutter. So edit mode plays the two already mixed, and changes track to drop the vocals.
-const player = audioPlayer($('au'));
+// The sing-along player, of the preview: the instrumental and the vocals, each with its own loudness. Two audio
+// elements cannot be kept in step, so both tracks are decoded whole and started on the one clock of Web Audio.
+// It has the interface of audioPlayer() but for load(), which takes the two tracks. Its rate is always 1.
+function trackPlayer() {
+  const context = new AudioContext();
+  // sources -> mix -> output -> speakers; the vocals go through their own gain first. `output` is what is heard.
+  const mix = context.createGain(), vocalGain = context.createGain(), output = context.createGain();
+  vocalGain.connect(mix);
+  mix.connect(output);
+  output.connect(context.destination);
+  // on an iPhone, Web Audio is otherwise silenced by the ringer switch
+  if (navigator.audioSession) navigator.audioSession.type = 'playback';
+  const listeners = {play: [], pause: [], emptied: []};
+  // later, as a media element's events are
+  const emit = event => queueMicrotask(() => listeners[event].forEach(listener => listener()));
+  let urls = [];       // the instrumental's address and the vocals'
+  let buffers = null;  // and the two decoded, once both have arrived
+  let sources = [];    // what is sounding
+  let offset = 0;      // the place in the song while nothing sounds, or where the sources were started
+  let startedAt = 0;   // and when, on the context's clock
+  let playing = false, failed = false;
+  let asked = 0;       // the load whose answer counts
+
+  const duration = () => buffers ? Math.max(...buffers.map(b => b.duration)) : 0;
+  const position = () => sources.length ? Math.min(offset + Math.max(0, context.currentTime - startedAt), duration()) : offset;
+
+  function silence() {
+    offset = position();
+    for (const source of sources) {
+      source.onended = null;
+      source.stop();
+    }
+    sources = [];
+  }
+
+  // start both at one moment, from the same place
+  function start() {
+    startedAt = context.currentTime + 0.02;
+    sources = buffers.map((buffer, i) => {
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(i ? vocalGain : mix);
+      source.start(startedAt, Math.min(offset, buffer.duration));
+      return source;
+    });
+    sources[buffers[0].duration < duration() ? 1 : 0].onended = () => {  // the longer one: the song is over
+      silence();
+      offset = duration();
+      playing = false;
+      emit('pause');
+    };
+  }
+
+  async function fetchTracks() {
+    const mine = ++asked;
+    failed = false;
+    try {
+      const decoded = await Promise.all(urls.map(async url => {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return context.decodeAudioData(await r.arrayBuffer());
+      }));
+      if (mine !== asked) return;
+      buffers = decoded;
+      offset = Math.min(offset, duration());
+      if (playing) start();
+    } catch (e) {
+      if (mine !== asked) return;
+      console.error(e);
+      failed = true;
+      playing = false;
+      emit('pause');
+    }
+  }
+
+  return {
+    get time() { return position(); },
+    set time(t) {
+      const sounding = sources.length;
+      silence();
+      offset = Math.max(0, buffers ? Math.min(t, duration()) : t);
+      if (sounding) start();
+    },
+    get paused() { return !playing; },
+    get rate() { return 1; },
+    set rate(r) {},
+    play() {
+      context.resume().catch(() => {});  // it starts suspended, until asked for by a person
+      if (playing) return;
+      playing = true;
+      if (failed) fetchTracks();
+      else if (buffers) {
+        if (offset >= duration()) offset = 0;  // from the start again
+        start();
+      }
+      emit('play');
+    },
+    pause() {
+      if (!playing) return;
+      silence();
+      playing = false;
+      emit('pause');
+    },
+    on: (event, listener) => listeners[event].push(listener),
+    // fetch the two tracks, keeping the place in the song and whether it is playing
+    load(...tracks) {
+      if (tracks.join() === urls.join()) return;
+      silence();
+      urls = tracks;
+      buffers = null;
+      emit('emptied');
+      fetchTracks();
+    },
+    get top() { return $('sing').getBoundingClientRect().top; },
+    set vocals(volume) { vocalGain.gain.value = volume; },  // 0 to 1
+    get duration() { return duration(); },  // 0 until the tracks are there
+    get failed() { return failed; },
+    output,
+  };
+}
+
+// Edit mode plays with the only audio element: two, one per stem, cannot be kept in step, and putting them back
+// is heard as stutter. So it plays the two already mixed, and changes track to drop the vocals.
+const editPlayer = audioPlayer($('au'));
+const singPlayer = trackPlayer();  // the preview's
+
+// The one in use, which the rest of the page talks to.
+let current = singPlayer;
+const player = {
+  get time() { return current.time; },
+  set time(t) { current.time = t; },
+  get paused() { return current.paused; },
+  get rate() { return current.rate; },
+  set rate(r) { current.rate = r; },
+  play: () => current.play(),
+  pause: () => current.pause(),
+  on(event, listener) {
+    editPlayer.on(event, listener);
+    singPlayer.on(event, listener);
+  },
+  get top() { return current.top; },
+  // hand over to the other, at the same place in the song and still playing if it was
+  use(next) {
+    if (next === current) return;
+    const t = current.time, playing = !current.paused;
+    current.pause();
+    current = next;
+    next.time = t;
+    if (playing) next.play();
+  },
+};
 
 let doc;              // the timing document: edited in place and sent back whole
 let lines = [];       // per line, its words as below
@@ -1602,7 +1751,7 @@ async function refreshScreen() {
   const r = await fetch(location.href, {cache: 'no-store'});
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const fresh = config(new DOMParser().parseFromString(await r.text(), 'text/html'));
-  Object.assign(C, {lines: fresh.lines, bars: fresh.bars, audio: fresh.audio, mix: fresh.mix});
+  Object.assign(C, {lines: fresh.lines, bars: fresh.bars, audio: fresh.audio, vocals: fresh.vocals, mix: fresh.mix});
 }
 
 // next to Save, in the panel and in the preview
@@ -2000,7 +2149,9 @@ function preview(t) {
 // set the player up for the mode and the choices made in edit mode
 function sound() {
   const editing = document.body.classList.contains('edit');
-  player.load(editing && vocals ? C.mix : C.audio);
+  if (editing) editPlayer.load(vocals ? C.mix : C.audio);
+  else singPlayer.load(C.audio, C.vocals);
+  player.use(editing ? editPlayer : singPlayer);
   player.rate = editing ? speed : 1;
   $('vocals').setAttribute('aria-pressed', vocals);
   for (const b of $('speeds').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.rate === speed);
@@ -2021,7 +2172,21 @@ function scrollToSung() {
   }
 }
 
+// m:ss
+const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+
+// the sing-along player's controls, as it is now
+function showSing() {
+  const length = singPlayer.duration || doc.duration, t = singPlayer.time, seek = $('seek');
+  const times = singPlayer.failed ? 'No audio: press Play to retry' : clock(t) + ' / ' + clock(length);
+  if ($('sing-time').textContent !== times) $('sing-time').textContent = times;
+  seek.max = length;
+  seek.value = t;
+  seek.setAttribute('aria-valuetext', clock(t));
+}
+
 function tick(now) {
+  showSing();
   scrollDrag(now);
   preview(player.time);
   followPlayhead();
@@ -2073,11 +2238,25 @@ $('correction').oninput = () => {
   setCorrection($('correction').value);
   try { localStorage.setItem(CORRECTION, correction); } catch (e) {}
 };
-$('play').onclick = playPause;
+$('play').onclick = $('sing-play').onclick = playPause;
+$('seek').oninput = () => {
+  follow = true;
+  player.time = +$('seek').value;
+};
+function setVocals(percent) {
+  singPlayer.vocals = percent / 100;
+  $('vocal-percent').textContent = percent + '%';
+}
+try { $('vocal-volume').value = localStorage.getItem(VOCALS) ?? 0; } catch (e) {}  // storage may be turned off
+setVocals(+$('vocal-volume').value);
+$('vocal-volume').oninput = () => {
+  setVocals(+$('vocal-volume').value);
+  try { localStorage.setItem(VOCALS, $('vocal-volume').value); } catch (e) {}
+};
 // "emptied": putting another track in the player stops it without a "pause"
 for (const event of ['play', 'pause', 'emptied']) {
   player.on(event, () => {
-    $('play').firstElementChild.textContent = player.paused ? 'Play' : 'Pause';
+    $('play').firstElementChild.textContent = $('sing-play').textContent = player.paused ? 'Play' : 'Pause';
     showMarkButton();
   });
 }
@@ -2170,18 +2349,27 @@ function arrange() {
 docked.onchange = arrange;
 arrange();
 
+// with one of these focused in the preview, Enter and Space are left to it
+const pressable = target => ['toggle', 'preview-save', 'preview-discard'].includes(target.id) || !!target.closest?.('#info');
+
 // capture, so the keys work and do not also seek when the audio control has focus
 addEventListener('keydown', e => {
   const marking = (e.key === 'w' || e.key === 'W') && !e.ctrlKey && !e.metaKey && !e.altKey;
-  if (!document.body.classList.contains('edit')) {  // the preview has these two keys
+  if (!document.body.classList.contains('edit')) {  // the preview has these keys
     if (marking && !e.repeat) markWord();
-    // with nothing to check, or with one of these focused, Enter is left to what has the focus
-    const pressable = ['toggle', 'preview-save', 'preview-discard'].includes(e.target.id);
-    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && !pressable && words.some(toCheck)) {
+    if (!doc || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === ' ' && !pressable(e.target)) {
+      if (!e.repeat) playPause();
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.id !== 'vocal-volume') {
+      skip(e.key === 'ArrowLeft' ? -SKIP : SKIP);
+    // with nothing to check, Enter is left to what has the focus
+    } else if (e.key === 'Enter' && !pressable(e.target) && words.some(toCheck)) {
       if (!e.repeat) nextToCheck();
-      e.preventDefault();
-      e.stopPropagation();
+    } else {
+      return;
     }
+    e.preventDefault();
+    e.stopPropagation();
     return;
   }
   const arrow = e.key.startsWith('Arrow');
@@ -2231,7 +2419,7 @@ addEventListener('keydown', e => {
 
 // some browsers press a focused button when Space is let go
 addEventListener('keyup', e => {
-  if (e.key === ' ' && document.body.classList.contains('edit') && !$('lyrics').open && !$('options').open && !$('fix-help').matches(':popover-open')) {
+  if (e.key === ' ' && (document.body.classList.contains('edit') || !pressable(e.target)) && !$('lyrics').open && !$('options').open && !$('fix-help').matches(':popover-open')) {
     e.preventDefault();
   }
 }, true);
@@ -2306,12 +2494,13 @@ rebuilt().then(async ready => {
   doc = d;
   flagged = flagKeys(d);
   $('stage').style.fontFamily = `"${C.font}", system-ui, sans-serif`;
-  player.load(C.audio);
   build();
   show();
   $('toggle').disabled = false;
   $('toggle').removeAttribute('title');
+  $('sing').inert = false;
   if (location.hash === '#edit') $('toggle').click();  // the list's links to the editor
+  else sound();
   requestAnimationFrame(tick);
   // words may be being aligned again; a render may be under way, or the last one may have failed
   try {

@@ -17,6 +17,14 @@ def marked(page):
 
 def playing_at(page, t):
     """The song as if it were playing and had got to `t`, held there so that a press is timed exactly."""
+    if page.evaluate("!document.body.classList.contains('edit')"):  # the sing-along player
+        expect(page.locator("#toggle")).to_be_enabled()
+        page.evaluate("""t => {
+            singPlayer.play();
+            Object.defineProperty(singPlayer, 'paused', {configurable: true, get: () => false});
+            Object.defineProperty(singPlayer, 'time', {configurable: true, get: () => t, set() {}});
+        }""", t)
+        return
     page.wait_for_function("document.querySelector('#au').readyState > 0")
     page.evaluate("""t => {
         const au = document.querySelector('#au');
@@ -75,13 +83,13 @@ def test_the_preview_marks_and_says_which_word(serve, page):
     playing_at(page, 5.2)
     under = button(page, "Mark").bounding_box()
     assert under["y"] >= page.locator("#stage").bounding_box()["y"] + page.locator("#stage").bounding_box()["height"]
-    assert under["y"] + under["height"] <= page.locator("#au").bounding_box()["y"]
+    assert under["y"] + under["height"] <= page.locator("#sing").bounding_box()["y"]
     press(page, "w")
     expect(told(page)).to_have_text("Marked “there”")
     for height in (720, 390):  # also a short window, held sideways
         page.set_viewport_size({"width": 1280, "height": height})
         said = told(page).bounding_box()
-        assert said["y"] + said["height"] <= page.locator("#au").bounding_box()["y"]
+        assert said["y"] + said["height"] <= page.locator("#sing").bounding_box()["y"]
     button(page, "Edit timing").click()
     expect(marked(page)).to_have_text(["there"])
 

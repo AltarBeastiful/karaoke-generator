@@ -416,8 +416,12 @@ def test_edit_and_save_from_a_link_with_the_access_key(serve, page, monkeypatch)
 
 
 def seek(page, t):
-    page.wait_for_function("document.getElementById('au').readyState > 0")
-    page.evaluate(f"document.getElementById('au').currentTime = {t}")
+    """Put whatever plays the song at `t`: the audio control of edit mode, or else the sing-along player."""
+    if page.evaluate("document.body.classList.contains('edit')"):
+        page.wait_for_function("document.getElementById('au').readyState > 0")
+        page.evaluate(f"document.getElementById('au').currentTime = {t}")
+    else:
+        page.evaluate(f"singPlayer.time = {t}")
 
 
 def sung(locator):
@@ -697,8 +701,6 @@ def test_edit_mode_plays_one_track_with_the_vocals_and_can_drop_them(serve, page
     expect_track(page, "instrumental.wav", at=6.0)
     vocals.click()
     expect_track(page, "mix.wav", at=6.0)
-    page.get_by_role("button", name="Back to preview").click()  # the preview is instrumental only
-    expect_track(page, "instrumental.wav", at=6.0)
 
 
 def test_switching_tracks_while_paused_stays_paused_in_place(serve, page):
@@ -723,9 +725,8 @@ def test_half_and_three_quarter_speed_keep_the_pitch(serve, page):
         assert audio(page)["keeps_pitch"]
     page.get_by_role("button", name="50%").click()
     toggle = page.locator("#toggle")
-    toggle.click()  # the preview always plays at full speed
-    expect_track(page, "instrumental.wav")
-    assert audio(page)["rate"] == 1
+    toggle.click()  # the sing-along player takes over, always at full speed
+    assert page.evaluate("[singPlayer.paused, singPlayer.rate]") == [False, 1]
     toggle.click()
     expect_track(page, "mix.wav")
     assert audio(page)["rate"] == 0.5
@@ -1567,7 +1568,7 @@ def test_list_links_work_with_an_access_key(serve, page, monkeypatch):
     page.goto(app.url + "/list" + key)
     download = page.get_by_role("link", name="Download")
     expect(download).to_have_attribute("href", re.compile(re.escape(f"/jobs/{app.job}/files/karaoke.mp4{key}") + "$"))
-    preview = page.get_by_role("link", name="Preview")
+    preview = page.get_by_role("link", name="Sing")
     expect(preview).to_have_attribute("href", re.compile(re.escape(f"/jobs/{app.job}/player{key}") + "$"))
     with page.expect_download() as got:
         download.click()
@@ -1588,7 +1589,7 @@ def editing(page):
     expect(word(page, "there")).to_be_visible()
 
 
-def test_the_pencil_icon_opens_the_editor_and_preview_the_preview(serve, page):
+def test_the_pencil_icon_opens_the_editor_and_sing_the_player(serve, page):
     app = serve()
     page.goto(app.url + "/list")
     pencil = page.get_by_role("link", name="Edit timing")
@@ -1598,7 +1599,7 @@ def test_the_pencil_icon_opens_the_editor_and_preview_the_preview(serve, page):
         pencil.click()
     editing(popup.value)
     with page.expect_popup() as popup:
-        page.get_by_role("link", name="Preview").click()
+        page.get_by_role("link", name="Sing").click()
     expect(popup.value.get_by_role("button", name="Edit timing")).to_be_enabled()
     expect(word(popup.value, "there")).to_be_hidden()
 
@@ -2865,7 +2866,7 @@ def requested(page):
 def test_the_timeline_draws_the_sound_wave_of_the_vocals(serve, page):
     app = wave_app(serve)
     names = requested(page)
-    edit(page, app)
+    page.goto(app.player + "#edit")  # straight to the editor: the sing-along player would fetch the vocals
     word(page, "there").click()
     expect_wave_before_there(page)
     button(page, "Zoom in").click()
@@ -3129,15 +3130,19 @@ def test_a_preview_open_while_separating_again_plays_the_new_tracks_after(separa
             (app.store.dir(app.job) / name).unlink()
     separator.gate.clear()
     assert app.http.post(f"/jobs/{app.job}/separate", data={"model": "kim"}).status_code == 202
+    asked = []
+    page.on("request", lambda r: asked.append(r.url.split("/")[-1]))
     page.goto(app.player)
-    audio = page.locator("#au")
     if cleared:
         expect(page.locator("#info")).to_contain_text("Separating the song again")
     else:
-        expect(audio).to_have_attribute("src", re.compile(r"instrumental\.wav\?v=htdemucs"))
-        expect(page.locator("#toggle")).to_be_enabled()
-    separator.gate.set()
-    expect(audio).to_have_attribute("src", re.compile(r"instrumental\.wav\?v=kim"), timeout=10000)
+        page.wait_for_function("singPlayer.duration > 0")
+        assert "instrumental.wav?v=htdemucs" in asked
+    with page.expect_request(re.compile(r"vocals\.wav\?v=kim"), timeout=10000):
+        separator.gate.set()
+    page.wait_for_function("singPlayer.duration > 0")
+    assert "instrumental.wav?v=kim" in asked
+    audio = page.locator("#au")
     page.get_by_role("button", name="Edit timing").click()
     expect(audio).to_have_attribute("src", re.compile(r"mix\.wav\?v=kim"))
 

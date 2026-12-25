@@ -139,7 +139,7 @@ function links(to, j) {
     a.dataset.f = j.id + ':download';
   }
   if (j.player) {
-    const a = add(to, 'a', 'Preview', 'btn');
+    const a = add(to, 'a', 'Sing', 'btn');
     a.href = j.player + query();
     a.target = '_blank';
     a.dataset.f = j.id + ':preview';
