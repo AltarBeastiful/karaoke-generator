@@ -49,6 +49,7 @@ class App:
     """A running app holding one finished job."""
 
     separator = None  # set by the tests that separate for real
+    youtube = None  # set by the tests that upload to YouTube
 
     def __init__(self, data, doc):
         self.doc = doc
@@ -61,7 +62,7 @@ class App:
         self.making.set()
         self.report = ("aligning", None)  # what a held job keeps reporting
         app = create_app(data, better=True, run=self._run, rerender=self._rerender, fetch_lyrics=self._fetch_lyrics,
-                         rebuild=self._rebuild, separator=self.separator, aligner=self.aligner)
+                         rebuild=self._rebuild, separator=self.separator, aligner=self.aligner, youtube=self.youtube)
         self.store = app.state.store
         self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
         self.thread = threading.Thread(target=self.server.run, daemon=True)

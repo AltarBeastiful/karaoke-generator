@@ -30,9 +30,10 @@ _FORM_HTML = _page("new")
 NEEDS_MODAL = "High quality and Alternative need Modal, which is not set up on this server."
 
 
-def list_html(better: bool) -> str:
-    """The list; `better`: whether Kim and Duality can be chosen."""
-    return _LIST_HTML.replace("__BETTER__", "true" if better else "false")
+def list_html(better: bool, youtube: bool) -> str:
+    """The list; `better`: whether Kim and Duality can be chosen; `youtube`: whether uploading there is set up."""
+    return (_LIST_HTML.replace("__BETTER__", "true" if better else "false")
+            .replace("__YOUTUBE__", "true" if youtube else "false"))
 
 
 def form_html(better: bool) -> str:

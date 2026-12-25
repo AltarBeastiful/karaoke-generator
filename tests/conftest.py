@@ -35,6 +35,6 @@ def tone():
 
 @pytest.fixture(autouse=True)
 def no_modal(monkeypatch):
-    """No test may reach the real Modal with a token the developer happens to have."""
-    for name in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"):
+    """No test may reach the real Modal or Google with credentials the developer happens to have."""
+    for name in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "KARAOKE_YOUTUBE_CLIENT_ID", "KARAOKE_YOUTUBE_CLIENT_SECRET"):
         monkeypatch.delenv(name, raising=False)

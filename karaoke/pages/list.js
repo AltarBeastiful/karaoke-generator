@@ -352,6 +352,55 @@ async function showUsage() {
   } catch { /* the list itself says when the server cannot be reached */ }
 }
 
+// ------------------------------------------------- the YouTube channel
+const YOUTUBE = __YOUTUBE__;  // whether the server can upload there: see api.py
+// how connecting went, as the server says it in the address it sends the browser back to
+const CONNECTING = {
+  connected: 'YouTube is connected.',
+  refused: 'YouTube was not connected: access was refused on Google’s page.',
+  failed: 'YouTube was not connected: it could not be completed with Google. Try again.',
+  expired: 'YouTube was not connected: the attempt had expired or was already used. Try again.',
+};
+let connected = false;
+function sayOfChannel(text) {
+  $('youtube-msg').textContent = text;
+  $('youtube-msg').hidden = !text;
+}
+async function youtube(method, path) {
+  const r = await fetch(path, {method, headers: headers()}), body = await r.json();
+  if (!r.ok) throw new Error(body.detail || r.status);
+  return body;
+}
+function showChannel(now) {
+  connected = now;
+  $('youtube').hidden = false;
+  $('youtube-state').hidden = !connected;
+  $('youtube-button').textContent = connected ? 'Disconnect' : 'Connect YouTube';
+}
+async function loadChannel() {
+  if (!YOUTUBE) return;
+  try {
+    showChannel((await youtube('GET', 'youtube')).connected);
+  } catch { $('youtube').hidden = true; /* the list itself says what is wrong */ }
+}
+$('youtube-button').onclick = async () => {
+  sayOfChannel('');
+  try {
+    if (connected) showChannel((await youtube('DELETE', 'youtube')).connected);
+    else location.href = (await youtube('POST', 'youtube/connect')).url;
+  } catch (e) {
+    sayOfChannel('Could not ' + (connected ? 'disconnect' : 'connect') + ' YouTube: ' + e.message);
+  }
+};
+function sayHowConnectingWent() {
+  const address = new URL(location.href), said = CONNECTING[address.searchParams.get('youtube')];
+  if (!said) return;
+  sayOfChannel(said);
+  address.searchParams.delete('youtube');
+  history.replaceState(null, '', address);
+}
+sayHowConnectingWent();
+
 // Only the latest load counts, and only it plans the next one.
 let asked = 0, timer, shown = '';
 async function load() {
@@ -367,6 +416,7 @@ async function load() {
   }
   if (n !== asked) return;
   askForKey(r.status === 401);
+  loadChannel();
   if (!r.ok) {
     show([]);
     shown = '';

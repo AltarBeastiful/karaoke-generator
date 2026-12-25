@@ -16,6 +16,10 @@ GET    /jobs/{id}/wave          the vocals' sound wave: one peak loudness value 
 GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from timing.json;
                                 rebuilds vocals and instrumental first if they were cleared
 DELETE /jobs/{id}
+GET    /youtube                 whether uploading to YouTube is set up, and whether a channel is connected
+POST   /youtube/connect         -> the address of Google's consent page, to connect the channel
+GET    /youtube/callback        where Google sends the browser back: no API key, only a state connect gave
+DELETE /youtube                 disconnect the channel
 GET    /storage                 bytes used by everything stored, and the limit
 GET    /health
 GET    /  and  /list            every karaoke: the running and waiting ones, then the finished
@@ -26,6 +30,7 @@ GET    /stock-backgrounds/{name}.jpg  a ready-made background offered beside it
 
 Set KARAOKE_API_KEY to require an "X-API-Key" header (or ?key= for links opened in a browser).
 A browser that gave it either way keeps it in a cookie for a year, and is not asked again.
+The YouTube routes other than GET /youtube refuse (409) without KARAOKE_YOUTUBE_CLIENT_ID and _SECRET.
 """
 from __future__ import annotations
 
@@ -46,9 +51,9 @@ from typing import Callable
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
-from . import align, details, finder, media, pipeline, record, remote, review, separate, subtitles, timing, web
+from . import align, details, finder, media, pipeline, record, remote, review, separate, subtitles, timing, web, youtube as yt
 from .jobs import ACTIVE, ALIGN, MIX, REBUILD, RENDER, RUN, SEPARATE, STEMS, JobStore
 from .lyrics import LyricsError, parse
 
@@ -80,10 +85,12 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                fetch_lyrics: Callable | None = None,
                clean_every: float = 3600, rebuild: Runner | None = None,
                separator: separate.Separator | None = None, modal_function=None,
-               better: bool | None = None, aligner: Callable | None = None) -> FastAPI:
+               better: bool | None = None, aligner: Callable | None = None, youtube=None) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
     store = JobStore(data, failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")),
                      max_bytes=float(os.environ.get("KARAOKE_STORAGE_GB", "40")) * 1e9)
+    google = youtube or yt.from_env()
+    channel = yt.Channel(data, google) if google else None
 
     if function := modal_function or remote.from_env():
         separator = remote.OnModal(function, separator or separate.run_model)
@@ -238,7 +245,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     @app.get("/", response_class=HTMLResponse)
     @app.get("/list", response_class=HTMLResponse)
     def karaoke_list():
-        return web.list_html(better)
+        return web.list_html(better, channel is not None)
 
     @app.get("/new", response_class=HTMLResponse)
     def form():
@@ -382,6 +389,31 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     @app.get("/storage", dependencies=[Depends(auth)])
     def storage():
         return {"used": store.used(), "limit": int(store.max_bytes)}
+
+    def set_up() -> yt.Channel:
+        if not channel:
+            raise HTTPException(409, "uploading to YouTube is not set up on this server")
+        return channel
+
+    @app.get("/youtube", dependencies=[Depends(auth)])
+    def youtube_status():
+        return {"available": channel is not None, "connected": channel is not None and channel.connected()}
+
+    @app.post("/youtube/connect", dependencies=[Depends(auth)])
+    def connect_youtube(request: Request):
+        # Google wants exactly the address the OAuth client lists
+        return {"url": set_up().start(str(request.base_url).rstrip("/") + "/youtube/callback")}
+
+    # no key: Google sends the browser here, and only a state that a request with the key was given counts
+    @app.get("/youtube/callback")
+    def youtube_callback(state: str = "", code: str = "", error: str = ""):
+        outcome = set_up().finish(state, code, error)
+        return RedirectResponse(f"../list?youtube={outcome}", status_code=303)
+
+    @app.delete("/youtube", dependencies=[Depends(auth)])
+    def disconnect_youtube():
+        set_up().disconnect()
+        return youtube_status()
 
     @app.get("/jobs/{job_id}", dependencies=[Depends(auth)])
     def get_job(job_id: str, request: Request):

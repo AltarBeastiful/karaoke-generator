@@ -90,10 +90,14 @@ The image includes the Claude Code CLI for the optional AI review. To let it use
 | `GET` | `/jobs/{id}/wave` | the sound wave of the vocals: `{"peaks": [...]}`, the loudest sample (0 to 1) of every 10 ms |
 | `GET` | `/jobs/{id}/files/{name}` | `karaoke.mp4`, `karaoke.ass`, `timing.json`, `instrumental.wav`, `vocals.wav`, `mix.wav` (the two together), `lyrics_used.txt` |
 | `GET` | `/jobs/{id}/player` | instant browser preview of the video, as a 16:9 picture: the instrumental with the lines of `timing.json` in the same four positions, shown and hidden at the same times, each word filling from its start to its end, flagged words outlined, the sliding run-up bar and the break bar. A save brings it up to date. The title card and "instrumental" label are only in the video. **Edit timing** lists every line so you can move word starts and ends and re-render |
-| `GET` | `/` (also `/list`) | the list: the karaoke being processed (its steps, how far the current one is, the time elapsed), the waiting ones in order, then the finished ones, newest first. Cancel what is queued or running; download, preview, edit timing (the pencil icon, or **N to check**, opens the preview page in edit mode), and under **⋯** the **Details** (what `/jobs/{id}/details` returns), **Separate again** and delete. Takes `?key=`, which the browser remembers |
+| `GET` | `/` (also `/list`) | the list: the karaoke being processed (its steps, how far the current one is, the time elapsed), the waiting ones in order, then the finished ones, newest first. Cancel what is queued or running; **Connect YouTube** and **Disconnect** your channel, when the server has a [Google OAuth client](#configuration); download, preview, edit timing (the pencil icon, or **N to check**, opens the preview page in edit mode), and under **⋯** the **Details** (what `/jobs/{id}/details` returns), **Separate again** and delete. Takes `?key=`, which the browser remembers |
 | `GET` | `/new` | the form for a new karaoke |
 | `GET` | `/storage` | `used` (bytes everything stored takes) and `limit`. `POST /jobs` answers `507` when what cannot be cleared reaches the limit |
 | `GET` | `/jobs` · `DELETE /jobs/{id}` · `GET /health` | |
+| `GET` | `/youtube` | `available` (whether uploading to YouTube is set up) and `connected` (whether a channel is connected) |
+| `POST` | `/youtube/connect` | `url`: the Google page the browser should go to, to connect the channel. Only permission to upload is asked for |
+| `GET` | `/youtube/callback` | where Google sends the browser back: `{your address}/youtube/callback` must be listed as a redirect URI of the OAuth client. Takes no API key, only a `state` that `connect` gave, once and within 10 minutes. Ends on the list, saying how it went |
+| `DELETE` | `/youtube` | disconnects the channel: the stored token is deleted. The other YouTube routes, this one too, answer `409` without the two [variables](#configuration) |
 
 ```bash
 curl -H "X-API-Key: $KEY" -F audio=@song.mp3 -F lyrics="<lyrics.txt" -F rights_confirmed=true \
@@ -116,6 +120,7 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_DEMUCS_MODEL` | `htdemucs` | the Demucs model the `htdemucs` choice runs: any Demucs model name |
 | `AUDIO_SEPARATOR_MODEL_DIR` | `~/.cache/audio-separator` | where the RoFormer models are kept |
 | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | unset | a [Modal](deploy/README.md#modal) token: with both set, `kim` and `duality` run there |
+| `KARAOKE_YOUTUBE_CLIENT_ID`, `KARAOKE_YOUTUBE_CLIENT_SECRET` | unset | a Google OAuth client (type "Web application") of a project with the YouTube Data API on: with both set, the list offers **Connect YouTube**. The channel's refresh token is kept in `youtube.json` in the data folder, readable by the app's user only |
 | `KARAOKE_VERSION` | the checkout's git commit | the app version shown in a karaoke's details; set when the Docker image is built (`--build-arg KARAOKE_VERSION=...`) |
 
 Stems are cached by model and a hash of the decoded audio, so re-timing or re-styling a song never separates it again, and another model separates it afresh.
