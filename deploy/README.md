@@ -99,7 +99,8 @@ The list's **Connect YouTube** needs a Google OAuth client. Set it up once, at
    page, or **Publish app** stays greyed out: home page
    `https://karaoke.130.110.243.27.sslip.io/about`, privacy policy
    `https://karaoke.130.110.243.27.sslip.io/privacy` (the app serves both once step 5 is done). Unverified,
-   Google shows a warning page when you connect.
+   Google shows a warning page when you connect,
+   and the Audience page says the app requires verification: for one owner there is no need to submit it.
 
 Never put the client secret in the repository.
 

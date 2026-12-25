@@ -4,12 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] YouTube Data API enabled and a web OAuth client created, with the server's callback address and a `localhost` one for development
-- [ ] Consent screen set to "In production", asking for `youtube.upload` only
-- [ ] Client ID and secret are in the server's env file, not in the repository
-- [ ] The deploy notes give the steps, including what Google warned about or asked for
+- [x] YouTube Data API enabled and a web OAuth client created, with the server's callback address and a `localhost` one for development
+- [x] Consent screen set to "In production", asking for `youtube.upload` only
+- [x] Client ID and secret are in the server's env file, not in the repository
+- [x] The deploy notes give the steps, including what Google warned about or asked for
 
 ## Comments
 
@@ -18,3 +18,6 @@ consent screen External with `youtube.upload` only, web client `karaoke-generato
 callback addresses. Google accepted the `sslip.io` address. Open: the env file and deploy, and
 publishing, which is greyed out until the Branding page is complete (probably needs a public home page
 and privacy policy, which the app does not have).
+
+Later the same day: env variables set, deployed, `/about` and `/privacy` entered on the Branding page, and
+the app published: **In production**. Google then says it "requires verification"; it was not submitted.
