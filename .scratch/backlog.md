@@ -8,14 +8,14 @@ Sizes are relative (S, M, L). Items without a spec need one before they are buil
 
 | # | Item | Size | Needs | Status |
 |---|---|---|---|---|
-| 2 | Sing-along player: play in the browser with a vocal volume slider | M | nothing; design with 3 | needs-triage |
-| 3 | Transpose: change key in that player and in the rendered video | M | 2 | needs-triage |
+| 2 | [Sing-along player](sing-along-player/spec.md): play in the browser with a vocal volume slider | M | nothing | ready-for-agent |
+| 3 | [Transpose](sing-along-player/spec.md): change key in that player and in the rendered video | M | 2 | ready-for-agent |
 | 4 | Backing vocals on or off (a model that splits lead from backing; try models first) | L | nothing | needs-triage |
 | 6 | Duet parts in two colours | M | nothing | needs-triage |
 
 The numbers are those of the 2026-12-25 review; 1 is done and 5 is deferred below.
 
-- **2 and 3:** both change how audio is played, so design them together.
+- **2 and 3:** one spec for both, since both change how audio is played.
 
 ## Deferred
 
