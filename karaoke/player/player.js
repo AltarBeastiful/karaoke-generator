@@ -96,6 +96,7 @@ const listed = w => (w.wasListed === undefined && w.savedListed) || flagged.has(
 const flaggedAs = (w, {checked, seen, flags}, on = listed(w)) => !checked && !seen && (on || !!flags?.length);
 const flaggedSaved = w => flaggedAs(w, w.saved, w.wasListed ?? listed(w));
 const isFlagged = w => flaggedAs(w, w.data);
+const toCheck = w => w.marked || isFlagged(w);  // what Next to check goes through
 // a person has placed or confirmed its start on purpose: the word's "checked" field
 const isPinned = w => !!w.data.checked;
 // an unsaved change: the word's timing, or whether it was confirmed as right, is not what was last saved
@@ -587,7 +588,7 @@ function showChanges() {
 const NOTHING = {
   ...Object.fromEntries(['tap', 'tap-line', 'move-here', 'mark-word', 'mark', 'line-earlier', 'line-later', 'replay',
     'start-earlier', 'start-later', 'end-earlier', 'end-later'].map(id => [id, 'Select a word first'])),
-  next: 'No flagged word left',
+  next: 'Nothing left to check',
   fix: 'Mark a word first',
   save: 'Nothing to save', 'preview-save': 'Nothing to save',
   discard: 'No unsaved changes', 'preview-discard': 'No unsaved changes',
@@ -704,8 +705,9 @@ function show() {
   drawTimeline();
   showSummary();
   drawVersions();
-  const left = words.filter(isFlagged).length;
-  $('flags').replaceChildren(left ? left + ' flagged' : 'No flagged', hiddenWhenNarrow(` word${left === 1 ? '' : 's'} left`));
+  const left = words.filter(toCheck).length;
+  $('flags').replaceChildren(String(left || 'Nothing'),
+    hiddenWhenNarrow(left ? ` word${left === 1 ? '' : 's'} left` : ' left'), ' to check');
   // one button for both, as no pinned word is flagged: confirm a flagged word, or unpin a pinned one
   const pinned = !!selected && isPinned(selected);
   $('mark').firstElementChild.textContent = pinned ? 'Unpin' : 'Pin';
@@ -1480,13 +1482,15 @@ function undo() {
   show();
 }
 
-// Select the first flagged word after the selected one, going round to the start of the song.
-function nextFlagged() {
+// Select the first marked or flagged word after the selected one, going round to the start of the song.
+function nextToCheck() {
   const from = selected ? selected.i + 1 : 0;
-  const next = [...words.slice(from), ...words.slice(0, from)].find(isFlagged);
+  const next = [...words.slice(from), ...words.slice(0, from)].find(toCheck);
   if (!next) return;
+  if (!document.body.classList.contains('edit')) $('toggle').click();  // from the preview: the editor first
   select(next);
   next.button.scrollIntoView({block: 'center'});
+  replay();
 }
 
 // Select the next word the re-time moved, or the one before (-1), going round at the ends of the song.
@@ -2054,7 +2058,7 @@ $('align-cancel').onclick = () => {
   getJSON(C.cancel, {method: 'POST'}).catch(e => console.error(e));  // too late to cancel: the result comes
 };
 $('move-here').onclick = moveHere;
-$('next').onclick = nextFlagged;
+$('next').onclick = nextToCheck;
 $('prev-change').onclick = () => stepChange(-1);
 $('next-change').onclick = () => stepChange(1);
 $('replay').onclick = () => replay();
@@ -2080,7 +2084,7 @@ const helpButton = marked('fix-help-button');  // there too, as a phone shows no
 // what a re-time did: a phone puts the summary by Align again, and keeps the buttons with the count, to stay at
 // hand down the lyrics
 const summary = marked('summary'), stepper = marked('stepper');
-// The Mark button is under the video in the preview, and among the editor's controls in edit mode.
+// Mark and Next to check are under the video in the preview, and among the editor's controls in edit mode.
 function arrange() {
   if (docked.matches) {
     $('actions').append(...homes.map(([button]) => button));
@@ -2095,7 +2099,7 @@ function arrange() {
     for (const [control, home] of [...homes, ...tucked, gear, helpButton, summary, stepper]) home.after(control);
     $('main').prepend($('timeline'));
   }
-  if (!document.body.classList.contains('edit')) $('under').prepend($('mark-word'));
+  if (!document.body.classList.contains('edit')) $('under').prepend($('mark-word'), $('next'));
 }
 docked.onchange = arrange;
 arrange();
@@ -2103,8 +2107,14 @@ arrange();
 // capture, so the keys work and do not also seek when the audio control has focus
 addEventListener('keydown', e => {
   const marking = (e.key === 'w' || e.key === 'W') && !e.ctrlKey && !e.metaKey && !e.altKey;
-  if (!document.body.classList.contains('edit')) {  // the preview has this one key
+  if (!document.body.classList.contains('edit')) {  // the preview has these two keys
     if (marking && !e.repeat) markWord();
+    // with nothing to check, Enter is left to what has the focus
+    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && words.some(toCheck)) {
+      if (!e.repeat) nextToCheck();
+      e.preventDefault();
+      e.stopPropagation();
+    }
     return;
   }
   const arrow = e.key.startsWith('Arrow');
@@ -2142,7 +2152,7 @@ addEventListener('keydown', e => {
   } else if (marking) {
     if (!e.repeat) markWord();
   } else if (e.key === 'Enter') {
-    nextFlagged();
+    nextToCheck();
   } else if (e.key === '?') {
     $('keys').showModal();
   } else {

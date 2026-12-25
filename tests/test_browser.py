@@ -591,7 +591,7 @@ def mark_button(page):
 def test_marked_and_retimed_words_stay_off_the_review_list_after_saving(serve, page):
     app = serve(flagged_doc())
     edit(page, app)
-    expect(flags_left(page)).to_have_text("2 flagged words left")
+    expect(flags_left(page)).to_have_text("2 words left to check")
     expect(mark_button(page)).to_be_disabled()
     word(page, "hello").click()
     expect(mark_button(page)).to_be_enabled()  # any word can be pinned
@@ -600,15 +600,15 @@ def test_marked_and_retimed_words_stay_off_the_review_list_after_saving(serve, p
     mark_button(page).click()
     expect(word(page, "there")).to_have_css("outline-style", "none")
     expect(selected(page)).to_have_text("there: 4.50 s")  # not moved
-    expect(flags_left(page)).to_have_text("1 flagged word left")
+    expect(flags_left(page)).to_have_text("1 word left to check")
 
     press(page, "Enter")  # the long word
     press(page, "Control+ArrowRight")
     expect(word(page, "sing")).to_have_css("outline-style", "none")
-    expect(flags_left(page)).to_have_text("No flagged words left")
+    expect(flags_left(page)).to_have_text("Nothing left to check")
     save(page)
 
-    expect(flags_left(page)).to_have_text("No flagged words left")
+    expect(flags_left(page)).to_have_text("Nothing left to check")
     doc = app.http.get(f"/jobs/{app.job}/timing").json()
     assert doc["review"] == []
     there, sing = doc["lines"][0]["words"][1], doc["lines"][1]["words"][0]
@@ -616,7 +616,7 @@ def test_marked_and_retimed_words_stay_off_the_review_list_after_saving(serve, p
     assert (sing["start"], sing["flags"], sing.get("checked"), sing["seen"]) == (6.55, [], None, True)
     page.reload()
     page.get_by_role("button", name="Edit timing").click()
-    expect(flags_left(page)).to_have_text("No flagged words left")
+    expect(flags_left(page)).to_have_text("Nothing left to check")
     expect(word(page, "there")).to_have_css("outline-style", "none")
 
 
@@ -629,17 +629,17 @@ def test_undo_restores_a_cleared_flag(serve, page):
     assert warns_before_leaving(page)
     undo.click()
     expect(word(page, "there")).to_have_css("outline-style", "dashed")
-    expect(flags_left(page)).to_have_text("2 flagged words left")
+    expect(flags_left(page)).to_have_text("2 words left to check")
     expect(save_button(page)).to_be_disabled()
     assert not warns_before_leaving(page)
 
     press(page, "Shift+ArrowRight")  # moving the line confirms its first word only
-    expect(flags_left(page)).to_have_text("2 flagged words left")
+    expect(flags_left(page)).to_have_text("2 words left to check")
     press(page, "Control+ArrowRight")
-    expect(flags_left(page)).to_have_text("1 flagged word left")
+    expect(flags_left(page)).to_have_text("1 word left to check")
     press(page, "Control+z")
     expect(word(page, "there")).to_have_css("outline-style", "dashed")
-    expect(flags_left(page)).to_have_text("2 flagged words left")
+    expect(flags_left(page)).to_have_text("2 words left to check")
 
 
 def audio(page):
@@ -889,7 +889,7 @@ def test_a_tap_past_later_words_pushes_them_just_far_enough(serve, page):
         expect(word(page, text)).to_have_css("outline-style", "dashed")
     expect(word(page, "there")).not_to_have_class(re.compile(r"\bf\b"))  # tapped, so checked
     expect(word(page, "with")).to_have_css("outline-style", "none")
-    expect(flags_left(page)).to_have_text("4 flagged words left")
+    expect(flags_left(page)).to_have_text("4 words left to check")
     save(page)
 
     assert starts(app)[:6] == [4.0, 6.6, 6.72, 6.84, 6.96, 7.08]
@@ -898,7 +898,7 @@ def test_a_tap_past_later_words_pushes_them_just_far_enough(serve, page):
     review = app.http.get(f"/jobs/{app.job}/timing").json()["review"]
     assert [(r["text"], r["reasons"]) for r in review] == [
         ("my", ["pushed"]), ("friend", ["pushed"]), ("sing", ["pushed"]), ("along", ["pushed"])]
-    expect(flags_left(page)).to_have_text("4 flagged words left")
+    expect(flags_left(page)).to_have_text("4 words left to check")
 
 
 def test_a_tap_past_earlier_words_pushes_them_back(serve, page):
@@ -929,9 +929,9 @@ def test_a_tap_clears_the_flags_and_undo_takes_the_pushed_words_back_with_it(ser
     edit(page, serve(flagged_doc()))
     word(page, "there").click()
     tap_at(page, 6.7)
-    expect(flags_left(page)).to_have_text("4 flagged words left")  # "sing" was flagged already
+    expect(flags_left(page)).to_have_text("4 words left to check")  # "sing" was flagged already
     press(page, "Control+z")
-    expect(flags_left(page)).to_have_text("2 flagged words left")
+    expect(flags_left(page)).to_have_text("2 words left to check")
     expect(word(page, "there")).to_have_class(re.compile(r"\bf\b"))
     for text, title in (("there", "4.50s"), ("my", "5.00s"), ("friend", "5.50s"), ("sing", "6.50s")):
         expect(word(page, text)).to_have_attribute("title", title)
@@ -947,7 +947,7 @@ def test_enter_reaches_a_pushed_word_before_saving(serve, page):
     press(page, "Enter")
     expect(selected(page)).to_have_text("my: 5.22 s")
     tap_at(page, 5.4)  # tapping a pushed word clears its flag
-    expect(flags_left(page)).to_have_text("No flagged words left")
+    expect(flags_left(page)).to_have_text("Nothing left to check")
 
 
 def test_s_is_a_tap_even_with_a_button_focused(serve, page):
@@ -997,13 +997,13 @@ def test_a_line_tap_pushes_and_flags_the_words_it_overtakes_in_one_undo_step(ser
     word(page, "my").click()
     line_tap_at(page, 5.2)  # 5.1 s: "hello" lands past "there" and "my"
     expect(selected(page)).to_have_text("sing: 6.50 s")
-    expect(flags_left(page)).to_have_text("2 flagged words left")
+    expect(flags_left(page)).to_have_text("2 words left to check")
     for text, title in (("hello", "5.10s"), ("there", "5.22s"), ("my", "5.34s"), ("friend", "5.50s")):
         expect(word(page, text)).to_have_attribute("title", title)
     press(page, "Control+z")
     for text, title in (("hello", "4.00s"), ("there", "4.50s"), ("my", "5.00s")):
         expect(word(page, text)).to_have_attribute("title", title)
-    expect(flags_left(page)).to_have_text("No flagged words left")
+    expect(flags_left(page)).to_have_text("Nothing left to check")
     expect(page.get_by_role("button", name="Undo")).to_be_disabled()
 
 
@@ -1114,10 +1114,10 @@ def button(page, name):
 def test_the_buttons_do_on_a_phone_what_the_keys_do(serve, phone):
     app = serve(flagged_doc())
     edit(phone, app)
-    button(phone, "Next flagged").tap()
+    button(phone, "Next to check").tap()
     expect(selected(phone)).to_have_text("there: 4.50 s")
     button(phone, "Pin").tap()
-    button(phone, "Next flagged").tap()
+    button(phone, "Next to check").tap()
     expect(selected(phone)).to_have_text("sing: 6.50 s")
 
     word(phone, "there").tap()
@@ -1190,12 +1190,12 @@ def test_a_long_list_of_changes_scrolls_and_covers_nothing_above_it(serve, page)
 def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, page):
     edit(page, serve(long_doc()))
     for name, controls in (("Selected word", ("Start word now", "Start line now", "Line earlier", "Line later")),
-                           ("To check", ("Next flagged", "Pin")),
+                           ("To check", ("Pin",)),
                            ("Unsaved changes", ("Undo", "Save"))):
         expect(region(page, name).get_by_role("heading", name=name)).to_be_visible()
         for control in controls:
             expect(region(page, name).get_by_role("button", name=control, exact=True)).to_be_visible()
-    for name in ("Replay line", "100%"):  # beside Play
+    for name in ("Mark", "Next to check", "Replay line", "100%"):  # beside Play
         expect(region(page, "Timeline").get_by_role("button", name=name, exact=True)).to_be_visible()
     for name in ("Vocals", "Sound wave", "?"):
         expect(button(page, name)).to_be_visible()
@@ -1211,7 +1211,7 @@ def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, p
 
 
 KEYCAPS = {"Play": "Space", "Start word now": "S", "Start line now": "L", "Start earlier": "Ctrl ←", "Start later": "Ctrl →", "End earlier": "Ctrl ↓", "End later": "Ctrl ↑",
-           "Pin": "P", "Mark": "W", "Line earlier": "Shift ←", "Line later": "Shift →", "Next flagged": "Enter", "Undo": "Ctrl Z"}
+           "Pin": "P", "Mark": "W", "Line earlier": "Shift ←", "Line later": "Shift →", "Next to check": "Enter", "Undo": "Ctrl Z"}
 
 
 def test_left_and_right_go_back_and_forward_in_the_song_and_change_no_word(serve, page):
@@ -1283,7 +1283,7 @@ def test_the_buttons_wait_for_something_to_work_on(serve, phone):
 
 
 ACTIONS = ("Start word now", "Start line now", "Move here", "Line earlier", "Line later", "Replay line",
-           "Pin", "Mark", "Next flagged", "Undo", "Save")
+           "Pin", "Mark", "Next to check", "Undo", "Save")
 
 
 def box(locator):
@@ -1871,7 +1871,7 @@ def test_a_change_of_end_checks_the_word_and_can_be_undone(serve, page):
     press(page, "Enter")  # the first flagged word, "there"
     press(page, "Control+ArrowUp")
     expect(word(page, "there")).to_have_css("outline-style", "none")
-    expect(flags_left(page)).to_have_text("1 flagged word left")
+    expect(flags_left(page)).to_have_text("1 word left to check")
     assert warns_before_leaving(page)
     press(page, "Control+z")
     expect(word(page, "there")).to_have_css("outline-style", "dashed")
@@ -2537,7 +2537,7 @@ def test_discard_asks_first_then_reverts_everything_and_empties_the_history(serv
     expect(word(page, "there")).to_have_attribute("title", "4.50s")
     expect(word(page, "my")).to_have_attribute("title", "5.00s")
     expect(word(page, "there")).to_have_css("outline-style", "dashed")
-    expect(flags_left(page)).to_have_text("2 flagged words left")
+    expect(flags_left(page)).to_have_text("2 words left to check")
     expect(page.get_by_role("button", name="Undo")).to_be_disabled()
     expect(save_button(page)).to_be_disabled()
     expect(discard_button(page)).to_be_disabled()
@@ -2927,7 +2927,7 @@ def test_a_tap_and_the_words_it_pushed_are_one_entry_that_reverts_together(serve
     expect(entries_listed(page).nth(1).locator(".word")).to_have_count(5)
     revert(page, "there, +4 pushed").click()
     expect(unsaved(page)).to_have_text(["hello start 4.00 → 4.05 s"])
-    expect(flags_left(page)).to_have_text("No flagged words left")
+    expect(flags_left(page)).to_have_text("Nothing left to check")
     press(page, "Control+z")  # the whole revert at once
     expect(total(page)).to_have_text("6 unsaved changes")
     revert(page, "there, +4 pushed").click()

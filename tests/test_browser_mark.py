@@ -3,7 +3,8 @@ import pytest
 from playwright.sync_api import expect
 
 from .test_browser import (  # noqa: F401  (the fixtures)
-    browser, button, edit, page, phone, press, seek, selected, serve, total, warns_before_leaving, word,
+    browser, button, edit, expect_playing_from, flagged_doc, flags_left, page, phone, press, seek, selected, serve,
+    total, warns_before_leaving, word,
 )
 
 MARKED = "marked"
@@ -355,3 +356,72 @@ def test_the_question_mark_says_how_to_fix_a_song(serve, page):
     expect(marked(page)).to_have_count(0)
     press(page, "Escape")
     expect(help).to_be_hidden()
+
+
+def test_enter_goes_through_marked_and_flagged_words_from_the_selected_one_and_round(serve, page):
+    edit(page, serve(flagged_doc()))  # "there" and "sing" are flagged
+    for text in ("hello", "me", "there"):  # "there" is both: it is visited once
+        word(page, text).click()
+        press(page, "w")
+    expect(flags_left(page)).to_have_text("4 words left to check")
+    word(page, "hello").click()
+    for said in ("there: 4.50 s", "sing: 6.50 s", "me: ", "hello: 4.00 s", "there: 4.50 s"):
+        press(page, "Enter")
+        expect(selected(page)).to_contain_text(said)
+
+
+def test_going_to_a_word_plays_its_line_as_replay_line_does(serve, page):
+    edit(page, serve(flagged_doc()))
+    press(page, "Enter")  # "there", whose line starts at 4 s
+    expect_playing_from(page, 3.0)
+    press(page, "Enter")  # "sing", whose line starts at 6.5 s
+    expect_playing_from(page, 5.5)
+
+
+@pytest.mark.parametrize("by", ["button", "Enter"])
+def test_from_the_preview_next_to_check_opens_the_editor_on_the_word(serve, page, by):
+    page.goto(serve(flagged_doc()).player)
+    expect(button(page, "Next to check")).to_be_enabled()
+    button(page, "Next to check").click() if by == "button" else press(page, "Enter")
+    expect(button(page, "← Back to preview")).to_be_visible()
+    expect(selected(page)).to_have_text("there: 4.50 s")
+    expect(word(page, "there")).to_be_in_viewport()
+    expect_playing_from(page, 3.0)
+
+
+def test_with_nothing_to_check_enter_in_the_preview_is_left_alone(serve, page):
+    page.goto(serve().player)
+    expect(button(page, "Edit timing")).to_be_enabled()
+    expect(button(page, "Next to check")).to_be_disabled()
+    button(page, "Edit timing").focus()
+    press(page, "Enter")  # presses the focused button, as it always did
+    expect(button(page, "← Back to preview")).to_be_visible()
+    expect(selected(page)).to_have_text("Select a word to fix its timing.")
+
+
+def test_next_to_check_is_beside_mark_in_both_views(serve, page):
+    page.goto(serve(flagged_doc()).player)
+    for view in ("preview", "editor"):
+        expect(button(page, "Next to check")).to_have_count(1)
+        next_, mark = button(page, "Next to check").bounding_box(), button(page, "Mark").bounding_box()
+        assert abs(next_["y"] - mark["y"]) < 1 and 0 <= next_["x"] - (mark["x"] + mark["width"]) < 12, view
+        expect(button(page, "Next to check").locator("kbd")).to_have_text("Enter")
+        if view == "preview":
+            button(page, "Edit timing").click()
+
+
+@pytest.mark.parametrize("mode", ["preview", "editor"])
+def test_a_phone_has_a_large_next_to_check_button_with_no_key(serve, phone, mode):
+    app = serve(flagged_doc())
+    if mode == "editor":
+        edit(phone, app)
+    else:
+        phone.goto(app.player)
+    expect(button(phone, "Next to check")).to_be_enabled()
+    expect(phone.locator("kbd:visible")).to_have_count(0)
+    size = button(phone, "Next to check").bounding_box()
+    assert size["height"] >= 52 and size["width"] >= 90
+    mark = button(phone, "Mark").bounding_box()
+    assert abs(size["y"] - mark["y"]) < 1 and 0 <= size["x"] - (mark["x"] + mark["width"]) < 12
+    button(phone, "Next to check").tap()
+    expect(selected(phone)).to_have_text("there: 4.50 s")
