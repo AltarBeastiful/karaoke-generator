@@ -33,6 +33,7 @@ import dataclasses
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -510,6 +511,15 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             store.submit(job_id, SEPARATE, actions[SEPARATE])
         return public(store.get(job_id), request)
 
+    def download_name(job: dict) -> str:
+        """What the video is saved as: its artist and title, or else the uploaded file's name."""
+        options = job.get("options") or {}
+        called = " - ".join(x for x in (options.get("artist"), options.get("title")) if x) if options.get("title") else ""
+        called = called or Path(job.get("filename") or "").stem
+        # what a file name cannot hold, on one system or another
+        called = re.sub(r'[\x00-\x1f<>:"/\\|?*]+', " ", called)
+        return (" ".join(called.split()).strip(". ")[:150] or "karaoke") + ".mp4"
+
     @app.get("/jobs/{job_id}/files/{name}", dependencies=[Depends(auth)])
     def get_file(job_id: str, name: str):
         job_or_404(job_id)
@@ -523,7 +533,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                     media.mix(*stems, p)
         if not p.exists():
             raise HTTPException(404, "file not ready")
-        return FileResponse(p, media_type=FILES[name], filename=name)
+        called = download_name(store.get(job_id)) if name == "karaoke.mp4" else name
+        return FileResponse(p, media_type=FILES[name], filename=called)
 
     @app.get("/jobs/{job_id}/wave", dependencies=[Depends(auth)])
     def get_wave(job_id: str):

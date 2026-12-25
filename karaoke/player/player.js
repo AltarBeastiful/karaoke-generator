@@ -8,6 +8,7 @@ const STEP = 0.05;  // one nudge
 const FINE = 0.01;  // one nudge with Alt held
 const SKIP = 2;     // seconds the left and right arrows go back or forward
 const ZOOMS = [30, 16, 8, 4, 2, 1];  // the seconds of the song the timeline can show
+const STICK = 10;   // a dragged word holds at a neighbour until pulled this many px into it
 const SLOP = 6;     // a press on the timeline that moves no further than this many px is a click
 const EDGE = 24;    // a word dragged to within this many px of the timeline's end scrolls it
 const FAR = 0.5;  // a re-time that moved a start by more than this is counted apart, to be checked
@@ -40,6 +41,7 @@ const slots = document.querySelectorAll('.l');  // the four line positions, top 
 const runUps = document.querySelectorAll('.r');  // the run-up bar of each
 let flagged = new Set();  // keys of the words on the server's review list
 let selected = null;
+let pick = null;     // a stretch of words selected together: from `from` to `to`, while `to` is the selected word
 let sungLine = -1;   // the line the list last followed the song to
 let history = [];     // unsaved edits, each a list of [word, its editable fields before the edit, was it as saved]
 let inRender = [];    // those the render under way was saved with, to take back if it fails
@@ -163,7 +165,9 @@ function newWord(data) {
   w.fill = w.button.appendChild(document.createElement('span'));
   w.fill.className = 'fill';
   w.fill.textContent = data.text;
-  w.button.onclick = e => e.shiftKey && selected && !aligning ? markStretch(selected, w) : select(w);
+  w.button.onclick = e => e.shiftKey && selected && !aligning ? markStretch(selected, w)
+    : (e.ctrlKey || e.metaKey) && selected ? extend(w) : select(w);
+  w.button.ondblclick = () => playFrom(w.data.start);
   return w;
 }
 
@@ -391,6 +395,7 @@ function takeAligned(result, reloaded) {
 
 // select a word in the lyrics or a list: the timeline brings it into view, even while the song plays
 function select(w) {
+  pick = null;
   selected = w;
   viewOf = null;
   follow = false;
@@ -649,19 +654,25 @@ const hiddenWhenNarrow = words => Object.assign(document.createElement('span'), 
 
 function show() {
   settle();
+  const group = picked();
   for (const w of words) {
     if (isPinned(w)) w.marked = false;  // confirmed as right, also by undoing the unpin that marking made
     const flag = isFlagged(w) ? ' f' : '';
     const changed = differs(w);
     w.span.className = 'w fill' + flag;
-    w.button.className = 'w' + flag + (isPinned(w) ? ' p' : '') + (w.marked ? ' x' : '') + (changed ? ' c' : '');
+    w.button.className = 'w' + flag + (isPinned(w) ? ' p' : '') + (w.marked ? ' x' : '') + (changed ? ' c' : '')
+      + (group.length > 1 && group.includes(w) ? ' g' : '');
     const about = [isPinned(w) && 'pinned', w.marked && 'marked wrong', changed && 'unsaved change'].filter(Boolean).join(', ');
     if (about) w.button.setAttribute('aria-description', about);
     else w.button.removeAttribute('aria-description');
     w.span.title = w.button.title = w.data.start.toFixed(2) + 's';
     w.button.setAttribute('aria-pressed', w === selected);
   }
-  if (selected) $('selected').textContent = selected.data.text + ': ' + selected.data.start.toFixed(2) + ' s';
+  if (group.length > 1) {
+    $('selected').textContent = `${group.length} words: ${group[0].data.start.toFixed(2)} to ${shownEnd(group.at(-1)).toFixed(2)} s`;
+  } else if (selected) {
+    $('selected').textContent = selected.data.text + ': ' + selected.data.start.toFixed(2) + ' s';
+  }
   for (const id of ['tap', 'tap-line', 'move-here', 'line-earlier', 'line-later', 'replay',
                     'start-earlier', 'start-later', 'end-earlier', 'end-later']) {
     $(id).disabled = !selected || aligning && id !== 'replay';
@@ -780,8 +791,10 @@ function drawTimeline() {
   $('zoom-out').title = $('zoom-out').disabled ? 'No further to zoom out' : '';
   $('zoom-in').title = $('zoom-in').disabled ? 'No further to zoom in' : '';
   $('block').hidden = !w;
-  $('block').classList.toggle('p', !!w && isPinned(w));
-  $('block').classList.toggle('x', !!w?.marked);
+  const group = picked(), many = group.length > 1;
+  $('block').classList.toggle('group', many);
+  $('block').classList.toggle('p', !many && !!w && isPinned(w));
+  $('block').classList.toggle('x', !many && !!w?.marked);
   const start = w?.data.start, end = w && shownEnd(w), edge = w && (anchor === 'end' ? end : start);
   $('start').textContent = w ? start.toFixed(2) : '–';
   $('end').textContent = w ? end.toFixed(2) : '–';
@@ -795,13 +808,15 @@ function drawTimeline() {
     viewEdge = edge;
   }
   if (w) {
-    span($('block'), start, end);
-    $('block').firstChild.textContent = w.data.text;
+    // a stretch has a frame around its words, with the edges to stretch them all
+    span($('block'), many ? group[0].data.start : start, many ? shownEnd(group.at(-1)) : end);
+    $('block').firstChild.textContent = many ? '' : w.data.text;
   }
   $('others').replaceChildren(...words.filter(o =>
-    o !== w && o.data.start < viewFrom + zoom && shownEnd(o) > viewFrom).map(o => {
+    (many || o !== w) && o.data.start < viewFrom + zoom && shownEnd(o) > viewFrom).map(o => {
     const block = document.createElement('div');
-    block.className = 'block' + (isFlagged(o) ? ' f' : '') + (isPinned(o) ? ' p' : '') + (o.marked ? ' x' : '');
+    block.className = 'block' + (isFlagged(o) ? ' f' : '') + (isPinned(o) ? ' p' : '') + (o.marked ? ' x' : '')
+      + (many && group.includes(o) ? ' g' : '');
     block.textContent = o.data.text;
     block.dataset.i = o.i;
     span(block, o.data.start, shownEnd(o));
@@ -900,12 +915,42 @@ function scrollView(px) {
   drawTimeline();
 }
 
+// the words selected: a stretch of neighbours, or the selected word alone, or none
+function picked() {
+  if (!selected) return [];
+  if (pick?.to !== selected || !words.includes(pick.from)) return [selected];
+  return words.slice(Math.min(pick.from.i, selected.i), Math.max(pick.from.i, selected.i) + 1);
+}
+
+// select all the words from the selected one, or from where its stretch starts, to `w`
+function extend(w) {
+  const from = picked().length > 1 ? pick.from : selected;
+  selected = viewOf = w;
+  anchor = 'start';
+  viewEdge = w.data.start;
+  follow = false;
+  pick = {from, to: w};
+  show();
+}
+
+// the word being sung at moment t
+const wordAt = t => words.find(w => w.data.start <= t && t < shownEnd(w));
+
+// play on from moment t of the song
+function playFrom(t) {
+  au.currentTime = Math.max(0, Math.min(t, doc.duration));
+  follow = true;
+  held = false;
+  au.play().catch(() => {});
+}
+
 // put the playhead at the moment at `x`, playing on or staying paused, and select `w` if that is on its block; the view stays where it is
 function seekAt(x, w) {
   au.currentTime = Math.max(0, Math.min(timeAt(x), doc.duration));
   follow = true;
   held = false;
   if (!w) return;
+  pick = null;
   if (w !== selected) anchor = 'start';
   selected = viewOf = w;
   viewEdge = anchor === 'end' ? shownEnd(w) : w.data.start;
@@ -929,8 +974,11 @@ function pressTrack(e) {
     return;
   }
   const block = e.target.closest('.block, #block');
-  press = {id: e.pointerId, from: e.clientX, x: e.clientX, at: timeAt(e.clientX), moved: false,
-           word: block && (block.id ? selected : words[block.dataset.i])};
+  const at = timeAt(e.clientX);
+  // `word` is what a drag takes, `hit` what a click selects: the frame of a stretch is over its words
+  const word = block && (block.id ? selected : words[block.dataset.i]);
+  const hit = block?.id && picked().length > 1 ? wordAt(at) ?? word : word;
+  press = {id: e.pointerId, from: e.clientX, x: e.clientX, at, moved: false, word, hit, shift: e.shiftKey};
 }
 
 function moveOnTrack(e) {
@@ -949,6 +997,7 @@ function moveOnTrack(e) {
     if (press.word) {
       if (!drag) takeWord();
       drag.x = e.clientX;
+      drag.free = e.altKey || e.ctrlKey || e.metaKey;  // goes through its neighbours without holding
       moveWord();
     } else {
       scrollView(press.x - e.clientX);
@@ -959,34 +1008,62 @@ function moveOnTrack(e) {
 
 function liftFromTrack(e, cancelled) {
   if (!fingers.delete(e.pointerId) || press?.id !== e.pointerId) return;
-  const {moved, word} = press;
+  const {moved, hit, shift} = press;
   press = null;
   if (drag?.edge === 'word') dropWord(cancelled);
-  else if (!cancelled && !moved) seekAt(e.clientX, word);
+  else if (cancelled || moved) return;
+  else if (shift && hit && selected) extend(hit);
+  else seekAt(e.clientX, hit);
 }
 
-// Take the word whose block is pressed: its start follows the pointer, pushing the words in its way.
+// Take the word whose block is pressed, or the stretch it is of: it follows the pointer, keeping its length
+// and pushing the words in its way.
 function takeWord() {
   const w = press.word;
+  if (!picked().includes(w)) pick = null;
+  const group = w === selected ? picked() : [w];
   selected = viewOf = w;
   anchor = 'start';
   viewEdge = w.data.start;
   follow = false;
-  // `grabbed` is the moment the pointer took it at; `changes` what it has done so far
-  drag = {w, edge: 'word', from: w.data.start, grabbed: press.at, x: press.from, changes: []};
+  // `spans` are the words' times as taken; `grabbed` is the moment the pointer took them at; `changes` what
+  // the drag has done so far
+  drag = {w, edge: 'word', group, spans: group.map(o => [o.data.start, shownEnd(o)]), grabbed: press.at,
+          x: press.from, changes: []};
 }
 
 const undoChanges = changes => changes.forEach(([w, before]) => restore(w, before));
 
-// put the taken word where the pointer now has it: the words it has moved past on the way are left alone
+// A move of `by` seconds, held at `border` while it is no further than `hold` past it, on the `side` it is met.
+function stick(by, border, side, hold) {
+  const past = side * (by - border);
+  return side * ms(border) >= 0 && past > 0 && past < hold ? border : by;
+}
+// how many seconds of the song a dragged word holds for
+const holds = free => free ? 0 : STICK * zoom / $('track').getBoundingClientRect().width;
+
+// put the taken words where the pointer now has them: the words they have moved past on the way are left alone
 function moveWord() {
-  const {w, from, grabbed, x} = drag;
+  const {group, spans, grabbed, x, free} = drag;
   undoChanges(drag.changes);  // back where they were, to push only what is in the way now
-  const moved = Math.round((timeAt(x) - grabbed) / FINE) * FINE;
-  drag.changes = moved ? startAt(w, from + moved, false) : [];
-  if (w.data.start === from) {
-    undoChanges(drag.changes);
-    drag.changes = [];
+  drag.changes = [];
+  const first = group[0], last = group.at(-1), from = spans[0][0], to = spans.at(-1)[1];
+  const before = words[first.i - 1], after = words[last.i + 1];
+  let by = Math.round((timeAt(x) - grabbed) / FINE) * FINE;
+  if (after) by = stick(by, after.data.start - to, 1, holds(free));
+  if (before) by = stick(by, shownEnd(before) - from, -1, holds(free));
+  // within the song, leaving room for the words on either side
+  const least = first.i * GAP - from;
+  const most = Math.min(doc.duration - to, doc.duration - (words.length - 1 - last.i) * GAP - spans.at(-1)[0]);
+  by = ms(Math.max(least, Math.min(by, most)));
+  if (by) {
+    const moved = group.map((w, k) => {
+      const change = [w, editableWithEnd(w)];
+      Object.assign(w.data, {start: ms(spans[k][0] + by), end: ms(spans[k][1] + by), end_set: true});
+      return change;
+    });
+    unflag(first);  // as for a line moved: only its first word is taken as checked
+    drag.changes = [...moved, ...push(first, -1), ...push(last, 1, last.data.end)];
   }
   show();
 }
@@ -1032,11 +1109,40 @@ function wheel(e) {
   }
 }
 
+// Take an edge of a stretch of words: they all stretch with it, the other edge staying where it is.
+function grabStretch(e, edge, group) {
+  const spans = group.map(w => [w.data.start, shownEnd(w)]);
+  const first = group[0], last = group.at(-1), start = spans[0][0], end = spans.at(-1)[1];
+  // squeezed until two starts are GAP apart, or the last word is that short
+  const closest = Math.min(end - spans.at(-1)[0], ...spans.slice(1).map(([s], k) => s - spans[k][0]));
+  const length = (end - start) * Math.min(1, GAP / closest);
+  const before = words[first.i - 1], after = words[last.i + 1];
+  const [from, held, least, most] = edge === 'start'
+    ? [start, end, before ? before.data.start + GAP : 0, end - length]
+    : [end, start, start + length, after ? after.data.start : doc.duration];
+  anchor = edge;
+  drag = {w: selected, edge, group, spans, held, x: e.clientX, moved: false, from, least,
+          most: Math.max(least, most), value: from, before: group.map(editableWithEnd),
+          scale: $('track').getBoundingClientRect().width / zoom};
+}
+
+function stretchTo() {
+  const {group, spans, held, from, value, before} = drag;
+  const by = (value - held) / (from - held), at = t => ms(held + (t - held) * by);
+  group.forEach((w, k) => {
+    if (value === from) restore(w, before[k]);
+    else Object.assign(w.data, {start: at(spans[k][0]), end: at(spans[k][1]), end_set: true});
+  });
+  if (value !== from) unflag(group[0]);
+}
+
 // Take an edge of the selected word. It follows the pointer, stopping where a nudge would.
 function grab(e, edge) {
   if (e.button !== 0 || !selected || drag || fingers.size || aligning) return;  // nor while the track is pressed
   e.preventDefault();
   e.target.setPointerCapture(e.pointerId);
+  const group = picked();
+  if (group.length > 1) return grabStretch(e, edge, group);
   const w = selected;
   let from, least, most;
   if (edge === 'start') {
@@ -1057,9 +1163,16 @@ function dragTo(e) {
   if (!drag) return;
   const {w, edge, x, from, least, most, before, scale} = drag;
   drag.moved ||= e.clientX !== x;
-  const moved = Math.round((e.clientX - x) / scale / FINE) * FINE;
+  let moved = Math.round((e.clientX - x) / scale / FINE) * FINE;
+  const previous = words[(drag.group?.[0] ?? w).i - 1];
+  // an end stops at the next word, but a start can be taken into the word before: it holds there first
+  if (edge === 'start' && previous) {
+    moved = stick(moved, shownEnd(previous) - from, -1, holds(e.altKey || e.ctrlKey || e.metaKey));
+  }
   drag.value = moved ? ms(Math.max(least, Math.min(from + moved, most))) : from;
-  if (drag.value === from) {
+  if (drag.group) {
+    stretchTo();
+  } else if (drag.value === from) {
     restore(w, before);
   } else {
     Object.assign(w.data, edge === 'start' ? {start: drag.value} : {end: drag.value, end_set: true});
@@ -1071,11 +1184,12 @@ function dragTo(e) {
 // the whole drag is one edit
 function drop(cancelled, x) {
   if (!drag) return;
-  const {w, from, value, before, moved} = drag;
+  const {w, group = [w], from, value, moved} = drag;
+  const before = [drag.before].flat();
   drag = null;
-  if (cancelled) restore(w, before);
+  if (cancelled) group.forEach((o, k) => restore(o, before[k]));
   else if (value !== from) {
-    remember([[w, before]]);
+    remember(group.map((o, k) => [o, before[k]]));
     replay(false);
   } else if (!moved) {
     seekAt(x);
@@ -1165,6 +1279,9 @@ function room(group) {
           (after ? after.data.start - GAP : doc.duration) - last.data.start].map(r => Math.max(0, r));
 }
 
+// what "move the line" moves: the stretch selected, if there is one
+const lineOrStretch = () => picked().length > 1 ? picked() : lines[selected.line];
+
 // move the starts of such a run by one step. Only its first word stops being flagged: moving a line
 // is a rough move, which does not say that each of its words is now right.
 function nudge(group, direction, step) {
@@ -1201,10 +1318,15 @@ function nudgeEnd(direction, step) {
 
 // Move the words on one side of `w` just far enough to stay in order and GAP apart.
 // They are flagged: their new times are only made up, so they still need to be tapped.
-function push(w, side) {
+// `clear` is where the first of them must be clear of, in place of GAP from the start of `w`: its end
+function push(w, side, clear) {
   const moved = [];
   for (let i = w.i + side; words[i]; i += side) {
-    const limit = ms(words[i - side].data.start + side * GAP), other = words[i];
+    const other = words[i];
+    let limit = ms(words[i - side].data.start + side * GAP);
+    if (clear !== undefined && i === w.i + side) {
+      limit = Math.max(limit, Math.min(clear, ms(doc.duration - (words.length - i) * GAP)));
+    }
     if (side * (other.data.start - limit) >= 0) break;
     moved.push([other, editable(other)]);
     Object.assign(other.data, {start: limit, checked: undefined, seen: undefined,
@@ -1809,8 +1931,8 @@ for (const [id, act] of [['tap', tap], ['tap-line', tapLine]]) {
   $(id).onclick = e => { if (!e.detail) act(); };  // pressed without a pointer, as screen readers do
 }
 const step = e => e.altKey ? FINE : STEP;
-$('line-earlier').onclick = e => nudge(lines[selected.line], -1, step(e));
-$('line-later').onclick = e => nudge(lines[selected.line], 1, step(e));
+$('line-earlier').onclick = e => nudge(lineOrStretch(), -1, step(e));
+$('line-later').onclick = e => nudge(lineOrStretch(), 1, step(e));
 $('start-earlier').onclick = e => nudge([selected], -1, step(e));
 $('start-later').onclick = e => nudge([selected], 1, step(e));
 $('end-earlier').onclick = e => nudgeEnd(-1, step(e));
@@ -1819,6 +1941,10 @@ $('zoom-out').onclick = () => zoomBy(-1);
 $('zoom-in').onclick = () => zoomBy(1);
 $('track').onpointerdown = pressTrack;
 $('track').onpointermove = moveOnTrack;
+// the first click has put the playhead there: play from the word, or else from that moment
+$('track').ondblclick = e => {
+  if (!e.shiftKey) playFrom(wordAt(timeAt(e.clientX))?.data.start ?? timeAt(e.clientX));
+};
 $('track').onpointerup = e => liftFromTrack(e);
 $('track').onpointercancel = $('track').onlostpointercapture = e => liftFromTrack(e, true);
 $('track').addEventListener('wheel', wheel, {passive: false});

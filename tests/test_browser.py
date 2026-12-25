@@ -3561,8 +3561,8 @@ def test_a_dragged_block_pushes_the_words_in_its_way_as_one_undo_step(serve, pag
     x, y = hold_block(page, "there", 1.5)  # from 4.5 s, past "my" at 5.0 s and "friend" at 5.5 s
     expect(selected(page)).to_have_text("there: 6.00 s")
     expect(word(page, "friend")).to_have_class(re.compile(r"\bf\b"))
-    page.mouse.move(x - 1.3 * per_second(page), y, steps=4)  # back: "my" and "friend" are no longer in the way
-    expect(selected(page)).to_have_text("there: 4.70 s")
+    page.mouse.move(x - 1.4 * per_second(page), y, steps=4)  # back: "friend" is no longer in the way
+    expect(selected(page)).to_have_text("there: 4.60 s")
     expect(word(page, "friend")).not_to_have_class(re.compile(r"\bf\b"))
     page.mouse.move(x - 2.5 * per_second(page), y, steps=4)  # and past "hello" at 4.0 s
     expect(selected(page)).to_have_text("there: 3.50 s")
@@ -3574,9 +3574,64 @@ def test_a_dragged_block_pushes_the_words_in_its_way_as_one_undo_step(serve, pag
 
     drag_block(page, "there", 1.5)
     save(page)
-    assert starts(app)[:5] == [4.0, 6.0, 6.12, 6.24, 6.5]
+    assert starts(app)[:5] == [4.0, 6.0, 6.4, 6.52, 6.64]  # pushed to where the dragged word ends
     assert pins(app) == []
     assert [w["flags"] for w in stored(app)[1:4]] == [[], ["pushed"], ["pushed"]]
+
+
+def test_a_dragged_block_keeps_its_length(serve, page):
+    app = serve()
+    edit(page, app)
+    button(page, "Zoom out").click(click_count=2)
+    drag_block(page, "friend", 0.5)  # 5.5 to 5.9 s, with room after it
+    assert times(page) == ("6.00", "6.40")
+    save(page)
+    assert app.words()[0][3] == (6.0, 6.4)
+
+
+def test_a_dragged_block_holds_where_it_meets_a_neighbour_unless_alt_is_held(serve, page):
+    edit(page, serve())
+    word(page, "there").click()  # 4.5 to 4.9 s, and "my" from 5.0 s
+    x, y = hold_block(page, "there", 0.13)  # 30 ms into "my"
+    assert times(page) == ("4.60", "5.00")
+    expect(total(page)).to_have_text("1 unsaved change")
+    page.keyboard.down("Alt")
+    page.mouse.move(x + 1, y)
+    assert times(page)[0] != "4.60"
+    page.keyboard.up("Alt")
+    page.mouse.up()
+
+
+def test_a_stretch_of_words_is_dragged_and_stretched_together(serve, page):
+    app = serve()
+    edit(page, app)
+    button(page, "Zoom out").click(click_count=2)
+    word(page, "my").click()  # 5.0 s
+    word(page, "friend").click(modifiers=["Control"])  # 5.5 to 5.9 s
+    expect(selected(page)).to_have_text("2 words: 5.00 to 5.90 s")
+    frame = box(page.locator("#block"))
+    x, y = frame["left"] + frame["width"] / 2, frame["top"] + frame["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + per_second(page), y, steps=8)
+    page.mouse.up()
+    expect(selected(page)).to_have_text("2 words: 6.00 to 6.90 s")
+    handle = box(page.locator("#edge-end"))
+    x, y = handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x - 0.45 * per_second(page), y, steps=4)  # half as long, from the same start
+    page.mouse.up()
+    expect(selected(page)).to_have_text("2 words: 6.00 to 6.45 s")
+    save(page)
+    assert app.words()[0][2:4] == [(6.0, 6.2), (6.25, 6.45)]
+
+
+def test_double_click_plays_from_a_word(serve, page):
+    edit(page, serve())
+    page.evaluate("document.getElementById('au').pause()")
+    word(page, "friend").dblclick()  # 5.5 s
+    expect_playing_from(page, 5.5)
 
 
 def test_the_view_scrolls_while_a_block_is_held_at_its_edge(serve, page):

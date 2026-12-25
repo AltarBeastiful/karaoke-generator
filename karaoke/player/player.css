@@ -58,6 +58,7 @@
  #unsaved .buttons{grid-template-columns:1.4fr 1fr 1fr}
  .line button.c{box-shadow:inset 0 -3px 0 #5ad1ff}
  /* a pinned word: a dot where it starts, apart from the flag's outline and the unsaved underline */
+ .line button.g{background:color-mix(in srgb,var(--hi) 28%,transparent)}
  .line button.p{position:relative}
  .line button.p::before,.block.p::before,#block.p::before{content:'';position:absolute;top:2px;left:2px;
  width:6px;height:6px;border-radius:50%;background:#7dffb0;pointer-events:none}
@@ -115,6 +116,7 @@
  #keys h2{font-size:16px;margin:0 0 14px}
  #keys dl{display:grid;grid-template-columns:auto 1fr;gap:10px 14px;align-items:baseline;margin:0 0 16px}
  #keys dd{margin:0}
+ #keys h3{font-size:14px;margin:0 0 10px} #keys{max-width:34em;max-height:90vh;overflow:auto}
  #options{color:#fff;background:#1a1030;border:1px solid #4a3a6e;border-radius:10px;padding:20px 24px;
  max-width:min(440px,calc(100vw - 32px));font:14px/1.4 system-ui}
  #options::backdrop{background:#0c0a1ecc}
@@ -159,6 +161,9 @@ max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/
  padding:0 2px} .block.f{outline-offset:1px}
  #block{background:color-mix(in srgb,var(--hi) 28%,transparent);border:1px solid var(--hi);cursor:pointer}
  #block[hidden],#playhead[hidden]{display:none}
+ /* a stretch of words selected together: each lit, in a frame that has the edges to stretch them all */
+ #block.group{background:none;border-width:2px} .block.g{border-color:var(--hi);
+ background:color-mix(in srgb,var(--hi) 28%,transparent)}
  #block span{display:block;overflow:hidden;text-overflow:ellipsis}
  /* the edges to drag, outside the word so that they never cover each other however short it is */
  /* Grabbed over the whole height, but drawn small, to show the sound wave right up to the word: a see-through

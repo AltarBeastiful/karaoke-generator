@@ -3,6 +3,7 @@ import re
 import threading
 import time
 from html.parser import HTMLParser
+from urllib.parse import unquote
 
 import numpy as np
 import pytest
@@ -54,6 +55,22 @@ def wait(client, job_id):
             return j
         time.sleep(0.05)
     raise AssertionError("job did not finish")
+
+
+def test_the_video_is_downloaded_under_its_artist_and_title(client):
+    job_id = submit(client).json()["id"]
+    wait(client, job_id)
+    store = client.app.state.store
+
+    def called():
+        r = client.get(f"/jobs/{job_id}/files/karaoke.mp4")
+        return unquote(r.headers["content-disposition"].split("''")[-1].removeprefix("attachment; filename=").strip('"'))
+
+    options = store.get(job_id)["options"]
+    store.update(job_id, options={**options, "artist": "Édith", "title": "La vie: en rose/live"})
+    assert called() == "Édith - La vie en rose live.mp4"
+    store.update(job_id, options={**options, "artist": "Édith", "title": ""}, filename="my song.mp3")
+    assert called() == "my song.mp4"
 
 
 def test_job_lifecycle_and_files(client):
