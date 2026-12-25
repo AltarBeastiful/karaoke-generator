@@ -87,7 +87,7 @@ def test_a_long_held_vowel_is_not_given_to_the_next_word_by_the_slowed_listen(mo
         return lp
 
     voice = heard(("s", 1.0, 1.1), ("o", 1.1, 2.0))  # "so", held for a second; the "a" after it is missed
-    slowed = heard(("a", 1.6 / align.SLOW, 1.7 / align.SLOW))  # here the slowed listen takes the vowel for an "a"
+    slowed = heard(("a", 1.9 / align.SLOW, 2.0 / align.SLOW))  # it takes the end of the vowel for an "a"
     slowed[round(3.0 / align.SLOW * 50):round(3.1 / align.SLOW * 50), VOCAB["a"]] = -1.0  # and hears it here too
     monkeypatch.setattr(align, "vocab", lambda: VOCAB)
     monkeypatch.setattr(align, "emissions", lambda audio, sr, report=None: voice if sr == 16000 else slowed)
