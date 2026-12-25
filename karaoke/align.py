@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import vad
-from .lyrics import Line, parenthesised
+from .lyrics import Line
 
 MODEL = "MMS_FA"  # the torchaudio bundle of that name
 FRAME = vad.HOP  # 20 ms per emission frame
@@ -24,12 +24,11 @@ CHUNK_S = 30.0  # emissions are computed in windows to bound memory on long song
 CONTEXT_S = 1.0
 QUIET_PENALTY = 6.0  # log-prob penalty for emitting a letter inside a detected pause
 SPLIT_GAP_S = 0.4  # a word's letters separated by a pause at least this long count as "split"
-# Measured with scripts/benchmark.py, but for the price of leaving out: no song there has parentheses.
+# All measured with scripts/benchmark.py.
 SLOW = 0.75  # the speed of the second listen, which also lowers it: better than 0.85
 SLOW_WEIGHT = 0.4  # its share of the probabilities where it is listened to; 0.35 does about as well
 # How long after a person marks a word's start the model hears its first letter, by the kind of that letter.
 LATE_S = {"vowel": 0.055, "s": 0.055, "plosive": 0.01, "other": 0.01}
-SKIP_PRICE = 5.0  # log-prob penalty for each letter of a parenthesised word left out as not sung
 WAIT_COST = 0.02  # log-prob penalty for each frame of waiting inside a line, where singers seldom stop
 
 # "I" is sung "ah-ee", and a short "i" is looked for in the wrong place: these are listened for with an "a" first.
@@ -107,12 +106,10 @@ def _heard(vocals: np.ndarray, sr: int, report) -> np.ndarray:
     return np.where(voice.argmax(1, keepdims=True) == 0, both, voice)
 
 
-def viterbi(logp: np.ndarray, tokens: list[int], blank: int = 0, wait: np.ndarray | None = None,
-            skips: list[tuple[int, int, float]] = ()) -> np.ndarray:
+def viterbi(logp: np.ndarray, tokens: list[int], blank: int = 0, wait: np.ndarray | None = None) -> np.ndarray:
     """CTC Viterbi alignment. Returns the token index (or -1 for blank) of every frame.
 
-    `wait` is, for each token, the penalty for every frame spent on nothing just before it.
-    `skips` are runs of tokens that may be left out, as (first, the one after the last, penalty), in order."""
+    `wait` is, for each token, the penalty for every frame spent on nothing just before it."""
     T = logp.shape[0]
     if not tokens:
         raise AlignmentError("nothing to align")
@@ -120,7 +117,7 @@ def viterbi(logp: np.ndarray, tokens: list[int], blank: int = 0, wait: np.ndarra
     states[1::2] = tokens
     S = len(states)
     repeats = sum(1 for i in range(1, len(tokens)) if tokens[i] == tokens[i - 1])
-    if T == 0 or T < len(tokens) + repeats - sum(b - a for a, b, _ in skips):
+    if T < len(tokens) + repeats:
         raise AlignmentError(
             f"lyrics too long for the audio ({len(tokens)} letters in {T * FRAME:.1f}s of singing)"
         )
@@ -134,8 +131,6 @@ def viterbi(logp: np.ndarray, tokens: list[int], blank: int = 0, wait: np.ndarra
     dp[0] = logp[0, states[0]]
     dp[1] = logp[0, states[1]]
     bp = np.zeros((T, S), dtype=np.int8)
-    jumped = np.zeros((T, len(skips)), dtype=np.int32)  # where each leaving out set off from
-    into = {2 * b: j for j, (_, b, _) in enumerate(skips)}
     step = np.empty(S, dtype=np.float32)
     skip = np.empty(S, dtype=np.float32)
     for t in range(1, T):
@@ -152,14 +147,6 @@ def viterbi(logp: np.ndarray, tokens: list[int], blank: int = 0, wait: np.ndarra
         m = skip > best
         best[m] = skip[m]
         arg[m] = 2
-        end = -1  # the last run's end: one that starts there may be left out along with it
-        for j, (a, b, price) in enumerate(skips):
-            score, source = dp[2 * a], 2 * a
-            if a == end and carried > score:
-                score, source = carried, origin
-            carried, origin, end = score - price, source, b
-            if carried > best[2 * b]:
-                best[2 * b], arg[2 * b], jumped[t, j] = carried, 3, source
         dp = best + logp[t, states] - cost
         bp[t] = arg
     s = int(S - 1 if dp[S - 1] >= dp[S - 2] else S - 2)
@@ -168,7 +155,7 @@ def viterbi(logp: np.ndarray, tokens: list[int], blank: int = 0, wait: np.ndarra
     path = np.empty(T, dtype=np.int64)
     for t in range(T - 1, -1, -1):
         path[t] = s
-        s = int(jumped[t, into[s]]) if bp[t, s] == 3 else s - int(bp[t, s])
+        s -= int(bp[t, s])
     return np.where(path % 2 == 1, path // 2, -1)
 
 
@@ -260,12 +247,6 @@ def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
     if not tokens:
         raise AlignmentError("nothing to align")
     pins = pins or {}
-    skips = []  # runs of tokens that may be left out, with what that costs
-    for a, b in parenthesised(lines):  # what a person has pinned is sung: the words on each side of it go apart
-        inside = sorted(i for i in pins if a <= i < b)
-        for x, y in zip([a, *(i + 1 for i in inside)], [*inside, b]):
-            if x < y and (t1 := spans[y - 1][3]) > (t0 := spans[x][2]):
-                skips.append((t0, t1, SKIP_PRICE * (t1 - t0)))
     opening = sorted({0, *pins})  # the first word of each stretch
     stretches = list(zip(opening, opening[1:] + [len(spans)]))
 
@@ -285,8 +266,7 @@ def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
         lo = _frame(pins[a], np.ceil) if a in pins else 0
         hi = min(_frame(pins[b], np.floor) if b in pins else len(logp), len(logp))
         try:
-            frame_tok = viterbi(logp[lo:max(lo, hi)], tokens[t0:t1], wait=wait[t0:t1],
-                                skips=[(x - t0, y - t0, price) for x, y, price in skips if t0 <= x < t1])
+            frame_tok = viterbi(logp[lo:max(lo, hi)], tokens[t0:t1], wait=wait[t0:t1])
         except AlignmentError:
             if not pins:
                 raise
@@ -304,17 +284,16 @@ def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
     out: list[list[TimedWord]] = [[] for _ in lines]
     prev_start = prev_end = 0.0
     for (a, b), is_placed in zip(stretches, placed):
-        pending = []  # words that take no time, waiting for the next aligned word: (line, text, why)
+        pending = []  # unalignable words waiting for the next aligned word
         if a in pins:
             prev_start = prev_end = pins[a]
         for i in range(a, b):
             li, wi, t0, t1 = spans[i]
             text = lines[li].words[wi].text
             pin = pins.get(i)
-            unheard = is_placed and t1 > t0 and first[t0] < 0  # the alignment left it out
-            if t1 == t0 or not is_placed or unheard:
+            if t1 == t0 or not is_placed:
                 if pin is None:
-                    pending.append((li, text, "not_heard" if unheard else "not_alignable"))
+                    pending.append((li, text))
                 else:
                     out[li].append(TimedWord(text, round(pin, 3), round(pin, 3), None))
                 continue
@@ -329,15 +308,14 @@ def align(vocals: np.ndarray, sr: int, lines: list[Line], pause_list=None,
                 start, end, split = pin, max(f1 * FRAME - late, pin), False
             prev_start = start
             conf = float(post_sum[t0:t1].sum() / max(1.0, post_cnt[t0:t1].sum()))
-            for pli, ptext, why in pending:
-                at = round(min(prev_end, start), 3)
-                out[pli].append(TimedWord(ptext, at, at, None, [why]))
+            for pli, ptext in pending:
+                out[pli].append(TimedWord(ptext, round(prev_end, 3), round(prev_end, 3), None, ["not_alignable"]))
             pending = []
             out[li].append(TimedWord(text, round(start, 3), round(end, 3), round(conf, 3),
                                      ["split_across_pause"] if split else []))
             prev_end = end
-        for pli, ptext, why in pending:
-            out[pli].append(TimedWord(ptext, round(prev_end, 3), round(prev_end, 3), None, [why]))
+        for pli, ptext in pending:
+            out[pli].append(TimedWord(ptext, round(prev_end, 3), round(prev_end, 3), None, ["not_alignable"]))
     return out
 
 

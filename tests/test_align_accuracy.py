@@ -94,67 +94,9 @@ def test_a_long_held_vowel_is_not_given_to_the_next_word_by_the_slowed_listen(mo
     assert starts("so a")[1] == pytest.approx(3.0 - align.LATE_S["vowel"], abs=0.021)
 
 
-# A parenthesised word may not be sung: here "bo" is in the lyrics, and only sometimes heard.
-A_AND_C = [("a", 1), ("c", 6)]
-
-
-def test_a_parenthesised_word_that_is_sung_is_timed_like_any_other(hear):
-    hear(10, *A_AND_C, ("b", 3), ("o", 3.2))
+def test_a_parenthesised_word_is_sung_like_any_other_and_never_left_out(hear):
+    hear(10, ("a", 1), ("c", 6))  # "bo" is not heard
     words = aligned("a (bo) c")
-    assert [w.start for w in words] == [1.0, 3.0, 6.0]
-    assert not words[1].flags
-
-
-def test_a_parenthesised_word_that_is_not_heard_takes_no_time_and_is_flagged(hear):
-    hear(10, *A_AND_C)
-    a, bo, c = aligned("a (bo) c")
-    assert (bo.text, bo.start, bo.end, bo.confidence, bo.flags) == ("(bo)", a.end, a.end, None, ["not_heard"])
-    assert (a.start, c.start) == (1.0, 6.0)
-
-
-@pytest.mark.parametrize("lyrics, left_out", [
-    ("(bo) a c", ["(bo)"]),
-    ("a c\n(bo bo)", ["(bo", "bo)"]),
-    ("a (bo\nbo) c", ["(bo", "bo)"]),  # over two lines of a block
-    ("a (bo) (bo) c", ["(bo)", "(bo)"]),
-    ("a c (123)", []),  # nothing to listen for: not_alignable, as ever
-])
-def test_every_word_between_parentheses_may_be_left_out(hear, lyrics, left_out):
-    hear(10, *A_AND_C)
-    words = aligned(lyrics)
-    assert [w.text for w in words if "not_heard" in w.flags] == left_out
-    assert [w.start for w in words if w.text in ("a", "c")] == [1.0, 6.0]
-    assert [w.start for w in words] == sorted(w.start for w in words)
-
-
-@pytest.mark.parametrize("lyrics", ["a bo c", "a (bo c", "a bo) c", "(a\n\nbo) c"])
-def test_a_word_not_between_parentheses_is_never_left_out(hear, lyrics):
-    hear(10, *A_AND_C)
-    assert not [f for w in aligned(lyrics) for f in w.flags]
-
-
-def test_a_pinned_parenthesised_word_stays_where_it_was_put(hear):
-    hear(10, *A_AND_C)
-    bo = aligned("a (bo) c", pins={1: 4.0})[1]
-    assert (bo.start, bo.flags) == (4.0, [])
-
-
-def test_words_that_may_be_left_out_do_not_make_the_lyrics_too_long(hear):
-    hear(0.4, ("a", 0.1))
-    assert starts("a (bobobobobo bobobobobo)")[0] == 0.1
-
-
-def test_a_parenthesis_is_left_out_whole_or_not_at_all(hear):
-    hear(10, *A_AND_C, ("b", 3), ("o", 3.2))  # "bo" is heard, "de" is not
-    assert not [f for w in aligned("a (bo de) c") for f in w.flags]
-
-
-def test_a_parenthesis_inside_a_word_marks_nothing(hear):
-    hear(10, *A_AND_C)
-    assert not [f for w in aligned("a bo(s) c") for f in w.flags]
-
-
-def test_a_pin_leaving_no_room_before_it_for_a_parenthesis_is_reported(hear):
-    hear(10, *A_AND_C)
-    with pytest.raises(align.AlignmentError, match="before “a”"):
-        starts("(bo) a", pins={1: 0.01})
+    assert [w.text for w in words] == ["a", "(bo)", "c"]
+    assert not [f for w in words for f in w.flags]
+    assert words[1].confidence is not None

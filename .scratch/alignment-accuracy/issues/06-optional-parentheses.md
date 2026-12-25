@@ -1,6 +1,6 @@
 # Optional parenthesised words
 
-Status: resolved
+Status: wontfix
 
 Spec: ../spec.md
 
@@ -26,3 +26,6 @@ No benchmark song has parentheses, so their scores are unchanged. Simulated, 4 l
 
 So parentheses around words that are sung are not free. Per word instead of as a whole: 87% and 8% skipped.
 Price 4 skips more sung lines (11%), price 6 none but only 72% of the unsung ones. Untested on real backing vocals.
+
+Taken out again on 2026-12-25: words in parentheses are sung and must not be left out. What the person wanted
+dropped is what square brackets hold, which is information and not lyrics; lyrics.parse now removes it.

@@ -55,8 +55,11 @@ def test_timestamped_lyrics_are_read_without_their_times():
     assert [ln.block for ln in lines] == [0, 0, 1, 1]  # a time alone on its line sets apart, as a blank line does
 
 
-def test_square_brackets_that_are_no_time_or_header_are_left_as_typed():
-    assert [ln.text for ln in lyrics.parse("[ooh] baby\nat 10:15 sharp")] == ["[ooh] baby", "at 10:15 sharp"]
+def test_what_square_brackets_hold_is_no_part_of_the_lyrics():
+    text = "[ooh] baby\nat 10:15 [spoken] sharp\n[Guitar solo, very loud]\nhold on (hold on) [x2]"
+    lines = lyrics.parse(text)
+    assert [ln.text for ln in lines] == ["baby", "at 10:15 sharp", "hold on (hold on)"]
+    assert [ln.block for ln in lines] == [0, 0, 1]  # a line that held nothing else sets apart, as a label does
 
 
 def test_a_time_inside_a_word_does_not_break_it_in_two():
