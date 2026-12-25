@@ -85,6 +85,7 @@ Timing history:
 - Only a person's save adds to the history. Setting marks, aligning again without saving, separating again and rebuilding do not.
 - No API or screen to read or restore the history yet. The existing save request and response do not change.
 - The history counts towards storage like the rest of the karaoke's timing, and clean-up of audio or video leaves it.
+- A narrower Play is the agreed way to get one line. If it is not enough, any other change to the bar is shown to the owner and approved before it is made.
 - The glossary gains **Timing history** for this. "Revision" is listed there as a word to avoid for Version, which is a different thing.
 
 ## Testing Decisions
