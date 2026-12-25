@@ -6,6 +6,8 @@ The songs are the English part of JamendoLyrics (Creative Commons, fetched to
     python scripts/benchmark.py fetch      # once: songs, lyrics, reference times
     python scripts/benchmark.py prepare    # once: separate each song, keep what the model hears
     python scripts/benchmark.py score      # align as the app does and measure; seconds, to repeat
+
+`score --json before.json`, then `score --against before.json` after a change, names the songs that got better or worse.
 """
 from __future__ import annotations
 
@@ -107,7 +109,8 @@ def measure(starts: list[float], truth: list[float]) -> dict:
         raise SystemExit(f"{len(starts)} words aligned, {len(truth)} in the reference")
     err = np.abs(np.array(starts) - np.array(truth))
     return {"words": len(err), "median": float(np.median(err)), "mean": float(err.mean()),
-            "within_0.1": float((err <= 0.1).mean()), "within_0.3": float((err <= 0.3).mean())}
+            "within_0.1": float((err <= 0.1).mean()), "within_0.3": float((err <= 0.3).mean()),
+            "over_1": int((err > 1).sum())}
 
 
 def report(results: dict[str, dict]) -> None:
@@ -117,6 +120,19 @@ def report(results: dict[str, dict]) -> None:
         print(f"{n[:48]:48} {r['words']:5} " + " ".join(f"{r[k]:10.3f}" for k in keys))
     print(f"{'average over songs':48} {'':5} "
           + " ".join(f"{np.mean([r[k] for r in results.values()]):10.3f}" for k in keys))
+    print(f"words more than 1 s off: {sum(r['over_1'] for r in results.values())}")
+
+
+def compare(before: dict[str, dict], after: dict[str, dict]) -> None:
+    """What changed since `before`, naming every song with another share of words within 0.1 or 0.3 s."""
+    for k in ("within_0.1", "within_0.3"):
+        was, now = (np.mean([r[n][k] for n in after]) for r in (before, after))
+        print(f"{k}: {was:.1%} -> {now:.1%}, {(now - was) / (1 - was):.1%} fewer words outside")
+        for word, sign in (("better", 1), ("worse", -1)):
+            songs = [f"{n} {before[n][k]:.1%} -> {after[n][k]:.1%}"
+                     for n in after if sign * (after[n][k] - before[n][k]) > 1e-9]
+            print(f"  {len(songs)} {word}" + "".join(f"\n    {s}" for s in songs))
+    print(f"words more than 1 s off: {sum(before[n]['over_1'] for n in after)} -> {sum(r['over_1'] for r in after.values())}")
 
 
 def main() -> None:
@@ -124,6 +140,7 @@ def main() -> None:
     ap.add_argument("step", choices=["fetch", "prepare", "score"])
     ap.add_argument("--model", default="duality", help="separation model (default: duality)")
     ap.add_argument("--json", type=Path, help="also write the scores here")
+    ap.add_argument("--against", type=Path, help="compare with the scores written here earlier")
     a = ap.parse_args()
     if a.step == "fetch":
         fetch()
@@ -134,6 +151,8 @@ def main() -> None:
         if a.json:
             a.json.write_text(json.dumps(results, indent=1))
         report(results)
+        if a.against:
+            compare(json.loads(a.against.read_text()), results)
 
 
 if __name__ == "__main__":
