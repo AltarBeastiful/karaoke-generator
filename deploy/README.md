@@ -95,8 +95,10 @@ The list's **Connect YouTube** needs a Google OAuth client. Set it up once, at
 5. Add `KARAOKE_YOUTUBE_CLIENT_ID=<id>` and `KARAOKE_YOUTUBE_CLIENT_SECRET=<secret>` to
    `~/karaoke-generator.env` on the server, and run `deploy/deploy.sh`.
 6. Under **Audience**, publish the app to **In production**: in "Testing" only listed test users can
-   connect, and the connection expires after 7 days. **Publish app** stays greyed out until the
-   **Branding** page is complete (Google's help names a home page and a privacy policy link). Unverified,
+   connect, and the connection expires after 7 days. First fill in the **Branding**
+   page, or **Publish app** stays greyed out: home page
+   `https://karaoke.130.110.243.27.sslip.io/about`, privacy policy
+   `https://karaoke.130.110.243.27.sslip.io/privacy` (the app serves both once step 5 is done). Unverified,
    Google shows a warning page when you connect.
 
 Never put the client secret in the repository.

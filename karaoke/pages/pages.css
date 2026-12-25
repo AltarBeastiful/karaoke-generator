@@ -17,6 +17,7 @@ h1,h2,h3{font-family:'Bricolage Grotesque',Inter,system-ui,sans-serif;line-heigh
 h1{font-size:28px;font-weight:800} h2{font-size:18px;font-weight:600} h3{font-size:16px;font-weight:600}
 ul,ol{list-style:none} a{color:var(--amber)}
 .wrap{max-width:720px;margin:0 auto}.wide{max-width:900px}
+.prose h2{margin:24px 0 8px}.prose p,.prose ul{margin-bottom:12px}.prose ul{list-style:disc;padding-left:20px}
 .muted{color:var(--muted)}.sm{font-size:13px}.bad{color:var(--bad)}.flag{color:var(--amber)}
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}
 button,.btn{display:inline-block;font:600 14px/1.45 Inter,system-ui,sans-serif;color:var(--text);background:transparent;

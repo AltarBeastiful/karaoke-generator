@@ -310,6 +310,13 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     def karaoke_list():
         return web.list_html(better, channel is not None)
 
+    @app.get("/about", response_class=HTMLResponse)
+    @app.get("/privacy", response_class=HTMLResponse)
+    def public_page(request: Request):
+        if channel is None:  # they are there for Google, so only where uploading to YouTube is set up
+            raise HTTPException(404, "Not Found")
+        return web.PUBLIC_PAGES[request.url.path.rsplit("/", 1)[-1]]
+
     @app.get("/new", response_class=HTMLResponse)
     def form():
         return web.form_html(better)

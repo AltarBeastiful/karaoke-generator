@@ -16,17 +16,19 @@ PAGES = Path(__file__).with_name("pages")
 FONTS = {p.name: p for p in (PAGES / "fonts").glob("*.woff2")}  # served by the app: nothing is asked of others
 
 
-def _page(name: str) -> str:
+def _page(name: str, script: bool = True) -> str:
     """One of the pages, with the shared style and script and its own script written into it."""
     def read(file: str) -> str:
         return PAGES.joinpath(file).read_text(encoding="utf-8")
 
-    return (read(f"{name}.html").replace("__CSS__", read("pages.css"))
-            .replace("__JS__", read("common.js") + read(f"{name}.js")))
+    html = read(f"{name}.html").replace("__CSS__", read("pages.css"))
+    return html.replace("__JS__", read("common.js") + read(f"{name}.js")) if script else html
 
 
 _LIST_HTML = _page("list")
 _FORM_HTML = _page("new")
+# what Google asks an app to show the public: no script, and no key needed
+PUBLIC_PAGES = {name: _page(name, script=False) for name in ("about", "privacy")}
 NEEDS_MODAL = "High quality and Alternative need Modal, which is not set up on this server."
 
 
