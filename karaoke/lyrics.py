@@ -25,11 +25,10 @@ _LABEL = re.compile(
     re.IGNORECASE,
 )
 
-# Timestamped (LRC) lyrics: their times are dropped, as the aligner finds its own.
-_AT = r"\d{1,3}:\d\d(?:[.:]\d{1,3})?"
-_LINE_TIME = re.compile(rf"\[{_AT}\]")
-_WORD_TIME = re.compile(rf"<{_AT}>")  # may stand inside a word, between its syllables
-_HEADER = re.compile(r"^\s*\[\s*(?:ar|ti|al|au|by|la|re|ve|tool|length|offset)\s*:[^\]]*\]\s*$", re.IGNORECASE)
+# What square brackets hold is information about the song ("[Guitar solo]", "[spoken]", the times of timestamped
+# lyrics), not words to sing or show. Timestamped lyrics can also time words, between angle brackets.
+_BRACKETS = re.compile(r"\[[^\[\]]*\]")
+_WORD_TIME = re.compile(r"<\d{1,3}:\d\d(?:[.:]\d{1,3})?>")  # may stand inside a word, between its syllables
 
 MAX_LINES = 400
 MAX_LINE_CHARS = 200
@@ -66,16 +65,14 @@ def is_label(line: str) -> bool:
 
 
 def parse(text: str) -> list[Line]:
-    """Split pasted lyrics into lines, dropping section labels like "[Chorus]" and what timestamped lyrics add."""
+    """Split pasted lyrics into lines, dropping what square brackets hold, section labels and word times."""
     if not text or not text.strip():
         raise LyricsError("lyrics are empty")
     lines: list[Line] = []
     block = 0
     pending_break = False
     for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        if _HEADER.match(raw):
-            continue
-        s = " ".join(_WORD_TIME.sub("", _LINE_TIME.sub(" ", raw)).split())
+        s = " ".join(_WORD_TIME.sub("", _BRACKETS.sub(" ", raw)).split())
         if not s or is_label(s):
             pending_break = bool(lines)
             continue
@@ -95,32 +92,6 @@ def parse(text: str) -> list[Line]:
             "(romanise other scripts first)"
         )
     return lines
-
-
-def parenthesised(lines: list[Line]) -> list[tuple[int, int]]:
-    """The stretches of words between parentheses, which may not be sung, each as its first word's place in the
-    song and the one after its last. A pair of parentheses is within one block, one without its other half
-    marks nothing, and of nested pairs only the outer one counts."""
-    out: list[tuple[int, int]] = []
-    opened: list[int] = []  # the words holding a parenthesis not yet closed
-    i, block = 0, None
-    for ln in lines:
-        if ln.block != block:
-            opened, block = [], ln.block
-        for w in ln.words:
-            for k, c in enumerate(w.text):
-                if c == "(" and not any(x.isalnum() for x in w.text[:k]):  # not the one in "rain(s)"
-                    opened.append(i)
-                elif c == ")" and opened:
-                    first = opened.pop()
-                    while out and out[-1][0] >= first:  # inside this one
-                        out.pop()
-                    if not out or out[-1][1] <= first:
-                        out.append((first, i + 1))
-                    else:  # shares a word with the one before
-                        out[-1] = (out[-1][0], i + 1)
-            i += 1
-    return out
 
 
 def words_of(lines: list[Line]) -> list[str]:
