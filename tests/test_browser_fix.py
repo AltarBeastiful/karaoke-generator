@@ -81,6 +81,23 @@ def test_when_no_marked_word_moves_nothing_changes(serve, page, ai):
     expect(button(page, "Undo")).to_be_disabled()
 
 
+def test_a_marked_pinned_word_is_unpinned_only_if_it_moves(serve, page, ai):
+    edit(page, serve())
+    for text in ("there", "my"):
+        word(page, text).click()
+        button(page, "Pin").click()
+        press(page, "w")
+    ai.fixes([1, 4.7])
+    fix_button(page).click()
+
+    expect(status(page)).to_contain_text("Fixed 1 of 2 marked words")
+    shows(page, "there", 4.70)
+    expect(button(page, "Unpin")).to_be_visible()  # pinned where the AI put it
+    expect(marked(page)).to_have_text(["my"])
+    shows(page, "my", 5.00)
+    expect(button(page, "Unpin")).to_be_visible()
+
+
 def test_it_is_shown_while_it_runs_and_can_be_cancelled(serve, page, ai):
     edit(page, serve())
     mark(page, "there")
@@ -132,7 +149,7 @@ def test_a_page_reloaded_while_it_runs_takes_the_result_and_marks_what_did_not_m
 def test_a_phone_has_the_button_above_the_lyrics(serve, phone, ai):
     edit(phone, serve())
     word(phone, "there").tap()
-    button(phone, "Mark wrong").tap()
+    button(phone, "Mark").tap()
     ai.fixes([1, 4.7])
     fix_button(phone).tap()
     expect(status(phone)).to_contain_text("Fixed 1 marked word")

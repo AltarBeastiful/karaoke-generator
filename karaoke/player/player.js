@@ -14,6 +14,7 @@ const EDGE = 24;    // a word dragged to within this many px of the timeline's e
 const FAR = 0.5;  // a re-time that moved a start by more than this is counted apart, to be checked
 const GAP = C.gap;  // nudged words stay this far apart
 const LEAD = 1;     // a replay starts this long before the line
+const HEARD = 0.5;  // a mark made while the song plays is of the word sung this long before, in the listener's seconds
 const CORRECTION = 'karaoke.correction';  // where the browser keeps the value set on the page
 const WAVE = 'karaoke.wave';  // and whether the sound wave is hidden
 const HIDDEN_ROWS = 'karaoke.hidden-rows';  // and which versions the timeline is not to show
@@ -25,7 +26,7 @@ const $ = id => document.getElementById(id);
 // a phone, or a window as narrow as one; player.css has the same query
 const docked = matchMedia('(max-width:700px),(pointer:coarse)');
 // the buttons that then lie at the bottom of the screen, in this order, and under Save how it is going
-const DOCK = ['play', 'tap', 'tap-line', 'move-here', 'line-earlier', 'line-later', 'replay', 'mark', 'wrong', 'next', 'undo', 'save', 'status'];
+const DOCK = ['play', 'tap', 'tap-line', 'move-here', 'line-earlier', 'line-later', 'replay', 'mark', 'mark-word', 'next', 'undo', 'save', 'status'];
 // and those of the panel and the timeline that a phone keeps among its tools
 const TUCKED = ['vocals', 'wave-switch', 'speeds'];
 // The only player. Two, one per stem, cannot be kept in step: putting them back is heard as
@@ -36,7 +37,7 @@ let doc;              // the timing document: edited in place and sent back whol
 let lines = [];       // per line, its words as below
 let words = [];       // {data: the doc's word, line, saved: fields() as last saved, span: preview, button: editor, fill: its text there}
                       // A word added by new lyrics has no `saved` until a save.
-                      // `marked`: said to be wrong by a person, for the AI to retime. It is state of the page only.
+                      // `marked`: a person wants to look at it again, or have the AI retime it. It is state of the page only.
 const slots = document.querySelectorAll('.l');  // the four line positions, top to bottom
 const runUps = document.querySelectorAll('.r');  // the run-up bar of each
 let flagged = new Set();  // keys of the words on the server's review list
@@ -561,7 +562,7 @@ function showChanges() {
 
 // Why a button is off when there is nothing for it to do.
 const NOTHING = {
-  ...Object.fromEntries(['tap', 'tap-line', 'move-here', 'wrong', 'mark', 'line-earlier', 'line-later', 'replay',
+  ...Object.fromEntries(['tap', 'tap-line', 'move-here', 'mark-word', 'mark', 'line-earlier', 'line-later', 'replay',
     'start-earlier', 'start-later', 'end-earlier', 'end-later'].map(id => [id, 'Select a word first'])),
   next: 'No flagged word left',
   fix: 'Mark a word as wrong first',
@@ -586,8 +587,9 @@ function showWaiting(n) {
     [['save', 'preview-save'], busy && !!(n || renderFailed)],
     [['discard', 'preview-discard'], (aligning || saving) && !!n],
     [['undo'], aligning ? !!history.length : !!undoWaits()],
-    [['tap', 'tap-line', 'move-here', 'wrong', 'mark', 'line-earlier', 'line-later',
+    [['tap', 'tap-line', 'move-here', 'mark', 'line-earlier', 'line-later',
       'start-earlier', 'start-later', 'end-earlier', 'end-later'], word],
+    [['mark-word'], aligning && !!(selected || !au.paused)],
   ]) {
     for (const id of ids) if (waits) waiting.add(id);
   }
@@ -656,7 +658,6 @@ function show() {
   settle();
   const group = picked();
   for (const w of words) {
-    if (isPinned(w)) w.marked = false;  // confirmed as right, also by undoing the unpin that marking made
     const flag = isFlagged(w) ? ' f' : '';
     const changed = differs(w);
     w.span.className = 'w fill' + flag;
@@ -686,8 +687,7 @@ function show() {
   const pinned = !!selected && isPinned(selected);
   $('mark').firstElementChild.textContent = pinned ? 'Unpin' : 'Pin';
   $('mark').disabled = aligning || !selected;
-  $('wrong').firstElementChild.textContent = selected?.marked ? 'Unmark' : 'Mark wrong';
-  $('wrong').disabled = aligning || !selected;
+  showMarkButton();
   $('next').disabled = !left;
   $('undo').disabled = aligning || !history.length || undoWaits();
   showChanges();
@@ -1248,18 +1248,34 @@ function mark() {
   show();
 }
 
-// Mark words as wrong, or with `on` false take their marks back. Marking a pinned word unpins it, which is an edit.
+// Paused, the Mark button takes back the mark of the selected word; playing, it only adds one.
+function showMarkButton() {
+  const button = $('mark-word');
+  button.firstElementChild.textContent = au.paused && selected?.marked ? 'Unmark' : 'Mark';
+  button.disabled = aligning || !doc || au.paused && !selected;
+}
+
+// Mark words, or with `on` false take their marks back. This changes nothing else of them.
 function setMarked(marks, on) {
-  const pinned = on ? marks.filter(isPinned) : [];
-  const changes = pinned.map(w => [w, editable(w)]);
-  for (const w of pinned) w.data.checked = undefined;
-  if (changes.length) remember(changes);
   for (const w of marks) w.marked = on;
 }
 
-function toggleMarked() {
-  if (!selected || aligning) return;
-  setMarked([selected], !selected.marked);
+// what was marked, said for a few seconds
+let toldFor;
+function tell(text) {
+  $('told').textContent = text;
+  clearTimeout(toldFor);
+  toldFor = setTimeout(() => $('told').textContent = '', 4000);
+}
+
+// While the song plays, mark the word just sung: the listener takes a moment to press. Paused, mark or unmark
+// the selected one.
+function markWord() {
+  if (aligning || !doc) return;
+  const w = au.paused ? selected : words.findLast(w => w.data.start <= au.currentTime - HEARD * au.playbackRate);
+  if (!w) return;
+  setMarked([w], !au.paused || !w.marked);
+  tell(`${w.marked ? 'Marked' : 'Unmarked'} “${w.data.text}”`);
   show();
 }
 
@@ -1881,6 +1897,7 @@ $('toggle').onclick = () => {
   const editing = document.body.classList.toggle('edit');
   $('toggle').textContent = editing ? '← Back to preview' : 'Edit timing';  // where it goes
   sungLine = -1;
+  arrange();
   sound();
   wantWave();
 };
@@ -1923,10 +1940,13 @@ $('correction').oninput = () => {
 $('play').onclick = playPause;
 // "emptied": putting another track in the player stops it without a "pause"
 for (const event of ['play', 'pause', 'emptied']) {
-  au.addEventListener(event, () => { $('play').firstElementChild.textContent = au.paused ? 'Play' : 'Pause'; });
+  au.addEventListener(event, () => {
+    $('play').firstElementChild.textContent = au.paused ? 'Play' : 'Pause';
+    showMarkButton();
+  });
 }
 // a tap counts from the press: waiting for the release would make it late
-for (const [id, act] of [['tap', tap], ['tap-line', tapLine]]) {
+for (const [id, act] of [['tap', tap], ['tap-line', tapLine], ['mark-word', markWord]]) {
   $(id).onpointerdown = e => { if (e.button === 0) act(); };
   $(id).onclick = e => { if (!e.detail) act(); };  // pressed without a pointer, as screen readers do
 }
@@ -1973,7 +1993,6 @@ $('prev-change').onclick = () => stepChange(-1);
 $('next-change').onclick = () => stepChange(1);
 $('replay').onclick = () => replay();
 $('mark').onclick = mark;
-$('wrong').onclick = toggleMarked;
 $('undo').onclick = undo;
 $('save').onclick = $('preview-save').onclick = save;
 $('discard').onclick = $('preview-discard').onclick = discard;
@@ -1995,6 +2014,7 @@ const helpButton = marked('fix-help-button');  // there too, as a phone shows no
 // what a re-time did: a phone puts the summary by Align again, and keeps the buttons with the count, to stay at
 // hand down the lyrics
 const summary = marked('summary'), stepper = marked('stepper');
+// The Mark button is under the video in the preview, and among the editor's controls in edit mode.
 function arrange() {
   if (docked.matches) {
     $('actions').append(...homes.map(([button]) => button));
@@ -2009,13 +2029,18 @@ function arrange() {
     for (const [control, home] of [...homes, ...tucked, gear, helpButton, summary, stepper]) home.after(control);
     $('main').prepend($('timeline'));
   }
+  if (!document.body.classList.contains('edit')) $('under').prepend($('mark-word'));
 }
 docked.onchange = arrange;
 arrange();
 
 // capture, so the keys work and do not also seek when the audio control has focus
 addEventListener('keydown', e => {
-  if (!document.body.classList.contains('edit')) return;
+  const marking = (e.key === 'w' || e.key === 'W') && !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (!document.body.classList.contains('edit')) {  // the preview has this one key
+    if (marking && !e.repeat) markWord();
+    return;
+  }
   const arrow = e.key.startsWith('Arrow');
   // Alt with left or right is Back and Forward in the browser: never while editing
   if (e.altKey && arrow) e.preventDefault();
@@ -2048,8 +2073,8 @@ addEventListener('keydown', e => {
     if (!e.repeat) tapLine();
   } else if (e.key === 'p' || e.key === 'P') {
     if (!e.repeat) mark();
-  } else if (e.key === 'w' || e.key === 'W') {
-    if (!e.repeat) toggleMarked();
+  } else if (marking) {
+    if (!e.repeat) markWord();
   } else if (e.key === 'Enter') {
     nextFlagged();
   } else if (e.key === '?') {

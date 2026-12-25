@@ -1211,7 +1211,7 @@ def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, p
 
 
 KEYCAPS = {"Play": "Space", "Start word now": "S", "Start line now": "L", "Start earlier": "Ctrl ←", "Start later": "Ctrl →", "End earlier": "Ctrl ↓", "End later": "Ctrl ↑",
-           "Pin": "P", "Line earlier": "Shift ←", "Line later": "Shift →", "Next flagged": "Enter", "Undo": "Ctrl Z"}
+           "Pin": "P", "Mark": "W", "Line earlier": "Shift ←", "Line later": "Shift →", "Next flagged": "Enter", "Undo": "Ctrl Z"}
 
 
 def test_left_and_right_go_back_and_forward_in_the_song_and_change_no_word(serve, page):
@@ -1283,7 +1283,7 @@ def test_the_buttons_wait_for_something_to_work_on(serve, phone):
 
 
 ACTIONS = ("Start word now", "Start line now", "Move here", "Line earlier", "Line later", "Replay line",
-           "Pin", "Mark wrong", "Next flagged", "Undo", "Save")
+           "Pin", "Mark", "Next flagged", "Undo", "Save")
 
 
 def box(locator):

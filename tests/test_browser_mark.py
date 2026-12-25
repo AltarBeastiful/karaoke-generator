@@ -1,8 +1,9 @@
-"""Marking words as wrong on the preview page, in a real browser."""
+"""Marking words on the preview page, in a real browser."""
+import pytest
 from playwright.sync_api import expect
 
 from .test_browser import (  # noqa: F401  (the fixtures)
-    browser, button, edit, page, phone, press, selected, serve, total, warns_before_leaving, word,
+    browser, button, edit, page, phone, press, seek, selected, serve, total, warns_before_leaving, word,
 )
 
 MARKED = "marked wrong"
@@ -13,11 +14,107 @@ def marked(page):
     return page.locator(f'#lines button[aria-description*="{MARKED}"]')
 
 
+def playing_at(page, t):
+    """The song as if it were playing and had got to `t`, held there so that a press is timed exactly."""
+    page.wait_for_function("document.querySelector('#au').readyState > 0")
+    page.evaluate("""t => {
+        const au = document.querySelector('#au');
+        Object.defineProperty(au, 'paused', {configurable: true, get: () => false});
+        Object.defineProperty(au, 'currentTime', {configurable: true, get: () => t, set() {}});
+        au.dispatchEvent(new Event('play'));
+    }""", t)
+
+
+def told(page):
+    """What the page says of the last press."""
+    return page.locator("#told")
+
+
+@pytest.mark.parametrize("rate, text", [("100%", "there"), ("50%", "my")])
+def test_w_marks_the_word_sung_half_a_second_of_listening_ago_while_playing(serve, page, rate, text):
+    edit(page, serve())
+    button(page, rate).click()
+    playing_at(page, 5.3)  # "there" is sung from 4.5 s, "my" from 5 s
+    press(page, "w")
+    expect(marked(page)).to_have_text([text])
+    expect(told(page)).to_have_text(f"Marked “{text}”")
+
+
+def test_a_press_in_a_silence_marks_the_last_word_sung_and_one_before_the_first_word_nothing(serve, page):
+    edit(page, serve())
+    playing_at(page, 4.3)  # 3.8 s was before "hello"
+    button(page, "Mark").click()
+    expect(marked(page)).to_have_count(0)
+    expect(told(page)).to_be_empty()
+    playing_at(page, 11)  # between the sections
+    button(page, "Mark").click()
+    expect(marked(page)).to_have_text(["me"])
+
+
+def test_a_second_press_while_playing_leaves_the_word_marked(serve, page):
+    edit(page, serve())
+    playing_at(page, 5.2)
+    press(page, "w", 2)
+    button(page, "Mark").click()
+    expect(marked(page)).to_have_text(["there"])
+
+
+def test_marking_while_the_song_really_plays(serve, page):
+    edit(page, serve())
+    seek(page, 10)
+    button(page, "Play").click()
+    button(page, "Mark").click()
+    expect(marked(page)).to_have_text(["me"])
+    expect(button(page, "Pause")).to_be_visible()  # not stopped
+
+
+def test_the_preview_marks_and_says_which_word(serve, page):
+    page.goto(serve().player)
+    expect(button(page, "Mark")).to_be_disabled()  # paused, with no word selected
+    playing_at(page, 5.2)
+    under = button(page, "Mark").bounding_box()
+    assert under["y"] >= page.locator("#stage").bounding_box()["y"] + page.locator("#stage").bounding_box()["height"]
+    assert under["y"] + under["height"] <= page.locator("#au").bounding_box()["y"]
+    press(page, "w")
+    expect(told(page)).to_have_text("Marked “there”")
+    for height in (720, 390):  # also a short window, held sideways
+        page.set_viewport_size({"width": 1280, "height": height})
+        said = told(page).bounding_box()
+        assert said["y"] + said["height"] <= page.locator("#au").bounding_box()["y"]
+    button(page, "Edit timing").click()
+    expect(marked(page)).to_have_text(["there"])
+
+
+def test_the_mark_button_is_beside_play_in_the_editor(serve, page):
+    edit(page, serve())
+    mark, play = button(page, "Mark").bounding_box(), button(page, "Play").bounding_box()
+    assert abs(mark["y"] - play["y"]) < 1 and 0 <= mark["x"] - (play["x"] + play["width"]) < 12
+    expect(button(page, "Mark").locator("kbd")).to_have_text("W")
+
+
+@pytest.mark.parametrize("mode", ["preview", "editor"])
+def test_a_phone_has_a_large_mark_button_with_no_key(serve, phone, mode):
+    app = serve()
+    if mode == "editor":
+        edit(phone, app)
+    else:
+        phone.goto(app.player)
+    expect(phone.locator("kbd:visible")).to_have_count(0)
+    playing_at(phone, 5.2)
+    size = button(phone, "Mark").bounding_box()
+    assert size["height"] >= 52 and size["width"] >= 90
+    button(phone, "Mark").tap()
+    expect(told(phone)).to_have_text("Marked “there”")
+    seen = told(phone).bounding_box()
+    covered = button(phone, "Mark").bounding_box()
+    assert (seen["y"] + seen["height"] <= covered["y"] or seen["y"] >= covered["y"] + covered["height"])
+
+
 def test_the_button_and_w_mark_and_unmark_the_selected_word(serve, page):
     edit(page, serve())
-    expect(button(page, "Mark wrong")).to_be_disabled()
+    expect(button(page, "Mark")).to_be_disabled()
     word(page, "there").click()
-    button(page, "Mark wrong").click()
+    button(page, "Mark").click()
     expect(marked(page)).to_have_text(["there"])
     button(page, "Unmark").click()
     expect(marked(page)).to_have_count(0)
@@ -99,16 +196,20 @@ def test_a_word_only_pushed_out_of_the_way_keeps_its_mark(serve, page):
     expect(marked(page)).to_have_text(["there"])
 
 
-def test_marking_a_pinned_word_unpins_it(serve, page):
+def test_marking_a_pinned_word_leaves_it_pinned(serve, page):
     edit(page, serve())
     word(page, "there").click()
     button(page, "Pin").click()
     press(page, "w")
     expect(marked(page)).to_have_text(["there"])
-    expect(button(page, "Pin")).to_be_visible()  # no longer "Unpin"
-    button(page, "Undo").click()  # the unpinning
     expect(button(page, "Unpin")).to_be_visible()
-    expect(marked(page)).to_have_count(0)  # a pinned word is not a marked one
+    press(page, "w")
+    expect(marked(page)).to_have_count(0)
+    expect(button(page, "Unpin")).to_be_visible()
+    press(page, "w")
+    button(page, "Undo").click()  # the pinning, which was the one edit
+    expect(total(page)).to_have_text("No unsaved changes")
+    expect(marked(page)).to_have_text(["there"])
 
 
 def test_the_timeline_tells_marked_words_from_flagged_ones(serve, page):
@@ -125,7 +226,7 @@ def test_the_timeline_tells_marked_words_from_flagged_ones(serve, page):
 def test_a_phone_marks_with_the_button_at_the_bottom(serve, phone):
     edit(phone, serve())
     word(phone, "there").tap()
-    button(phone, "Mark wrong").tap()
+    button(phone, "Mark").tap()
     expect(marked(phone)).to_have_text(["there"])
 
 
@@ -135,6 +236,7 @@ def test_the_question_mark_says_how_to_fix_a_song(serve, page):
     expect(help).to_be_hidden()
     button(page, "How to fix a song").click()
     expect(help).to_contain_text("Mark every word that is still off")
+    expect(help).to_contain_text("without stopping")
     press(page, "w")  # the editing keys wait while it is read
     expect(marked(page)).to_have_count(0)
     press(page, "Escape")
