@@ -29,9 +29,37 @@ const docked = matchMedia('(max-width:700px),(pointer:coarse)');
 const DOCK = ['play', 'tap', 'tap-line', 'move-here', 'line-earlier', 'line-later', 'replay', 'pin', 'undo', 'save', 'mark-word', 'next', 'status'];
 // and those of the panel and the timeline that a phone keeps among its tools
 const TUCKED = ['vocals', 'wave-switch', 'speeds'];
-// The only player. Two, one per stem, cannot be kept in step: putting them back is heard as
+
+// What the lyrics, the timeline and the keys know of whatever plays the song, so that another player can take
+// its place: time (seconds, settable), paused, rate (settable), play(), pause(), on(event, listener) for
+// 'play', 'pause' and 'emptied', load(url), and top, where its control starts on the screen.
+function audioPlayer(au) {
+  au.preservesPitch = true;
+  const play = () => { au.play().catch(() => {}); };  // refused or cut short, it stays paused
+  return {
+    get time() { return au.currentTime; },
+    set time(t) { au.currentTime = t; },
+    get paused() { return au.paused; },
+    get rate() { return au.playbackRate; },
+    set rate(r) { au.playbackRate = au.defaultPlaybackRate = r; },
+    play,
+    pause: () => au.pause(),
+    on: (event, listener) => au.addEventListener(event, listener),
+    // put the track in the player, keeping the place in the song and whether it is playing
+    load(url) {
+      if (au.getAttribute('src') === url) return;
+      const t = au.currentTime, playing = !au.paused;
+      au.src = url;
+      au.currentTime = t;
+      if (playing) play();
+    },
+    get top() { return au.getBoundingClientRect().top; },
+  };
+}
+
+// The only audio element. Two, one per stem, cannot be kept in step: putting them back is heard as
 // stutter. So edit mode plays the two already mixed, and changes track to drop the vocals.
-const au = $('au');
+const player = audioPlayer($('au'));
 
 let doc;              // the timing document: edited in place and sent back whole
 let lines = [];       // per line, its words as below
@@ -620,7 +648,7 @@ function showWaiting(n) {
     [['undo'], aligning ? !!history.length : !!undoWaits()],
     [['tap', 'tap-line', 'move-here', 'pin', 'line-earlier', 'line-later',
       'start-earlier', 'start-later', 'end-earlier', 'end-later'], word],
-    [['mark-word'], aligning && !!(selected || !au.paused)],
+    [['mark-word'], aligning && !!(selected || !player.paused)],
   ]) {
     for (const id of ids) if (waits) waiting.add(id);
   }
@@ -744,7 +772,7 @@ function span(element, start, end) {
 }
 
 // whether the view is being moved along with the playhead
-const following = () => follow && !au.paused;
+const following = () => follow && !player.paused;
 
 // the view's middle stays within the song
 const inSong = from => Math.max(-zoom / 2, Math.min(from, doc.duration - zoom / 2));
@@ -856,7 +884,7 @@ function drawTimeline() {
   }));
   drawRows();
   drawWave();
-  drawPlayhead(au.currentTime);
+  drawPlayhead(player.time);
 }
 
 // Fetched once, when first shown. The server works it out, so the page reads no audio to draw it.
@@ -915,7 +943,7 @@ function drawPlayhead(t) {
 
 // while the song plays, turn the page as the playhead reaches the end of it, or is somewhere else
 function followPlayhead() {
-  const t = au.currentTime;
+  const t = player.time;
   if (!following() || drag || fingers.size || !document.body.classList.contains('edit')) return;
   if (t >= viewFrom && t <= viewFrom + 0.95 * zoom) return;
   const from = inSong(t - 0.2 * zoom);
@@ -970,15 +998,15 @@ const wordAt = t => words.find(w => w.data.start <= t && t < shownEnd(w));
 
 // play on from moment t of the song
 function playFrom(t) {
-  au.currentTime = Math.max(0, Math.min(t, doc.duration));
+  player.time = Math.max(0, Math.min(t, doc.duration));
   follow = true;
   held = false;
-  au.play().catch(() => {});
+  player.play();
 }
 
 // put the playhead at the moment at `x`, playing on or staying paused, and select `w` if that is on its block; the view stays where it is
 function seekAt(x, w) {
-  au.currentTime = Math.max(0, Math.min(timeAt(x), doc.duration));
+  player.time = Math.max(0, Math.min(timeAt(x), doc.duration));
   follow = true;
   held = false;
   if (!w) return;
@@ -1242,7 +1270,7 @@ const setFill = (element, part) => element.style.setProperty('--fill', ms(100 * 
 
 // words fill as they are sung, in the preview and in the list
 function highlightSung() {
-  const t = au.currentTime;
+  const t = player.time;
   drawPlayhead(t);
   const asSaved = previewLines() !== lines;
   for (const w of words) {
@@ -1292,8 +1320,8 @@ function marksIntoDoc() {
 // Paused, the Mark button takes back the mark of the selected word; playing, it only adds one.
 function showMarkButton() {
   const button = $('mark-word');
-  button.firstElementChild.textContent = au.paused && selected?.marked ? 'Unmark' : 'Mark';
-  button.disabled = aligning || !doc || au.paused && !selected;
+  button.firstElementChild.textContent = player.paused && selected?.marked ? 'Unmark' : 'Mark';
+  button.disabled = aligning || !doc || player.paused && !selected;
 }
 
 // Mark words, or with `on` false take their marks back. This changes nothing else of them.
@@ -1364,9 +1392,9 @@ function tell(text) {
 // the selected one.
 function markWord() {
   if (aligning || !doc) return;
-  const w = au.paused ? selected : words.findLast(w => w.data.start <= au.currentTime - HEARD * au.playbackRate);
+  const w = player.paused ? selected : words.findLast(w => w.data.start <= player.time - HEARD * player.rate);
   if (!w) return;
-  setMarked([w], !au.paused || !w.marked);
+  setMarked([w], !player.paused || !w.marked);
   tell(`${w.marked ? 'Marked' : 'Unmarked'} “${w.data.text}”`);
   show();
 }
@@ -1453,11 +1481,11 @@ function startAt(w, t, pinning = true) {
 }
 
 // The moment a tap means: the one being heard, less the reaction time.
-const tapped = () => au.currentTime - correction * au.playbackRate;
+const tapped = () => player.time - correction * player.rate;
 
 // Set the selected word's start to the moment being heard, and move on while the song plays.
 function tap() {
-  if (!selected || au.paused || aligning) return;
+  if (!selected || player.paused || aligning) return;
   const w = selected;
   remember(startAt(w, tapped()));
   selected = words[w.i + 1] || w;
@@ -1466,7 +1494,7 @@ function tap() {
 
 // The same for the selected word's whole line: its first word starts now, and the next line's is selected.
 function tapLine() {
-  if (!selected || au.paused || aligning) return;
+  if (!selected || player.paused || aligning) return;
   const line = lines[selected.line];
   remember(startAt(line[0], tapped()));
   selected = (lines[selected.line + 1] || line)[0];
@@ -1476,7 +1504,7 @@ function tapLine() {
 // Send the selected word to the playhead, as found by ear: it is taken as it is, with no reaction correction.
 function moveHere() {
   if (!selected || drag || aligning) return;
-  remember(startAt(selected, au.currentTime));
+  remember(startAt(selected, player.time));
   anchor = 'start';
   follow = false;
   show();
@@ -1484,23 +1512,23 @@ function moveHere() {
 }
 
 function playPause() {
-  if (au.paused) au.play().catch(() => {});
-  else au.pause();
+  if (player.paused) player.play();
+  else player.pause();
 }
 
 // Go back or forward in the song; the view follows to where it lands.
 function skip(by) {
   follow = true;
-  au.currentTime = Math.max(0, Math.min(au.currentTime + by, doc.duration));
+  player.time = Math.max(0, Math.min(player.time + by, doc.duration));
 }
 
 // Play the selected word's line, to hear it in context. After an edit the view stays on the word.
 function replay(followIt = true) {
   if (!selected) return;
   follow = followIt;
-  held = !followIt && (au.paused || held);  // an earlier edit's replay may not have started yet
-  au.currentTime = Math.max(0, lines[selected.line][0].data.start - LEAD);
-  au.play().catch(() => {});
+  held = !followIt && (player.paused || held);  // an earlier edit's replay may not have started yet
+  player.time = Math.max(0, lines[selected.line][0].data.start - LEAD);
+  player.play();
 }
 
 // a save on its way is of these words: they stay until it has arrived
@@ -1969,20 +1997,11 @@ function preview(t) {
   $('fill').style.width = 100 * Math.min(1, (t - bar.start) / (bar.full - bar.start)) + '%';
 }
 
-// put the track in the player, keeping the place in the song and whether it is playing
-function load(url) {
-  if (au.getAttribute('src') === url) return;
-  const t = au.currentTime, playing = !au.paused;
-  au.src = url;
-  au.currentTime = t;
-  if (playing) au.play().catch(() => {});
-}
-
 // set the player up for the mode and the choices made in edit mode
 function sound() {
   const editing = document.body.classList.contains('edit');
-  load(editing && vocals ? C.mix : C.audio);
-  au.playbackRate = au.defaultPlaybackRate = editing ? speed : 1;
+  player.load(editing && vocals ? C.mix : C.audio);
+  player.rate = editing ? speed : 1;
   $('vocals').setAttribute('aria-pressed', vocals);
   for (const b of $('speeds').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.rate === speed);
 }
@@ -1990,13 +2009,13 @@ function sound() {
 // When the song reaches another line, bring it into view in the list, unless it is there already.
 function scrollToSung() {
   if (!document.body.classList.contains('edit')) return;
-  const i = Math.max(0, lines.findLastIndex(l => l[0].data.start <= au.currentTime));
+  const i = Math.max(0, lines.findLastIndex(l => l[0].data.start <= player.time));
   if (i === sungLine) return;
   sungLine = i;
   const row = lines[i][0].button.parentElement, r = row.getBoundingClientRect();
   // the timeline lies above the list; on a phone it is one of the tools, and the buttons are under the list
   const top = $(docked.matches ? 'tools' : 'timeline').getBoundingClientRect().bottom;
-  const floor = (docked.matches ? $('actions') : au).getBoundingClientRect().top;
+  const floor = docked.matches ? $('actions').getBoundingClientRect().top : player.top;
   if (r.top < top || r.bottom > floor) {
     row.scrollIntoView({block: 'center'});
   }
@@ -2004,7 +2023,7 @@ function scrollToSung() {
 
 function tick(now) {
   scrollDrag(now);
-  preview(au.currentTime);
+  preview(player.time);
   followPlayhead();
   highlightSung();
   scrollToSung();
@@ -2044,7 +2063,6 @@ $('settings').onclick = () => $('options').showModal();
 // the track's size varies with the screen, and it has none while the preview is shown
 new ResizeObserver(drawWave).observe($('track'));
 for (const b of $('speeds').querySelectorAll('button')) b.onclick = () => { speed = +b.dataset.rate; sound(); };
-au.preservesPitch = true;
 function setCorrection(value) {
   const n = parseFloat(value);
   if (n >= 0) correction = n;
@@ -2058,8 +2076,8 @@ $('correction').oninput = () => {
 $('play').onclick = playPause;
 // "emptied": putting another track in the player stops it without a "pause"
 for (const event of ['play', 'pause', 'emptied']) {
-  au.addEventListener(event, () => {
-    $('play').firstElementChild.textContent = au.paused ? 'Play' : 'Pause';
+  player.on(event, () => {
+    $('play').firstElementChild.textContent = player.paused ? 'Play' : 'Pause';
     showMarkButton();
   });
 }
@@ -2087,7 +2105,7 @@ $('track').onpointerup = e => liftFromTrack(e);
 $('track').onpointercancel = $('track').onlostpointercapture = e => liftFromTrack(e, true);
 $('track').addEventListener('wheel', wheel, {passive: false});
 // a play asked for by a person has the view follow again
-au.addEventListener('play', () => { follow = !held; held = false; });
+player.on('play', () => { follow = !held; held = false; });
 for (const edge of ['start', 'end']) {
   const handle = $('edge-' + edge);
   handle.onpointerdown = e => grab(e, edge);
@@ -2288,7 +2306,7 @@ rebuilt().then(async ready => {
   doc = d;
   flagged = flagKeys(d);
   $('stage').style.fontFamily = `"${C.font}", system-ui, sans-serif`;
-  au.src = C.audio;
+  player.load(C.audio);
   build();
   show();
   $('toggle').disabled = false;
