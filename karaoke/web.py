@@ -72,7 +72,8 @@ def player_html(job_id: str, screen: dict, key: str = "", model: str = "") -> st
     cfg = json.dumps({"timing": f"../{job_id}/timing{q}", "audio": f"../{job_id}/files/instrumental.wav{tracks}",
                       "mix": f"../{job_id}/files/mix.wav{tracks}", "job": f"../{job_id}{q}",
                       "video": f"../{job_id}/files/karaoke.mp4{q}", "wave": f"../{job_id}/wave{q}",
-                      "align": f"../{job_id}/align{q}", "cancel": f"../{job_id}/cancel{q}", "gap": timing.MIN_GAP, **screen})
+                      "align": f"../{job_id}/align{q}", "marks": f"../{job_id}/marks{q}",
+                      "cancel": f"../{job_id}/cancel{q}", "gap": timing.MIN_GAP, **screen})
     # "</" would end the script element the settings are in
     cfg = cfg.replace("</", "<\\/")
     html, css, js = (PLAYER.joinpath(f"player.{ext}").read_text(encoding="utf-8") for ext in ("html", "css", "js"))

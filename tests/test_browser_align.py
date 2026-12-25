@@ -113,7 +113,7 @@ def test_editing_is_locked_while_it_runs_and_playback_is_not(serve, page):
     expect(button(page, "Align again")).not_to_have_attribute("title", why)
     expect(page).to_have_title("Karaoke preview")
     # one with nothing to do says what it lacks
-    expect(button(page, "Fix marked")).to_have_attribute("title", "Mark a word as wrong first")
+    expect(button(page, "Fix marked")).to_have_attribute("title", "Mark a word first")
 
 
 def test_a_run_that_ends_while_the_tab_is_hidden_is_told_in_its_title(serve, page):

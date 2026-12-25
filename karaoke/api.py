@@ -8,6 +8,7 @@ GET    /jobs/{id}               status, stage, error, review list, file links
 GET    /jobs/{id}/timing        the timing document (JSON)
 GET    /jobs/{id}/details       how it was made, what the AI review did, what is left to check
 PUT    /jobs/{id}/timing        corrected timing -> re-render only (no AI)
+PUT    /jobs/{id}/marks         which words a person marked or unmarked; changes nothing else
 POST   /jobs/{id}/align         the editor's document (+ new lyrics) -> queued to be aligned again around its pins
 GET    /jobs/{id}/align         the timing document that proposes; nothing stored has changed
 POST   /jobs/{id}/separate      new tracks by another model, then a re-render; the timing is kept
@@ -437,6 +438,36 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             pipeline.write_timing(d, doc)
             store.update(job_id, review=doc["review"], changes=doc["changes"])
             store.submit(job_id, RENDER, actions[RENDER])
+
+    def save_marks(job_id: str, body) -> None:
+        if not isinstance(body, dict):
+            raise HTTPException(400, "send {\"mark\": [word, …], \"unmark\": [word, …]}")
+        mark, unmark = body.get("mark", []), body.get("unmark", [])
+        with store.lock:  # no render is waited for: it does not look at marks
+            job_or_404(job_id)
+            d = store.dir(job_id)
+            if not (d / "timing.json").exists():
+                raise HTTPException(409, "timing is not ready yet")
+            doc = json.loads((d / "timing.json").read_text(encoding="utf-8"))
+            words = timing.flat_words(doc["lines"])
+            if not all(isinstance(places, list) and all(type(i) is int and 0 <= i < len(words) for i in places)
+                       for places in (mark, unmark)):
+                raise HTTPException(400, "\"mark\" and \"unmark\" list words by their place in the song, "
+                                         "counted from 0")
+            for i in mark:
+                words[i]["marked"] = True
+            for i in unmark:
+                words[i].pop("marked", None)
+            pipeline.write_timing(d, doc)
+
+    @app.put("/jobs/{job_id}/marks", status_code=204, dependencies=[Depends(auth)])
+    async def put_marks(job_id: str, request: Request):
+        job_or_404(job_id)
+        try:
+            body = await request.json()
+        except ValueError as e:
+            raise HTTPException(400, f"invalid marks: {e}") from None
+        await run_in_threadpool(save_marks, job_id, body)
 
     @app.put("/jobs/{job_id}/timing", status_code=202, dependencies=[Depends(auth)])
     async def put_timing(job_id: str, request: Request):

@@ -1,4 +1,4 @@
-"""Fix marked: have the AI give a better start to the words a person marked as wrong, and to no others.
+"""Fix marked: have the AI give a better start to the words a person marked, and to no others.
 
 The model sees the lines holding marked words, their starts, and two curves of the isolated vocals sampled
 every 40 ms: how loud they are and how much the sound changes. Nothing is aligned again. A script can call
@@ -149,6 +149,7 @@ def fix_marked(doc: dict, marked: list[int], vocals: np.ndarray, sr: int, llm,
             del moves[i]
     for i, start in moves.items():
         words[i].update(start=start, checked=True, flags=[])
+        words[i].pop("marked", None)  # dealt with
     timing.refill_ends(words, [i in moves for i in range(len(words))], pauses, duration)
     doc["review"] = timing.review_list(doc["lines"])
     return doc, sorted(wanted - set(moves))

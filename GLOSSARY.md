@@ -43,7 +43,7 @@ A word whose start a person has placed on purpose, by tapping it or sending it t
 _Avoid_: Anchor, locked word, checked word
 
 **Marked word**:
-A word a person wants to look at again, marked while listening or while editing. It stays marked until they unmark it, or move, pin or have the AI fix it and save. Only a person marks one, whereas a flagged word is the app's own doubt.
+A word a person wants to look at again, marked while listening or while editing. The mark is kept with the karaoke. It stays marked until they unmark it, or move, pin or have the AI fix it and save. Only a person marks one, whereas a flagged word is the app's own doubt.
 _Avoid_: Flagged word, wrong word (it may turn out to be right)
 
 **Re-time**:

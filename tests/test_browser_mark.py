@@ -6,7 +6,7 @@ from .test_browser import (  # noqa: F401  (the fixtures)
     browser, button, edit, page, phone, press, seek, selected, serve, total, warns_before_leaving, word,
 )
 
-MARKED = "marked wrong"
+MARKED = "marked"
 
 
 def marked(page):
@@ -140,25 +140,139 @@ def test_shift_click_marks_the_words_from_the_selected_one_and_unmarks_a_marked_
     expect(marked(page)).to_have_text(["hello", "there", "my"])
 
 
-def test_a_mark_is_not_an_unsaved_change_nor_stored(serve, page):
+def stored(app):
+    """The words of the stored karaoke that are marked."""
+    doc = app.http.get(f"/jobs/{app.job}/timing").json()
+    return [w["text"] for line in doc["lines"] for w in line["words"] if w.get("marked")]
+
+
+def shows_stored(page, app, *texts):
+    """Wait until these are the words stored as marked."""
+    for _ in range(200):
+        if stored(app) == list(texts):
+            return
+        page.wait_for_timeout(20)
+    assert stored(app) == list(texts)
+
+
+def test_a_mark_is_stored_at_once_and_is_no_unsaved_change(serve, page):
     app = serve()
-    bodies = []
-    page.on("request", lambda r: r.method == "PUT" and bodies.append(r.post_data_json))
+    writes = []
+    page.on("request", lambda r: r.method == "PUT" and writes.append(r.url))
     edit(page, app)
     word(page, "there").click()
     press(page, "w")
+    shows_stored(page, app, "there")
     expect(total(page)).to_have_text("No unsaved changes")
     expect(button(page, "Save")).to_be_disabled()
     expect(button(page, "Undo")).to_be_disabled()
     assert not warns_before_leaving(page)
+    assert all("/marks" in url for url in writes)  # no save, so no render
 
+    page.reload()
+    button(page, "Edit timing").click()
+    expect(marked(page)).to_have_text(["there"])
+    word(page, "there").click()
+    button(page, "Unmark").click()
+    shows_stored(page, app)
+    page.reload()
+    button(page, "Edit timing").click()
+    expect(word(page, "there")).to_be_visible()
+    expect(marked(page)).to_have_count(0)
+
+
+def test_a_mark_made_while_a_render_runs_is_stored(serve, page):
+    app = serve()
+    edit(page, app)
+    app.gate.clear()
     word(page, "friend").click()
     press(page, "Control+ArrowRight")
     button(page, "Save").click()
+    expect(page.locator("#status")).to_contain_text("Rendering the new video")
+    word(page, "there").click()
+    page.evaluate("au.pause()")  # the nudge replays the line, and a playing song is marked where it is
+    press(page, "w")
+    shows_stored(page, app, "there")
+    app.gate.set()
     expect(page.locator("#status")).to_contain_text("New video ready")
-    expect(marked(page)).to_have_text(["there"])  # still to be fixed
-    first = bodies[0]["lines"][0]["words"][1]
-    assert first["text"] == "there" and set(first) <= {"text", "start", "end", "confidence", "flags"}
+    assert stored(app) == ["there"]
+
+
+def test_a_mark_made_while_a_save_is_on_its_way_is_stored_after_it(serve, page):
+    app = serve()
+    held = []
+    page.route("**/timing*", lambda route: held.append(route) if route.request.method == "PUT" else route.continue_())
+    edit(page, app)
+    word(page, "friend").click()
+    press(page, "Control+ArrowRight")
+    button(page, "Save").click()
+    for _ in range(200):
+        if held:
+            break
+        page.wait_for_timeout(20)
+    word(page, "there").click()
+    page.evaluate("au.pause()")
+    press(page, "w")
+    expect(marked(page)).to_have_text(["there"])
+    assert stored(app) == []  # it waits
+    held[0].continue_()
+    shows_stored(page, app, "there")
+
+
+def test_the_person_is_told_when_a_mark_could_not_be_stored_and_the_next_one_tries_again(serve, page):
+    app = serve()
+    page.route("**/marks*", lambda route: route.fulfill(status=500, json={"detail": "disk full"}))
+    page.goto(app.player)
+    playing_at(page, 5.2)
+    button(page, "Mark").click()
+    expect(page.locator("#preview-status")).to_have_text("Mark not saved: disk full. It will be tried again.")
+    expect(page.locator("#preview-status")).to_be_visible()
+    page.unroute("**/marks*")
+    playing_at(page, 6.2)
+    button(page, "Mark").click()
+    shows_stored(page, app, "there", "friend")
+    expect(page.locator("#preview-status")).to_be_empty()
+
+
+@pytest.mark.parametrize("back", ["Undo", "Discard"])
+def test_a_cleared_mark_is_stored_as_cleared_only_on_save(serve, page, back):
+    app = serve()
+    edit(page, app)
+    page.on("dialog", lambda d: d.accept())
+    word(page, "there").click()
+    press(page, "w")
+    shows_stored(page, app, "there")
+    press(page, "Control+ArrowRight")
+    page.evaluate("au.pause()")
+    expect(marked(page)).to_have_count(0)
+    assert stored(app) == ["there"]
+    button(page, back).first.click()
+    expect(marked(page)).to_have_text(["there"])
+
+    word(page, "there").click()
+    press(page, "p")
+    button(page, "Save").click()
+    expect(page.locator("#status")).to_contain_text("New video ready")
+    assert stored(app) == []
+
+
+def test_a_mark_on_a_word_not_yet_saved_is_stored_with_the_next_save(serve, page):
+    app = serve()
+    edit(page, app)
+    button(page, "Edit lyrics").click()
+    box = page.locator("#lyrics textarea")
+    box.fill("oh " + box.input_value())
+    page.locator("#lyrics-apply").click()
+    expect(page.locator("#status")).to_contain_text("Aligned again")
+    word(page, "oh").click()
+    press(page, "w")
+    word(page, "there").click()
+    press(page, "w")
+    shows_stored(page, app, "there")  # the saved word at once
+    expect(marked(page)).to_have_text(["oh", "there"])
+    button(page, "Save").click()
+    expect(page.locator("#status")).to_contain_text("New video ready")
+    assert stored(app) == ["oh", "there"]
 
 
 def test_moving_or_pinning_a_word_clears_its_mark_and_undo_gives_it_back(serve, page):

@@ -402,9 +402,9 @@ def test_switching_a_line_clears_the_marks_of_the_words_it_moves_and_undo_gives_
     word(page, "there").click()
     press(page, "w")
     version(page, 0).click()
-    expect(word(page, "there")).not_to_have_attribute("aria-description", re.compile("marked wrong"))
+    expect(word(page, "there")).not_to_have_attribute("aria-description", re.compile("marked"))
     button(page, "Undo").click()
-    expect(word(page, "there")).to_have_attribute("aria-description", re.compile("marked wrong"))
+    expect(word(page, "there")).to_have_attribute("aria-description", re.compile("marked"))
 
 
 # Shifted a second earlier, line 1 is taken along when line 0 goes to Mine, and stays there until switched itself.
@@ -434,7 +434,7 @@ def test_trying_a_version_and_going_back_keeps_the_marks(serve, page, trip, text
         press(page, "w")
 
     try_and_go_back(serve, page, trip, mark)
-    expect(word(page, text)).to_have_attribute("aria-description", re.compile("marked wrong"))
+    expect(word(page, text)).to_have_attribute("aria-description", re.compile("marked"))
 
 
 def test_a_switch_that_replaces_an_edit_made_since_the_re_time_says_so(serve, page):

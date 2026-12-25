@@ -4,7 +4,7 @@ from .test_browser import (  # noqa: F401  (the fixtures)
 )
 from .test_browser_align import cancel_button, shows
 from .test_browser_compare import names
-from .test_browser_mark import marked
+from .test_browser_mark import marked, shows_stored, stored
 from .test_fix_marked import ai  # noqa: F401  (the fixture)
 
 
@@ -68,6 +68,44 @@ def test_switching_the_line_back_and_saving(serve, page, ai):
     assert app.words()[0][1][0] == 4.7
 
 
+def test_a_line_switched_back_has_its_mark_again_and_a_save_keeps_it(serve, page, ai):
+    app = serve()
+    edit(page, app)
+    mark(page, "there")
+    ai.fixes([1, 4.7])
+    fix_button(page).click()
+    expect(status(page)).to_contain_text("Fixed 1 marked word. Check")
+    expect(marked(page)).to_have_count(0)
+    assert stored(app) == ["there"]  # until the result is saved
+    line = page.locator("#lines .version")
+    line.click()
+    shows(page, "there", 4.50)
+    expect(marked(page)).to_have_text(["there"])
+    line.click()
+    expect(marked(page)).to_have_count(0)
+    line.click()
+    button(page, "Undo").click()  # that switch
+    expect(marked(page)).to_have_count(0)
+    line.click()
+    word(page, "hello").click()
+    press(page, "Control+ArrowRight")  # something to save
+    save(page)
+    expect(status(page)).to_contain_text("New video ready")
+    assert stored(app) == ["there"]
+
+
+def test_saving_the_result_stores_the_moved_words_as_unmarked(serve, page, ai):
+    app = serve()
+    edit(page, app)
+    mark(page, "there", "my")
+    ai.fixes([1, 4.7])
+    fix_button(page).click()
+    expect(status(page)).to_contain_text("Fixed 1 of 2 marked words")
+    save(page)
+    expect(status(page)).to_contain_text("New video ready")
+    assert stored(app) == ["my"]
+
+
 def test_when_no_marked_word_moves_nothing_changes(serve, page, ai):
     edit(page, serve())
     mark(page, "there")
@@ -129,8 +167,10 @@ def test_an_ai_that_cannot_be_reached_is_named_and_nothing_changes(serve, page, 
 
 
 def test_a_page_reloaded_while_it_runs_takes_the_result_and_marks_what_did_not_move(serve, page, ai):
-    edit(page, serve())
+    app = serve()
+    edit(page, app)
     mark(page, "there", "my")
+    shows_stored(page, app, "there", "my")
     ai.fixes([1, 4.7])
     ai.hold()
     with page.expect_response(lambda r: r.request.method == "POST" and "/align" in r.url):  # it has the request
@@ -144,6 +184,8 @@ def test_a_page_reloaded_while_it_runs_takes_the_result_and_marks_what_did_not_m
     expect(status(page)).to_contain_text("Fixed 1 of 2 marked words")
     expect(marked(page)).to_have_text(["my"])
     shows(page, "there", 4.70)
+    button(page, "Undo").click()
+    expect(marked(page)).to_have_text(["there", "my"])
 
 
 def test_a_phone_has_the_button_above_the_lyrics(serve, phone, ai):

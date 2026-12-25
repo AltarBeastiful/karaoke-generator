@@ -15,7 +15,8 @@ API (GET/PUT /jobs/{id}/timing) and rendering.  It is plain JSON:
 "seen" is optional: true once a person has moved the word without pinning it. It is off the review list too.
 "checked" is optional: true once a person has retimed the word or marked it as right,
 which keeps it off the review list. "end_set" is optional: true once a person has set
-the word's end, which later saves then keep (see settle_ends).
+the word's end, which later saves then keep (see settle_ends). "marked" is optional: true while a person wants
+to look at the word again, or have the AI retime it.
 """
 from __future__ import annotations
 
