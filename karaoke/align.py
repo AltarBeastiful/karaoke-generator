@@ -3,7 +3,7 @@
 AI part: Meta's MMS forced-alignment acoustic model (via torchaudio) turns the
 vocal audio into per-frame letter probabilities.  Everything after that is
 deterministic: the model hears the vocal track twice, the second time slowed
-down (each catches letters the other misses), a CTC Viterbi pass finds the single best placement of the known
+down (which catches letters the first listen misses), a CTC Viterbi pass finds the single best placement of the known
 letters over the whole song, with pauses in the vocal track used as a soft
 hint that nobody is singing there.
 """
@@ -26,7 +26,7 @@ QUIET_PENALTY = 6.0  # log-prob penalty for emitting a letter inside a detected 
 SPLIT_GAP_S = 0.4  # a word's letters separated by a pause at least this long count as "split"
 # All measured with scripts/benchmark.py.
 SLOW = 0.75  # the speed of the second listen, which also lowers it: better than 0.85
-SLOW_WEIGHT = 0.4  # its share of the letter probabilities; 0.15 to 0.5 do about as well
+SLOW_WEIGHT = 0.4  # its share of the probabilities where it is listened to; 0.35 does about as well
 # How long after a person marks a word's start the model hears its first letter, by the kind of that letter.
 LATE_S = {"vowel": 0.055, "s": 0.055, "plosive": 0.005, "other": 0.015}
 WAIT_COST = 0.02  # log-prob penalty for each frame of waiting inside a line, where singers seldom stop
@@ -100,7 +100,10 @@ def _heard(vocals: np.ndarray, sr: int, report) -> np.ndarray:
     # read at a lower rate: longer and lower
     slow = emissions(vocals, round(sr * SLOW), report and (lambda f: report(share + f * (1 - share))))
     slow = slow[np.minimum(np.round(np.arange(len(voice)) / SLOW).astype(int), len(slow) - 1)]
-    return np.logaddexp(voice + np.log(1 - SLOW_WEIGHT), slow + np.log(SLOW_WEIGHT)).astype(np.float32)
+    both = np.logaddexp(voice + np.log(1 - SLOW_WEIGHT), slow + np.log(SLOW_WEIGHT)).astype(np.float32)
+    # The slowed listen only fills in: where a letter is heard at full speed, it has no say. It would give the
+    # end of a long held vowel to the word after it.
+    return np.where(voice.argmax(1, keepdims=True) == 0, both, voice)
 
 
 def viterbi(logp: np.ndarray, tokens: list[int], blank: int = 0, wait: np.ndarray | None = None) -> np.ndarray:

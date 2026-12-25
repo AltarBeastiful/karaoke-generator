@@ -75,3 +75,20 @@ def test_a_pinned_word_is_not_moved_nor_passed_by_the_word_after_it(hear, monkey
     hear(10, ("a", 1), ("e", 1.1))
     monkeypatch.setattr(align, "LATE_S", LATE_S)
     assert starts("a e", pins={0: 1.08}) == [1.08, 1.08]  # "e", heard at 1.1, is put at 1.045
+
+
+def test_a_long_held_vowel_is_not_given_to_the_next_word_by_the_slowed_listen(monkeypatch):
+    def heard(*letters):
+        path = np.zeros(500, dtype=int)
+        for letter, first, after in letters:
+            path[round(first * 50):round(after * 50)] = VOCAB[letter]
+        lp = emissions_for(path, vocab_size=len(VOCAB) + 1, miss=-9.0)
+        lp[path != 0, 0] = -4.0
+        return lp
+
+    voice = heard(("s", 1.0, 1.1), ("o", 1.1, 2.0))  # "so", held for a second; the "a" after it is missed
+    slowed = heard(("a", 1.6 / align.SLOW, 1.7 / align.SLOW))  # here the slowed listen takes the vowel for an "a"
+    slowed[round(3.0 / align.SLOW * 50):round(3.1 / align.SLOW * 50), VOCAB["a"]] = -1.0  # and hears it here too
+    monkeypatch.setattr(align, "vocab", lambda: VOCAB)
+    monkeypatch.setattr(align, "emissions", lambda audio, sr, report=None: voice if sr == 16000 else slowed)
+    assert starts("so a")[1] == pytest.approx(3.0 - align.LATE_S["vowel"], abs=0.021)
