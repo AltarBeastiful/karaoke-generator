@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Karaoke redesign mock-ups</title>
+<meta name="claude:search" content="Throwaway clickable mock-ups of a karaoke maker's home page and new-song form. Switch between three layouts, Setlist, Console and Ledger, using the bar at the bottom. The songs are invented and nothing is saved or sent.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#17101f;--top:#231833;--line:#3d2e58;--text:#f6f0e6;--muted:#ad9fc2;--amber:#ffc840;--bad:#ff8a7a}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:15px/1.45 Inter,system-ui,sans-serif;background:var(--bg);color:var(--text);padding:24px 16px 96px}
+h1,h2,h3,.display{font-family:'Bricolage Grotesque',Inter,sans-serif;line-height:1.15}
+h1{font-size:28px;font-weight:800} h2{font-size:18px;font-weight:600;margin:28px 0 8px}
+.wrap{margin:0 auto}.muted{color:var(--muted)}.sm{font-size:13px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}
+button,.btn{font:600 14px Inter,system-ui,sans-serif;color:var(--text);background:transparent;border:1px solid var(--line);border-radius:8px;padding:7px 14px;cursor:pointer}
+button:hover{border-color:var(--muted)} :focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.primary{background:var(--amber);border-color:var(--amber);color:#17101f}
+.quiet{border-color:transparent;color:var(--muted)}
+input,textarea,select{font:inherit;color:var(--text);background:var(--top);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+label.f{display:block;font-size:13px;color:var(--muted)} label.f>input,label.f>textarea,label.f>select{margin-top:3px;color:var(--text)}
+/* the signature: the running title fills amber like a sung word */
+.fill{font-family:'Bricolage Grotesque',sans-serif;font-weight:800;line-height:1.15;background:linear-gradient(90deg,var(--amber) var(--p),#f6f0e6 var(--p));-webkit-background-clip:text;background-clip:text;color:transparent;display:inline-block;max-width:100%}
+.bar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;width:var(--p);background:var(--amber)}
+.steps{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--muted)}.steps b{color:var(--amber);font-weight:600}.steps .done{color:#c3e8c0}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.grow{flex:1;min-width:0}
+.flag{color:var(--amber)}.bad{color:var(--bad)}
+
+/* A: setlist */
+.a{max-width:720px}
+.a .now{background:radial-gradient(120% 140% at 0 0,#4a2a4d,var(--top) 60%);border-radius:18px;padding:20px}
+.a .now .fill{font-size:34px}
+.a ol{list-style:none;counter-reset:q}.a ol li{counter-increment:q;display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.a ol li::before{content:counter(q);font:800 20px 'Bricolage Grotesque';color:var(--muted);width:22px}
+.a .song{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+/* B: console */
+.b{max-width:1040px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;align-items:start}
+.b header{grid-column:1/-1;margin:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
+.card{background:var(--top);border-radius:12px;overflow:hidden}.card .row:last-child{flex-wrap:nowrap;gap:6px}.card .row:last-child button{padding:7px 10px}
+.thumb{aspect-ratio:16/9;display:grid;place-content:center;text-align:center;padding:10px;font:800 14px 'Bricolage Grotesque';background:radial-gradient(60% 80% at 25% 30%,#6b3a4a,transparent),radial-gradient(50% 70% at 80% 80%,#3f2f78,transparent),#140d1c}
+.thumb span{color:var(--amber)}.card .in{padding:10px 12px}
+.b aside{background:var(--top);border-radius:14px;padding:16px;position:sticky;top:16px}
+.b aside .fill{font-size:20px}.b aside ol{margin-left:18px}.b aside li{padding:6px 0}
+/* C: ledger */
+.c{max-width:900px}
+.strip{border:1px solid var(--amber);border-radius:10px;padding:10px 14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.strip .fill{font-size:17px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th{text-align:left;font-size:12px;font-weight:500;color:var(--muted);padding:6px 8px}
+td{padding:8px;border-top:1px solid var(--line)}td:last-child{text-align:right;white-space:nowrap}
+.chips{margin:16px 0 6px}.chips button[aria-pressed=true]{background:var(--line)}
+
+/* forms */
+.formA{max-width:900px}.formA .cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.stack{display:flex;flex-direction:column;gap:10px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.drop{border:1.5px dashed var(--line);border-radius:10px;padding:12px;text-align:center;cursor:pointer;display:block}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:3px}
+.seg label{flex:1;text-align:center;padding:7px 4px;cursor:pointer;color:var(--muted);font-size:13px}
+.seg input{position:absolute;opacity:0;width:1px}.seg label:has(:checked){background:var(--line);color:var(--text)}
+.seg label:has(:focus-visible){outline:2px solid var(--amber);outline-offset:-2px}
+.check{display:flex;gap:8px;align-items:center;font-size:13px}.check input{width:auto}
+.lyrics{height:100%;min-height:280px;resize:vertical}
+.formB{max-width:560px}.formB fieldset{border:0;background:var(--top);border-radius:12px;padding:14px;margin-bottom:12px}
+.formB fieldset input,.formB fieldset textarea{background:var(--bg)}.formB textarea{min-height:220px}
+.formC{max-width:900px}.formC .top{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:10px;align-items:end}
+.formC .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0}
+
+.more{border:1px solid var(--line);border-radius:8px;padding:8px 12px}.more summary{cursor:pointer}.more .stack{margin-top:10px}.bgrow img{width:160px;aspect-ratio:16/9;object-fit:cover;border-radius:6px}label.btn{display:inline-block;margin-top:6px}
+#switch{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#fff;color:#17101f;border-radius:99px;padding:6px;display:flex;gap:4px;white-space:nowrap;box-shadow:0 6px 24px #0009;font-size:13px}
+#switch button{color:#17101f;border:0;border-radius:99px;padding:6px 10px}#switch button[aria-pressed=true]{background:#17101f;color:#fff}
+#switch .sep{width:1px;background:#ccc}
+@media(max-width:720px){.b,.formA .cols,.formC .top,.formC .opts{grid-template-columns:1fr}.b aside{position:static;order:-1}.hide-s{display:none}.a .now .fill{font-size:26px}}
+</style></head><body>
+<main id="app"></main>
+<nav id="switch" aria-label="Mock-up switcher"></nav>
+<script>
+const songs=[['Paper Lanterns','The Night Ferries','4:12','today',3],['Salt Road','Mara Quill','3:47','yesterday',0],['Low Tide Radio','The Night Ferries','5:02','18 Dec',1],['Copper Sky','Junie Vale','2:58','11 Dec',0],['Winter Arcade','Holloway','4:31','2 Dec',0]];
+const queue=[['Glass Orchard','Mara Quill','Best separation'],['Northbound','Holloway','Fast'],['Ember Lines','Junie Vale','Fast']];
+const steps='<div class="steps"><span class="done">Decoded</span><b>Separating vocals 62 %</b><span>Aligning words</span><span>Rendering</span></div>';
+const times='<div class="sm muted">12 min 40 s elapsed</div>';
+const acts='<button>Download</button><button>Preview</button><button class="quiet" aria-label="More: redo separation, details, delete">⋯</button>';
+const head='<header><h1>Karaoke</h1><button class="primary" data-go="form">New karaoke</button></header>';
+const flags=n=>n?`<span class="flag sm">${n} to check</span>`:'';
+const disk='<p class="sm muted" style="margin-top:20px">6.2 GB of 40 GB used</p>';
+
+const lists={
+a:()=>`<div class="wrap a">${head}
+<section class="now"><div class="row"><div class="grow"><div class="fill" style="--p:62%">Harbour Lights</div><div class="muted">The Night Ferries</div></div><button>Cancel</button></div>
+<div class="bar" style="--p:62%"><i></i></div>${steps}${times}</section>
+<h2>Up next</h2><ol>${queue.map(q=>`<li><div class="grow">${q[0]}<div class="sm muted">${q[1]}, ${q[2]}</div></div><button class="quiet">Cancel</button></li>`).join('')}</ol>
+<h2>Ready to sing</h2>${songs.map(s=>`<div class="song"><div class="grow" style="min-width:180px"><b class="display">${s[0]}</b><div class="sm muted">${s[1]}, ${s[2]} ${flags(s[4])}</div></div>${acts}</div>`).join('')}${disk}</div>`,
+b:()=>`<div class="wrap b">${head}
+<section><div class="grid">${songs.map(s=>`<article class="card"><div class="thumb"><div><span>${s[0]}</span><br>${s[1]}</div></div><div class="in"><div class="row sm muted" style="margin-bottom:8px"><span class="grow">${s[2]}, ${s[3]}</span>${flags(s[4])}</div><div class="row">${acts}</div></div></article>`).join('')}</div>${disk}</section>
+<aside><div class="sm muted">Now processing</div><div class="fill" style="--p:62%">Harbour Lights</div><div class="bar" style="--p:62%"><i></i></div>
+<div class="steps" style="flex-direction:column"><span class="done">Decoded</span><b>Separating vocals 62 %</b><span>Aligning words</span><span>Rendering</span></div>${times}<button style="margin-top:8px">Cancel</button>
+<h2>Waiting</h2><ol>${queue.map(q=>`<li>${q[0]}<div class="sm muted">${q[2]}</div></li>`).join('')}</ol></aside></div>`,
+c:()=>`<div class="wrap c">${head}
+<div class="strip"><div class="fill" style="--p:62%">Harbour Lights</div><span class="grow sm">Separating vocals 62 %, 12 min 40 s</span><button>3 waiting</button><button class="quiet">Cancel</button></div>
+<div class="row chips"><button aria-pressed="true">All 5</button><button aria-pressed="false">To check 2</button><input style="width:220px;margin-left:auto" placeholder="Search songs" aria-label="Search songs"></div>
+<table><thead><tr><th>Song</th><th class="hide-s">Length</th><th class="hide-s">Made</th><th class="hide-s">Check</th><th></th></tr></thead><tbody>${songs.map(s=>`<tr><td><b>${s[0]}</b><div class="sm muted">${s[1]}</div></td><td class="hide-s">${s[2]}</td><td class="hide-s">${s[3]}</td><td class="hide-s">${flags(s[4])}</td><td>${acts}</td></tr>`).join('')}</tbody></table>${disk}</div>`};
+
+const seg=(name,title,opts)=>`<div><div class="sm muted">${title}</div><div class="seg" role="radiogroup" aria-label="${title}">${opts.map((o,i)=>`<label><input type="radio" name="${name}" ${i?'':'checked'}>${o}</label>`).join('')}</div></div>`;
+const file='<label class="drop"><b>Choose a song</b><div class="sm muted">or drop it here</div><input type="file" accept="audio/*" hidden></label>';
+const names='<div class="two"><label class="f">Title<input></label><label class="f">Artist<input></label></div>';
+const lyr=cls=>`<label class="f" style="display:flex;flex-direction:column;height:100%"><span class="row"><span class="grow">Lyrics, one sung line per line</span><button type="button">Find lyrics</button></span><textarea class="${cls}"></textarea></label>`;
+const sep=seg('sep','Separation',['Fast, about 3 min','Best, about 20 min']);
+const guide=seg('g','Guide vocal',['Off','Quiet','Louder']),res=seg('r','Resolution',['1080p','720p']);
+const bg='<label class="f">Background image, optional<input type="file" accept="image/*"></label>';
+const checks='<label class="check"><input type="checkbox" checked>Break bar during long breaks</label><label class="check"><input type="checkbox" checked>AI review of lyrics and timings</label><label class="check"><input type="checkbox">I have the rights to this music and lyrics</label>';
+const bgDefault='data:image/jpeg;base64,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';
+const videoDetails=()=>`<details class="more"><summary>Video options</summary><div class="stack">${res}
+<div><div class="sm muted">Background</div><div class="row bgrow"><img id="bgimg" alt="Current background" src="${bgDefault}"><div><div class="sm" id="bgname">Default background</div><label class="btn">Choose another<input type="file" accept="image/*" id="bgfile" hidden></label> <button type="button" class="quiet" id="bgreset" hidden>Use default</button></div></div></div>
+<label class="check"><input type="checkbox" checked>Break bar during long breaks</label></div></details>`;
+const fhead='<header><h1>New karaoke</h1><button type="button" class="quiet" data-go="list">Back to list</button></header>';
+const submit='<button class="primary" type="button" data-go="list">Make karaoke</button>';
+const forms={
+a:()=>`<form class="wrap formA">${fhead}<div class="cols"><div>${lyr('lyrics')}</div><div class="stack">${file}${names}${sep}${guide}<label class="check"><input type="checkbox" checked>AI review of lyrics and timings</label>${videoDetails()}${submit}</div></div></form>`,
+b:()=>`<form class="wrap formB">${fhead}
+<fieldset class="stack">${file}${names}</fieldset><fieldset>${lyr('')}</fieldset>
+<fieldset class="stack">${sep}<details><summary>Video options</summary><div class="stack" style="margin-top:10px">${guide}${res}${bg}</div></details>${checks}</fieldset>${submit}</form>`,
+c:()=>`<form class="wrap formC">${fhead}<div class="top">${file}<label class="f">Title<input></label><label class="f">Artist<input></label></div>
+<div class="opts">${sep}${guide}${res}</div><div style="height:240px">${lyr('grow')}</div>
+<div class="row" style="margin-top:12px;gap:16px">${checks}<span class="grow"></span>${submit}</div></form>`};
+
+const names3={a:'A Setlist',b:'B Console',c:'C Ledger'};
+let v='a',page='list';
+function draw(){
+ document.getElementById('app').innerHTML=(page==='list'?lists:forms)[v]();
+ const b=(key,val,text,on)=>`<button data-${key}="${val}" aria-pressed="${on}">${text}</button>`;
+ document.getElementById('switch').innerHTML=Object.keys(names3).map(k=>b('v',k,names3[k],k===v)).join('')+'<span class="sep"></span>'+b('go','list','List',page==='list')+b('go','form','Form',page==='form');
+}
+function route(){const m=location.hash.match(/^#([abc])-(list|form)$/);if(m)[,v,page]=m;draw();scrollTo(0,0)}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-v]');if(!t)return;
+ v=t.dataset.v||v;page=t.dataset.go||page;history.replaceState(null,'','#'+v+'-'+page);draw();scrollTo(0,0)});
+document.addEventListener('change',e=>{if(e.target.id!=='bgfile'||!e.target.files[0])return;
+ const f=e.target.files[0];document.getElementById('bgimg').src=URL.createObjectURL(f);document.getElementById('bgname').textContent=f.name;document.getElementById('bgreset').hidden=false});
+document.addEventListener('click',e=>{if(e.target.id!=='bgreset')return;document.getElementById('bgimg').src=bgDefault;document.getElementById('bgname').textContent='Default background';document.getElementById('bgfile').value='';e.target.hidden=true});
+addEventListener('hashchange',route);route();
+</script></body></html>
