@@ -1,6 +1,6 @@
 # Placing words where they are sung
 
-Status: resolved. All shipped but change 3 (ticket 03), so story 16 is still open.
+Status: resolved. Changes 3 and 6 are not in (tickets 03 and 06): stories 8 to 16 are not met.
 
 ## Problem Statement
 
