@@ -45,3 +45,15 @@ def test_a_sung_line_that_starts_like_a_label_is_kept(line):
 ])
 def test_section_labels_are_dropped(label):
     assert [ln.text for ln in lyrics.parse(f"la\n{label}\nla la")] == ["la", "la la"]
+
+
+def test_timestamped_lyrics_are_read_without_their_times():
+    text = ("[ar: Some Singer]\n[ti:A Song]\n[length: 03:12]\n[00:15.38]J'suis content\n[00:19.02] [01:02.5]Encore <00:20.10>une fois\n"
+            "[00:25.59]\n[00:31]Voilà\n[01:00:12]Fin\n")
+    lines = lyrics.parse(text)
+    assert [ln.text for ln in lines] == ["J'suis content", "Encore une fois", "Voilà", "Fin"]
+    assert [ln.block for ln in lines] == [0, 0, 1, 1]  # a time alone on its line sets apart, as a blank line does
+
+
+def test_square_brackets_that_are_no_time_or_header_are_left_as_typed():
+    assert [ln.text for ln in lyrics.parse("[ooh] baby\nat 10:15 sharp")] == ["[ooh] baby", "at 10:15 sharp"]

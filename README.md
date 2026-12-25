@@ -43,7 +43,7 @@ karaoke render out
 karaoke serve --port 8000
 ```
 
-`lyrics.txt` is one sung line per line. Blank lines and labels like `[Chorus]` start a new on-screen section; they are optional, because sections are also detected from gaps in the singing. Put words that may not be sung, such as backing vocals, in (parentheses): the aligner times them if it hears them, and otherwise flags them (`"not_heard"`) and treats them as it does a word it cannot align. A parenthesis is left in or out as a whole. Words without parentheses are never left out.
+`lyrics.txt` is one sung line per line. Timestamped (LRC) lyrics can be pasted as they are: the times and headers such as `[ar:…]` are dropped and not used, and a time alone on its line counts as a blank line. Blank lines and labels like `[Chorus]` start a new on-screen section; they are optional, because sections are also detected from gaps in the singing. Put words that may not be sung, such as backing vocals, in (parentheses): the aligner times them if it hears them, and otherwise flags them (`"not_heard"`) and treats them as it does a word it cannot align. A parenthesis is left in or out as a whole. Words without parentheses are never left out.
 
 Model weights are fetched on first use from `dl.fbaipublicfiles.com` (Demucs), GitHub (RoFormer models, through [audio-separator](https://github.com/nomadkaraoke/python-audio-separator)) and `download.pytorch.org` (alignment model). `diffq`, which audio-separator needs, has no wheel for Python 3.12: installing the `[ml]` extra there needs a C compiler.
 

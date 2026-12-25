@@ -25,6 +25,10 @@ _LABEL = re.compile(
     re.IGNORECASE,
 )
 
+# Timestamped (LRC) lyrics: the times are dropped, here as everywhere the aligner finds its own.
+_TIME = re.compile(r"\[\d{1,3}:\d\d(?:[.:]\d{1,3})?\]|<\d{1,3}:\d\d(?:[.:]\d{1,3})?>")
+_HEADER = re.compile(r"^\s*\[\s*(?:ar|ti|al|au|by|la|re|ve|tool|length|offset)\s*:[^\]]*\]\s*$", re.IGNORECASE)
+
 MAX_LINES = 400
 MAX_LINE_CHARS = 200
 
@@ -60,14 +64,16 @@ def is_label(line: str) -> bool:
 
 
 def parse(text: str) -> list[Line]:
-    """Split pasted lyrics into lines, dropping section labels like "[Chorus]"."""
+    """Split pasted lyrics into lines, dropping section labels like "[Chorus]" and what timestamped lyrics add."""
     if not text or not text.strip():
         raise LyricsError("lyrics are empty")
     lines: list[Line] = []
     block = 0
     pending_break = False
     for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        s = " ".join(raw.split())
+        if _HEADER.match(raw):
+            continue
+        s = " ".join(_TIME.sub(" ", raw).split())
         if not s or is_label(s):
             pending_break = bool(lines)
             continue
