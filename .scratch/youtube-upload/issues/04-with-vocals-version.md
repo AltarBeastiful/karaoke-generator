@@ -4,11 +4,11 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Both versions, or either alone, can be uploaded, each as its own video
-- [ ] Karaoke has no vocals whatever the guide vocal setting; With vocals has them at full volume
-- [ ] Cleared vocals and instrumental are made again first, by the same model
-- [ ] When one version fails or the upload is cancelled, the other keeps its link, and the failed one can be uploaded alone
-- [ ] No rendered file for uploading is left after success, failure, cancel or a restart
-- [ ] API tests tell which sound went into each uploaded video; browser test of the tick boxes
+- [x] Both versions, or either alone, can be uploaded, each as its own video
+- [x] Karaoke has no vocals whatever the guide vocal setting; With vocals has them at full volume
+- [x] Cleared vocals and instrumental are made again first, by the same model
+- [x] When one version fails or the upload is cancelled, the other keeps its link, and the failed one can be uploaded alone
+- [x] No rendered file for uploading is left after success, failure, cancel or a restart
+- [x] API tests tell which sound went into each uploaded video; browser test of the tick boxes

@@ -6,11 +6,14 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
+from karaoke import media
 from karaoke.api import create_app
 
 from .conftest import make_doc
 from .test_api import submit, wait
+from .test_models import stub_the_rest
 from .test_queue import until
+from .test_separate_again import Loud
 from .youtube_stand_in import Google
 
 
@@ -37,8 +40,8 @@ def serve(tmp_path, monkeypatch, google):
     monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
     clients = []
 
-    def serve(youtube=google):
-        c = TestClient(create_app(tmp_path, run=run, rerender=rerender, youtube=youtube))
+    def serve(youtube=google, render=rerender):
+        c = TestClient(create_app(tmp_path, run=run, rerender=render, youtube=youtube))
         clients.append(c.__enter__())
         c.data = tmp_path
         return c
@@ -341,3 +344,74 @@ def test_another_upload_keeps_the_earlier_link_when_it_fails(client, google):
     first = uploaded(client, job_id)["youtube"]
     google.fail = RuntimeError("no")
     assert uploaded(client, job_id)["youtube"] == first
+
+
+# ------------------------------------------------------------------ out of date
+
+
+def outdated(j):
+    return {name: video["outdated"] for name, video in j["youtube"].items()}
+
+
+def save_timing(client, job_id):
+    assert client.put(f"/jobs/{job_id}/timing", json=client.get(f"/jobs/{job_id}/timing").json()).status_code == 202
+
+
+def test_saving_a_timing_edit_marks_the_link_out_of_date_until_uploaded_again(serve):
+    client = serve(render=lambda job_id, d, progress: (d / "karaoke.mp4").write_bytes(b"the new video"))
+    connect(client)
+    job_id = made(client)
+    assert outdated(uploaded(client, job_id)) == {"karaoke": False}
+
+    save_timing(client, job_id)
+    assert outdated(wait(client, job_id)) == {"karaoke": True}
+
+    j = uploaded(client, job_id)
+    assert outdated(j) == {"karaoke": False}
+    assert j["youtube"]["karaoke"]["link"] == "https://youtu.be/video2"
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_a_render_that_fails_or_is_cancelled_leaves_the_link_current(serve, cancel):
+    gate = threading.Event()
+
+    def stop_short(job_id, d, progress):
+        while not gate.wait(0.01):
+            progress("rendering", 0.5)
+        raise RuntimeError("render boom")
+
+    client = serve(render=stop_short)
+    connect(client)
+    job_id = made(client)
+    uploaded(client, job_id)
+
+    save_timing(client, job_id)
+    assert outdated(job(client, job_id)) == {"karaoke": False}
+    if cancel:
+        assert client.post(f"/jobs/{job_id}/cancel").status_code == 200
+    else:
+        gate.set()
+    j = wait(client, job_id)
+    gate.set()
+    assert outdated(j) == {"karaoke": False}
+
+
+def test_separating_again_marks_the_link_out_of_date_and_a_failed_one_does_not(tmp_path, monkeypatch, google):
+    monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
+    stub_the_rest(monkeypatch)
+    monkeypatch.setattr(media, "render_video", lambda d, bg, ass, inst, voc, out, *a, **k:
+                        (d / out).write_bytes((d / inst).read_bytes()))
+    separator = Loud()
+    with TestClient(create_app(tmp_path, separator=separator, better=True, youtube=google)) as client:
+        connect(client)
+        job_id = made(client, model="htdemucs")
+        uploaded(client, job_id)
+
+        def separate(model):
+            assert client.post(f"/jobs/{job_id}/separate", data={"model": model}).status_code == 202
+            return wait(client, job_id)
+
+        separator.fail = "separation boom"
+        assert outdated(separate("kim")) == {"karaoke": False}
+        separator.fail = None
+        assert outdated(separate("kim")) == {"karaoke": True}

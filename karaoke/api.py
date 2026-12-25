@@ -255,6 +255,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                 "separation_fallback", "filename", "cancelled_at", "align_error", "fixing",
                 "youtube", "upload_error")
         out = {k: job.get(k) for k in keep}
+        video = d / "karaoke.mp4"
+        if out["youtube"] and video.exists():  # out of date: the video has been made again since it was uploaded
+            made = video.stat().st_mtime
+            out["youtube"] = {name: {**sent, "outdated": sent["made"] != made} for name, sent in out["youtube"].items()}
         out["youtube_titles"] = {name: default_title(job, suffix) for name, (suffix, _) in VERSIONS.items()}
         out["position"] = store.position(job["id"])
         running = job["status"] == "running"

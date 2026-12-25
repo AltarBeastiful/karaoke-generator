@@ -165,7 +165,8 @@ async function refused(r, what) {
 }
 function deleteButton(to, j) {
   button(to, j, 'delete', 'Delete').onclick = async () => {
-    if (!confirm('Delete "' + nameOf(j) + '"? Its video and timing are removed for good.')) return;
+    const stay = j.youtube ? ' Its YouTube videos stay on your channel.' : '';
+    if (!confirm('Delete "' + nameOf(j) + '"? Its video and timing are removed for good.' + stay)) return;
     await refused(await fetch('jobs/' + j.id, {method: 'DELETE', headers: headers()}), 'delete');
   };
 }
@@ -312,6 +313,10 @@ function uploadedLinks(to, j) {
     a.rel = 'noopener';
     a.dataset.f = j.id + ':youtube-' + version;
     add(line, 'span', ' · ' + video.visibility, 'muted');
+    if (video.outdated) {
+      line.append(' · ');
+      add(line, 'span', 'out of date', 'flag').title = 'The video has been made again since this upload';
+    }
   }
 }
 let uploading = null;  // the karaoke the dialog is about
@@ -335,6 +340,9 @@ function openUpload(j) {
     input.name = version;
     input.value = j.youtube_titles[version];
     input.setAttribute('aria-label', name + ' title');
+    if (j.youtube?.[version])
+      add(group, 'p', name + ' is already on YouTube. Uploading it again makes another video, ' +
+        'and the list then links to the new one.', 'sm flag');
   }
   $('upload').showModal();
 }

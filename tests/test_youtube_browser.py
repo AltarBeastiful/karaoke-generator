@@ -1,4 +1,5 @@
 """The list's YouTube controls in a browser, with a stand-in for Google and its consent page."""
+import os
 import re
 import threading
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -309,3 +310,71 @@ def test_the_dialog_and_links_fit_a_phone(connected, google, phone):
     send(phone)
     expect(phone.get_by_role("link", name="Karaoke on YouTube")).to_be_visible()
     assert phone.evaluate("document.documentElement.scrollWidth") <= 390
+
+
+# ------------------------------------------------------------------ what is already on YouTube
+
+
+def send_upload(app):
+    r = app.http.post(f"/jobs/{app.job}/youtube",
+                      json={"versions": [{"name": "karaoke", "title": "T"}], "visibility": "public"})
+    assert r.status_code == 202, r.text
+    while app.http.get(f"/jobs/{app.job}").json()["status"] != "done":
+        app.gate.wait(0.01)
+
+
+def make_the_video_again(app):
+    video = app.store.dir(app.job) / "karaoke.mp4"
+    later = video.stat().st_mtime + 60
+    os.utime(video, (later, later))
+
+
+def test_a_link_to_an_older_video_is_marked_out_of_date(connected, google, page):
+    send_upload(connected)
+    page.goto(connected.url + "/list")
+    expect(entries(page).get_by_role("link", name="Karaoke on YouTube")).to_be_visible()
+    expect(entries(page).get_by_text("out of date")).to_have_count(0)
+    make_the_video_again(connected)
+    page.reload()
+    expect(entries(page).get_by_text("out of date")).to_be_visible()
+
+
+def test_the_dialog_warns_of_a_version_already_on_youtube(connected, google, page):
+    warning = "Karaoke is already on YouTube"
+    open_dialog(page, connected)
+    expect(dialog(page).get_by_text(warning)).to_have_count(0)
+    send(page)
+    link = entries(page).get_by_role("link", name="Karaoke on YouTube")
+    expect(link).to_have_attribute("href", "https://youtu.be/video1")
+
+    button(page, "Upload to YouTube").click()
+    expect(dialog(page).get_by_text(warning)).to_be_visible()
+    send(page)
+    expect(link).to_have_attribute("href", "https://youtu.be/video3")  # both versions were sent each time
+    expect(link).to_have_count(1)
+
+
+@pytest.mark.parametrize("on_youtube", [False, True])
+def test_deleting_says_that_the_videos_on_youtube_stay(connected, google, page, on_youtube):
+    if on_youtube:
+        send_upload(connected)
+    page.goto(connected.url + "/list")
+    said = []
+    page.on("dialog", lambda d: (said.append(d.message), d.dismiss()))
+    button(page, "More: details and delete").click()
+    page.get_by_role("button", name="Delete", exact=True).click()
+    assert "removed for good" in said[0]
+    assert ("YouTube videos stay" in said[0]) == on_youtube
+
+
+def test_the_marks_and_the_warning_fit_a_phone(connected, google, phone):
+    send_upload(connected)
+    make_the_video_again(connected)
+    phone.goto(connected.url + "/list")
+    expect(phone.get_by_text("out of date")).to_be_visible()
+    expect(phone.get_by_role("link", name="Karaoke on YouTube")).to_be_visible()
+    assert phone.evaluate("document.documentElement.scrollWidth") <= 390
+    button(phone, "Upload to YouTube").click()
+    expect(dialog(phone).get_by_text("already on YouTube")).to_be_visible()
+    box = dialog(phone).bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390
