@@ -62,7 +62,8 @@ The preview page becomes the sing-along player, on a laptop or a phone. It has a
 - As in the redesign, a test drives the app as a browser or a script does.
 - API tests with stand-in runners: saving the key and its limits, the video being reported out of key, the re-render, the compressed tracks and their clearing, uploads using the saved key.
 - Media tests with ffmpeg and no models: a shifted render changes the pitch of a known tone by the right amount and keeps the duration; key 0 is unchanged.
-- Browser tests: the slider and key being remembered, the controls, **Make video in this key**, the renamed button, a phone-width layout check.
+- Browser tests, the main seam, against a running app without the models: the slider and key being remembered, the controls, **Make video in this key**, the renamed button, a phone-width layout check.
+- Sound in the browser: with test tones as the two tracks, the loudness and pitch of what the player puts out are measured, so that the slider and key buttons are shown to change what is heard. The player needs a small hook for the test to listen through.
 - A hand check on a real phone: how the shifted audio sounds, and that playback stays smooth.
 
 ## Out of Scope
@@ -72,3 +73,7 @@ The preview page becomes the sing-along player, on a laptop or a phone. It has a
 - Note names and key detection.
 - A key control on the New karaoke form.
 - More than one video per karaoke.
+
+## Further Notes
+
+- The main risk is the browser's pitch-shifting library: none has been tried. It is chosen first, on a real phone. If none runs smoothly and sounds acceptable there, hearing a key change right away has to be decided again.
