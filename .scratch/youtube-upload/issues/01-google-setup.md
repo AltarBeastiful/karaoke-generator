@@ -1,0 +1,12 @@
+# 01: Set up the Google project
+
+**What to build:** the owner does Google's side once, so that the server can ask to upload to their channel: a Google Cloud project with the YouTube Data API on, a web OAuth client with the server's callback address, the consent screen "In production", and the client ID and secret in the server's env file. The steps are written into the deploy notes as they are done. The spec leaves open whether Google accepts the server's `sslip.io` address as a callback: answer it here, and if it doesn't, say so under Comments and raise the choice of another address before the other tickets are built.
+
+**Blocked by:** None (can start immediately)
+
+**Status:** ready-for-human
+
+- [ ] YouTube Data API enabled and a web OAuth client created, with the server's callback address and a `localhost` one for development
+- [ ] Consent screen set to "In production", asking for `youtube.upload` only
+- [ ] Client ID and secret are in the server's env file, not in the repository
+- [ ] The deploy notes give the steps, including what Google warned about or asked for
