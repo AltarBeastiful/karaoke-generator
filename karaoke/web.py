@@ -67,8 +67,9 @@ def _screen_css() -> str:
     return f"{lines} #bar{{width:{width:.3f}%;height:{height:.3f}%}}"
 
 
-def player_html(job_id: str, screen: dict, key: str = "", model: str = "") -> str:
-    """The preview page of a job; `screen` is what the video shows and when (subtitles.screen)."""
+def player_html(job_id: str, screen: dict, key: str = "", model: str = "", semitones: int = 0) -> str:
+    """The preview page of a job; `screen` is what the video shows and when (subtitles.screen), and `semitones`
+    the key the karaoke is sung in."""
     q = ("?key=" + quote(key, safe="")) if key else ""
     # the tracks' address names their model: a browser must not play another model's from its cache
     tracks = f"?v={model}" + ("&" + q[1:] if q else "")
@@ -77,7 +78,8 @@ def player_html(job_id: str, screen: dict, key: str = "", model: str = "") -> st
                       "mix": f"../{job_id}/files/mix.wav{tracks}", "job": f"../{job_id}{q}",
                       "video": f"../{job_id}/files/karaoke.mp4{q}", "wave": f"../{job_id}/wave{q}",
                       "align": f"../{job_id}/align{q}", "marks": f"../{job_id}/marks{q}",
-                      "cancel": f"../{job_id}/cancel{q}", "gap": timing.MIN_GAP, **screen})
+                      "cancel": f"../{job_id}/cancel{q}", "gap": timing.MIN_GAP,
+                      "key": semitones, "keyUrl": f"../{job_id}/key{q}", **screen})
     # "</" would end the script element the settings are in
     cfg = cfg.replace("</", "<\\/")
     html, css, js = (PLAYER.joinpath(f"player.{ext}").read_text(encoding="utf-8") for ext in ("html", "css", "js"))

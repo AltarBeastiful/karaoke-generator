@@ -208,3 +208,15 @@ def test_deleting_keeps_the_earlier_tracks_another_karaoke_uses(client):
     third = made(client)  # takes the entry `other` has moved away from
     assert client.delete(f"/jobs/{third}").status_code == 204
     assert entries(client) == ["duality", "htdemucs"]  # `other` can still go back to it
+
+
+def test_the_key_is_kept_through_separating_again_even_one_saved_while_it_runs(client):
+    job_id = made(client)
+    assert client.put(f"/jobs/{job_id}/key", json={"key": 2}).status_code == 204
+    assert redone(client, job_id, "kim")["key"] == 2
+    client.separator.gate.clear()
+    assert again(client, job_id, "duality").status_code == 202
+    assert client.put(f"/jobs/{job_id}/key", json={"key": -4}).status_code == 204
+    client.separator.gate.set()
+    j = wait(client, job_id)
+    assert (j["status"], j["key"]) == ("done", -4)

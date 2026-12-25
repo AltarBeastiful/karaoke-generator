@@ -8,6 +8,7 @@ GET    /jobs/{id}               status, stage, error, review list, file links
 GET    /jobs/{id}/timing        the timing document (JSON)
 GET    /jobs/{id}/details       how it was made, what the AI review did, what is left to check
 PUT    /jobs/{id}/timing        corrected timing -> re-render only (no AI)
+PUT    /jobs/{id}/key           the key the song is sung in, -6 to 6 semitones; changes nothing else
 PUT    /jobs/{id}/marks         which words a person marked or unmarked; changes nothing else
 POST   /jobs/{id}/align         the editor's document (+ new lyrics) -> queued to be aligned again around its pins
 GET    /jobs/{id}/align         the timing document that proposes; nothing stored has changed
@@ -286,6 +287,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         out["cancelling"] = bool(job.get("cancelling"))
         # jobs saved before an option existed report its default
         out["options"] = {**pipeline.Options().to_dict(), **(job.get("options") or {})}
+        out["key"] = job.get("key", 0)
         out["files"] = {n: f"{base}/files/{n}" for n in FILES if (d / n).exists()}
         out["player"] = f"{base}/player" if (d / "timing.json").exists() else None
         return out
@@ -324,6 +326,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     @app.get("/music-metadata.js")
     def tag_reader():
         return FileResponse(web.PAGES / "vendor" / "music-metadata.js", media_type="text/javascript")
+
+    @app.get("/signalsmith-stretch.mjs")
+    def pitch_shifter():
+        return FileResponse(web.PAGES / "vendor" / "signalsmith-stretch.mjs", media_type="text/javascript")
 
     @app.get("/fonts/{name}")
     def font(name: str):
@@ -583,6 +589,24 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                                  "refused": [i for i, _ in gone]}, status_code=409)
         return Response(status_code=204)
 
+    def save_key(job_id: str, key: int) -> None:
+        with store.lock:
+            job_or_404(job_id)
+            # in job.json, not the options: separating again writes back the options it started with
+            store.update(job_id, key=key)
+
+    @app.put("/jobs/{job_id}/key", status_code=204, dependencies=[Depends(auth)])
+    async def put_key(job_id: str, request: Request):
+        job_or_404(job_id)
+        try:
+            key = (await request.json())["key"]
+        except (ValueError, KeyError, TypeError):
+            key = None
+        if type(key) is not int or not -6 <= key <= 6:
+            raise HTTPException(400, "send {\"key\": semitones from the original, a whole number from -6 to 6}")
+        await run_in_threadpool(save_key, job_id, key)
+        return Response(status_code=204)
+
     @app.put("/jobs/{job_id}/timing", status_code=202, dependencies=[Depends(auth)])
     async def put_timing(job_id: str, request: Request):
         job_or_404(job_id)
@@ -754,7 +778,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
 
     @app.get("/jobs/{job_id}/player", response_class=HTMLResponse, dependencies=[Depends(auth)])
     def player(job_id: str, request: Request):
-        job_or_404(job_id)
+        job = job_or_404(job_id)
         d = store.dir(job_id)
         if not (d / "timing.json").exists():
             raise HTTPException(409, "timing is not ready yet")
@@ -763,7 +787,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         opts = pipeline.Options.load(d)
         key = request.query_params.get("key", "")
         style = subtitles.Style(font=opts.font, highlight=opts.highlight, text=opts.text_color)
-        return web.player_html(job_id, subtitles.screen(doc, style, opts.break_bar), key, opts.model)
+        return web.player_html(job_id, subtitles.screen(doc, style, opts.break_bar), key, opts.model, job.get("key", 0))
 
     @app.post("/jobs/{job_id}/cancel", dependencies=[Depends(auth)])
     def cancel_job(job_id: str, request: Request):

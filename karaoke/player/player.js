@@ -19,6 +19,7 @@ const CORRECTION = 'karaoke.correction';  // where the browser keeps the value s
 const WAVE = 'karaoke.wave';  // and whether the sound wave is hidden
 const HIDDEN_ROWS = 'karaoke.hidden-rows';  // and which versions the timeline is not to show
 const VOCALS = 'karaoke.vocals';  // and how loud the vocals are in the sing-along player, 0 to 100, for every song
+const KEYS = 6;     // the key goes this many semitones down or up from the original
 // the earlier versions a re-time's result is compared with, in the order their rows go down the timeline
 const EARLIER = {mine: 'Mine', saved: 'Saved'};
 // and all those a line can be switched between, in the order its button goes through them
@@ -32,7 +33,8 @@ const DOCK = ['play', 'tap', 'tap-line', 'move-here', 'line-earlier', 'line-late
 const TUCKED = ['vocals', 'wave-switch', 'speeds'];
 
 // What the lyrics, the timeline and the keys know of whatever plays the song, so that another player can take
-// its place: time (seconds, settable), paused, rate (settable), play(), pause(), on(event, listener) for
+// its place: time (seconds, settable), heard (the time of what is coming out of the speaker, which the lyrics are
+// drawn at), paused, rate (settable), play(), pause(), on(event, listener) for
 // 'play', 'pause' and 'emptied', load(url), and top, where its control starts on the screen.
 function audioPlayer(au) {
   au.preservesPitch = true;
@@ -40,6 +42,7 @@ function audioPlayer(au) {
   return {
     get time() { return au.currentTime; },
     set time(t) { au.currentTime = t; },
+    get heard() { return au.currentTime; },
     get paused() { return au.paused; },
     get rate() { return au.playbackRate; },
     set rate(r) { au.playbackRate = au.defaultPlaybackRate = r; },
@@ -61,15 +64,41 @@ function audioPlayer(au) {
 // The sing-along player, of the preview: the instrumental and the vocals, each with its own loudness. Two audio
 // elements cannot be kept in step, so both tracks are decoded whole and started on the one clock of Web Audio.
 // It has the interface of audioPlayer() but for load(), which takes the two tracks. Its rate is always 1.
+// A pitch shifter on the two together gives it `key`, in semitones from the original song.
 function trackPlayer() {
   const context = new AudioContext();
-  // sources -> mix -> output -> speakers; the vocals go through their own gain first. `output` is what is heard.
+  // sources -> mix -> pitch shifter -> output -> speakers; the vocals go through their own gain first. `output`
+  // is what is heard.
   const mix = context.createGain(), vocalGain = context.createGain(), output = context.createGain();
   vocalGain.connect(mix);
   mix.connect(output);
   output.connect(context.destination);
   // on an iPhone, Web Audio is otherwise silenced by the ringer switch
   if (navigator.audioSession) navigator.audioSession.type = 'playback';
+  let shifter = null;  // once it is in the graph
+  let latency = 0;     // and how many seconds later than without it the sound then comes out
+  let key = 0;
+  const shift = () => shifter?.schedule({active: true, semitones: key});
+  // Put the pitch shifter between mix and output, to stay there at every key, so that the lyrics are always as
+  // late as the sound. Where it cannot run (a page neither HTTPS nor localhost has no audio worklets) the song
+  // still plays, in its own key.
+  async function addShifter() {
+    const {default: SignalsmithStretch} = await import('../../signalsmith-stretch.mjs');
+    const node = await SignalsmithStretch(context, {numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2]});
+    const delay = await node.latency();
+    // silence that is always there: without an input the shifter would not let out the last of the sound
+    const silence = context.createConstantSource();
+    silence.offset.value = 0;
+    silence.connect(mix);
+    silence.start();
+    mix.disconnect(output);
+    mix.connect(node);
+    node.connect(output);
+    shifter = node;
+    latency = delay;
+    shift();
+  }
+  const shifting = addShifter().catch(e => console.error(e));
   const listeners = {play: [], pause: [], emptied: []};
   // later, as a media element's events are
   const emit = event => queueMicrotask(() => listeners[event].forEach(listener => listener()));
@@ -120,6 +149,7 @@ function trackPlayer() {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return context.decodeAudioData(await r.arrayBuffer());
       }));
+      await shifting;  // or the song could start without it
       if (mine !== asked) return;
       buffers = decoded;
       offset = Math.min(offset, duration());
@@ -135,6 +165,8 @@ function trackPlayer() {
 
   return {
     get time() { return position(); },
+    // never before where playing started: nothing earlier is to be heard
+    get heard() { return sources.length ? Math.max(offset, position() - latency) : offset; },
     set time(t) {
       const sounding = sources.length;
       silence();
@@ -173,6 +205,13 @@ function trackPlayer() {
     },
     get top() { return $('sing').getBoundingClientRect().top; },
     set vocals(volume) { vocalGain.gain.value = volume; },  // 0 to 1
+    get key() { return key; },
+    set key(semitones) {
+      key = semitones;
+      shift();
+    },
+    shifting,  // settled when it is known whether the key can be changed
+    get shifts() { return !!shifter; },
     get duration() { return duration(); },  // 0 until the tracks are there
     get failed() { return failed; },
     output,
@@ -189,6 +228,7 @@ let current = singPlayer;
 const player = {
   get time() { return current.time; },
   set time(t) { current.time = t; },
+  get heard() { return current.heard; },
   get paused() { return current.paused; },
   get rate() { return current.rate; },
   set rate(r) { current.rate = r; },
@@ -1419,7 +1459,7 @@ const setFill = (element, part) => element.style.setProperty('--fill', ms(100 * 
 
 // words fill as they are sung, in the preview and in the list
 function highlightSung() {
-  const t = player.time;
+  const t = player.heard;
   drawPlayhead(t);
   const asSaved = previewLines() !== lines;
   for (const w of words) {
@@ -1541,7 +1581,7 @@ function tell(text) {
 // the selected one.
 function markWord() {
   if (aligning || !doc) return;
-  const w = player.paused ? selected : words.findLast(w => w.data.start <= player.time - HEARD * player.rate);
+  const w = player.paused ? selected : words.findLast(w => w.data.start <= player.heard - HEARD * player.rate);
   if (!w) return;
   setMarked([w], !player.paused || !w.marked);
   tell(`${w.marked ? 'Marked' : 'Unmarked'} “${w.data.text}”`);
@@ -2188,7 +2228,7 @@ function showSing() {
 function tick(now) {
   showSing();
   scrollDrag(now);
-  preview(player.time);
+  preview(player.heard);
   followPlayhead();
   highlightSung();
   scrollToSung();
@@ -2253,6 +2293,50 @@ $('vocal-volume').oninput = () => {
   setVocals(+$('vocal-volume').value);
   try { localStorage.setItem(VOCALS, $('vocal-volume').value); } catch (e) {}
 };
+// The key, kept with the karaoke: sent as it is pressed. Edit mode plays the original whatever it is.
+let savedKey = C.key;
+let savingKey = false;
+function showKey() {
+  const key = singPlayer.key;
+  $('key-reset').textContent = 'Key ' + (key > 0 ? '+' : key < 0 ? '−' : '') + Math.abs(key);
+  $('key-reset').disabled = !key || !singPlayer.shifts;
+  $('key-down').disabled = key <= -KEYS || !singPlayer.shifts;
+  $('key-up').disabled = key >= KEYS || !singPlayer.shifts;
+}
+// one request at a time, so that an earlier press never arrives after a later one
+async function saveKey() {
+  if (savingKey) return;
+  savingKey = true;
+  $('told').textContent = '';
+  while (singPlayer.key !== savedKey) {
+    const key = singPlayer.key;
+    try {
+      const r = await fetch(C.keyUrl, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({key}), keepalive: true});  // sent even if the page is closed at once
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      savedKey = key;
+    } catch (e) {
+      console.error(e);
+      $('told').textContent = 'The key could not be saved. Press − or + to try again.';
+      break;
+    }
+  }
+  savingKey = false;
+}
+function setKey(semitones) {
+  singPlayer.key = semitones;
+  showKey();
+  saveKey();
+}
+$('key-down').onclick = () => setKey(singPlayer.key - 1);
+$('key-up').onclick = () => setKey(singPlayer.key + 1);
+$('key-reset').onclick = () => setKey(0);
+singPlayer.key = C.key;
+showKey();
+singPlayer.shifting.then(() => {
+  showKey();
+  if (!singPlayer.shifts) $('key').title = 'The key cannot be changed in this browser, or without HTTPS';
+});
 // "emptied": putting another track in the player stops it without a "pause"
 for (const event of ['play', 'pause', 'emptied']) {
   player.on(event, () => {

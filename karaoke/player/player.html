@@ -162,7 +162,14 @@ __CSS__</style></head><body>
  <button id="sing-play" aria-keyshortcuts="Space">Play</button>
  <input id="seek" type="range" min="0" step="any" value="0" aria-label="Position in the song">
  <span id="sing-time">0:00</span>
- <label>Vocals <input id="vocal-volume" type="range" min="0" max="100" step="5" value="0"> <output id="vocal-percent">0%</output></label>
+ <span id="sing-sound">
+  <label>Vocals <input id="vocal-volume" type="range" min="0" max="100" step="5" value="0"> <output id="vocal-percent">0%</output></label>
+  <span id="key" role="group" aria-label="Key">
+   <button id="key-down" aria-label="Key down" title="A semitone lower" disabled>−</button>
+   <button id="key-reset" title="Back to the original key" disabled>Key 0</button>
+   <button id="key-up" aria-label="Key up" title="A semitone higher" disabled>+</button>
+  </span>
+ </span>
 </div>
 <audio id="au" controls></audio>
 <script type="application/json" id="config">__CONFIG__</script>

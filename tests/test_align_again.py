@@ -333,3 +333,10 @@ def test_a_review_that_cannot_run_still_gives_the_alignment_and_says_why(client,
     monkeypatch.setenv("KARAOKE_LLM_CMD", "no-such-review-command")
     result = aligned(client, *made(client, llm_review="true"))
     assert result["review_skipped"] == "AI review command not found: no-such-review-command"
+
+
+def test_the_key_is_kept_through_aligning_again(client):
+    job_id, doc = made(client)
+    assert client.put(f"/jobs/{job_id}/key", json={"key": 3}).status_code == 204
+    aligned(client, job_id, doc)
+    assert client.get(f"/jobs/{job_id}").json()["key"] == 3
