@@ -1,6 +1,6 @@
 # Placing words where they are sung
 
-Status: ready-for-agent
+Status: resolved. All shipped but change 3 (ticket 03), so story 16 is still open.
 
 ## Problem Statement
 

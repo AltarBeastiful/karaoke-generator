@@ -57,3 +57,7 @@ def test_timestamped_lyrics_are_read_without_their_times():
 
 def test_square_brackets_that_are_no_time_or_header_are_left_as_typed():
     assert [ln.text for ln in lyrics.parse("[ooh] baby\nat 10:15 sharp")] == ["[ooh] baby", "at 10:15 sharp"]
+
+
+def test_a_time_inside_a_word_does_not_break_it_in_two():
+    assert lyrics.parse("hel<00:01.00>lo there")[0].text == "hello there"

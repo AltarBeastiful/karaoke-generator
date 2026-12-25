@@ -38,6 +38,10 @@ _Avoid_: Progress bar (that was the removed full-song bar)
 A word whose timing a person should check. It stops being flagged once someone has retimed it or confirmed it is right. Moving a whole line retimes all its words but only its first stops being flagged.
 _Avoid_: Error, wrong word (it may well be right)
 
+**Left-out word**:
+A word in parentheses in the lyrics that the aligner did not hear, and so gave no time of its own. It stays in the lyrics and is flagged.
+_Avoid_: Skipped word, missing word
+
 **Pinned word**:
 A word whose start a person has placed on purpose, by tapping it or sending it to the playhead, or has confirmed as right, or had the AI fix after marking it. Moving it by dragging or nudging does not pin it. Aligning the lyrics again leaves it where it is and places the other words around it.
 _Avoid_: Anchor, locked word, checked word

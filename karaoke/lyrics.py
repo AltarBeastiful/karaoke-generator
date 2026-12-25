@@ -25,8 +25,10 @@ _LABEL = re.compile(
     re.IGNORECASE,
 )
 
-# Timestamped (LRC) lyrics: the times are dropped, here as everywhere the aligner finds its own.
-_TIME = re.compile(r"\[\d{1,3}:\d\d(?:[.:]\d{1,3})?\]|<\d{1,3}:\d\d(?:[.:]\d{1,3})?>")
+# Timestamped (LRC) lyrics: their times are dropped, as the aligner finds its own.
+_AT = r"\d{1,3}:\d\d(?:[.:]\d{1,3})?"
+_LINE_TIME = re.compile(rf"\[{_AT}\]")
+_WORD_TIME = re.compile(rf"<{_AT}>")  # may stand inside a word, between its syllables
 _HEADER = re.compile(r"^\s*\[\s*(?:ar|ti|al|au|by|la|re|ve|tool|length|offset)\s*:[^\]]*\]\s*$", re.IGNORECASE)
 
 MAX_LINES = 400
@@ -73,7 +75,7 @@ def parse(text: str) -> list[Line]:
     for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if _HEADER.match(raw):
             continue
-        s = " ".join(_TIME.sub(" ", raw).split())
+        s = " ".join(_WORD_TIME.sub("", _LINE_TIME.sub(" ", raw)).split())
         if not s or is_label(s):
             pending_break = bool(lines)
             continue
@@ -106,8 +108,8 @@ def parenthesised(lines: list[Line]) -> list[tuple[int, int]]:
         if ln.block != block:
             opened, block = [], ln.block
         for w in ln.words:
-            for c in w.text:
-                if c == "(":
+            for k, c in enumerate(w.text):
+                if c == "(" and not any(x.isalnum() for x in w.text[:k]):  # not the one in "rain(s)"
                     opened.append(i)
                 elif c == ")" and opened:
                     first = opened.pop()

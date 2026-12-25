@@ -147,3 +147,14 @@ def test_words_that_may_be_left_out_do_not_make_the_lyrics_too_long(hear):
 def test_a_parenthesis_is_left_out_whole_or_not_at_all(hear):
     hear(10, *A_AND_C, ("b", 3), ("o", 3.2))  # "bo" is heard, "de" is not
     assert not [f for w in aligned("a (bo de) c") for f in w.flags]
+
+
+def test_a_parenthesis_inside_a_word_marks_nothing(hear):
+    hear(10, *A_AND_C)
+    assert not [f for w in aligned("a bo(s) c") for f in w.flags]
+
+
+def test_a_pin_leaving_no_room_before_it_for_a_parenthesis_is_reported(hear):
+    hear(10, *A_AND_C)
+    with pytest.raises(align.AlignmentError, match="before “a”"):
+        starts("(bo) a", pins={1: 0.01})

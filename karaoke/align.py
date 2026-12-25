@@ -24,7 +24,7 @@ CHUNK_S = 30.0  # emissions are computed in windows to bound memory on long song
 CONTEXT_S = 1.0
 QUIET_PENALTY = 6.0  # log-prob penalty for emitting a letter inside a detected pause
 SPLIT_GAP_S = 0.4  # a word's letters separated by a pause at least this long count as "split"
-# All measured with scripts/benchmark.py.
+# Measured with scripts/benchmark.py, but for the price of leaving out: no song there has parentheses.
 SLOW = 0.75  # the speed of the second listen, which also lowers it: better than 0.85
 SLOW_WEIGHT = 0.4  # its share of the probabilities where it is listened to; 0.35 does about as well
 # How long after a person marks a word's start the model hears its first letter, by the kind of that letter.
@@ -120,7 +120,7 @@ def viterbi(logp: np.ndarray, tokens: list[int], blank: int = 0, wait: np.ndarra
     states[1::2] = tokens
     S = len(states)
     repeats = sum(1 for i in range(1, len(tokens)) if tokens[i] == tokens[i - 1])
-    if T < len(tokens) + repeats - sum(b - a for a, b, _ in skips):
+    if T == 0 or T < len(tokens) + repeats - sum(b - a for a, b, _ in skips):
         raise AlignmentError(
             f"lyrics too long for the audio ({len(tokens)} letters in {T * FRAME:.1f}s of singing)"
         )
