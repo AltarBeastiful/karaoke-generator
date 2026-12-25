@@ -147,7 +147,6 @@ def test_what_cannot_be_uploaded_is_refused_with_the_reason(serve, google):
     job_id = made(client)
     refused(client, job_id, 409, "not connected")
     connect(client)
-    refused(client, made(client, guide_vocal="0.2"), 409, "guide vocal")
     refused(client, "0" * 16, 404, "no such karaoke")
     (client.app.state.store.dir(job_id) / "karaoke.mp4").unlink()
     refused(client, job_id, 409, "no video")
@@ -180,7 +179,8 @@ def test_the_title_offered(client, options, filename, offered):
     job_id = made(client)
     store = client.app.state.store
     store.update(job_id, options={**store.get(job_id)["options"], **options}, filename=filename)
-    assert job(client, job_id)["youtube_titles"] == {"karaoke": offered}
+    with_vocals = offered.removesuffix(" (Karaoke)")[:86] + " (With vocals)"
+    assert job(client, job_id)["youtube_titles"] == {"karaoke": offered, "with_vocals": with_vocals}
 
 
 # ------------------------------------------------------------------ in the queue

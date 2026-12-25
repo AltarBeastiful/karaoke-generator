@@ -1,9 +1,12 @@
 """The list's YouTube controls in a browser, with a stand-in for Google and its consent page."""
 import re
+import threading
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 from playwright.sync_api import expect
+
+from karaoke import media
 
 from .test_browser import App, browser, entries, page, phone, serve  # noqa: F401 (fixtures)
 from .youtube_stand_in import Google
@@ -12,6 +15,10 @@ from .youtube_stand_in import Google
 @pytest.fixture
 def google(monkeypatch):
     monkeypatch.setattr(App, "youtube", Google())
+    # in place of ffmpeg, for the videos rendered to be uploaded
+    monkeypatch.setattr(media, "make_background", lambda *a, **k: None)
+    monkeypatch.setattr(media, "render_video", lambda d, bg, ass, inst, voc, out, *a, **k:
+                        (d / out).write_bytes(b"rendered"))
     return App.youtube
 
 
@@ -120,20 +127,53 @@ def open_dialog(page, app):
     expect(dialog(page)).to_be_visible()
 
 
+def tick(page, name):
+    return dialog(page).get_by_role("checkbox", name=name, exact=True)
+
+
 def send(page):
     dialog(page).get_by_role("button", name="Upload", exact=True).click()
 
 
 def test_uploading_from_the_list(connected, google, page):
     open_dialog(page, connected)
-    expect(title_box(page)).to_have_value("song (Karaoke)")
+    for name in ("Karaoke", "With vocals"):
+        expect(tick(page, name)).to_be_checked()
+        expect(dialog(page).get_by_label(name + " title")).to_have_value(f"song ({name})")
     expect(dialog(page).get_by_label("Public")).to_be_checked()
     send(page)
     expect(dialog(page)).to_be_hidden()
-    link = entries(page).get_by_role("link", name="Karaoke on YouTube")
-    expect(link).to_have_attribute("href", "https://youtu.be/video1")
-    expect(link).to_have_attribute("target", "_blank")
-    assert [(u["title"], u["visibility"]) for u in google.uploads] == [("song (Karaoke)", "public")]
+    for name, url in (("Karaoke", "https://youtu.be/video1"), ("With vocals", "https://youtu.be/video2")):
+        link = entries(page).get_by_role("link", name=name + " on YouTube")
+        expect(link).to_have_attribute("href", url)
+        expect(link).to_have_attribute("target", "_blank")
+    assert [(u["title"], u["visibility"]) for u in google.uploads] == [("song (Karaoke)", "public"),
+                                                                      ("song (With vocals)", "public")]
+
+
+@pytest.mark.parametrize("name, other", [("Karaoke", "With vocals"), ("With vocals", "Karaoke")])
+def test_one_version_alone(connected, google, page, name, other):
+    open_dialog(page, connected)
+    dialog(page).get_by_label(other + " title").fill("<refused>")  # does not count once unticked
+    tick(page, other).uncheck()
+    expect(dialog(page).get_by_label(other + " title")).to_be_disabled()
+    send(page)
+    expect(dialog(page)).to_be_hidden()
+    expect(entries(page).get_by_role("link", name=name + " on YouTube")).to_be_visible()
+    expect(entries(page).get_by_role("link", name=other + " on YouTube")).to_have_count(0)
+    assert [u["title"] for u in google.uploads] == [f"song ({name})"]
+
+    button(page, "Upload to YouTube").click()
+    expect(tick(page, other)).to_be_checked()  # both again each time
+
+
+def test_nothing_ticked_is_said_in_the_dialog(connected, google, page):
+    open_dialog(page, connected)
+    tick(page, "Karaoke").uncheck()
+    tick(page, "With vocals").uncheck()
+    send(page)
+    expect(dialog(page).get_by_role("alert")).to_contain_text("Tick at least one")
+    assert not google.attempts
 
 
 def test_the_title_and_private_can_be_chosen_and_public_is_offered_again(connected, google, page):
@@ -150,8 +190,8 @@ def test_the_title_and_private_can_be_chosen_and_public_is_offered_again(connect
     title_box(page).fill("Mine")
     dialog(page).get_by_text("Private").click()
     send(page)
-    expect(entries(page).get_by_text("private")).to_be_visible()
-    assert [(u["title"], u["visibility"]) for u in google.uploads] == [("Mine", "private")]
+    expect(entries(page).get_by_text("private")).to_have_count(2)
+    assert [(u["title"], u["visibility"]) for u in google.uploads] == [("Mine", "private"), ("song (With vocals)", "private")]
 
 
 @pytest.mark.parametrize("title, says", [("x" * 101, "at most 100"), ("a <b>", "< or >"), ("  ", "a title")])
@@ -190,6 +230,24 @@ def test_the_list_shows_the_upload_and_it_can_be_cancelled(connected, google, pa
     expect(page.get_by_role("link", name="Karaoke on YouTube")).to_have_count(0)
 
 
+def test_the_list_shows_the_render_of_a_video_being_uploaded(connected, google, page, monkeypatch):
+    gate = threading.Event()
+
+    def render(d, bg, ass, inst, voc, out, *a, report, **k):
+        while not gate.wait(0.02):
+            report(0.25)
+        (d / out).write_bytes(b"rendered")
+
+    monkeypatch.setattr(media, "render_video", render)
+    open_dialog(page, connected)
+    tick(page, "Karaoke").uncheck()
+    send(page)
+    steps = page.locator("#now .track li")
+    expect(steps).to_have_text(["Rendering 25 %", "Uploading"])
+    gate.set()
+    expect(entries(page).get_by_role("link", name="With vocals on YouTube")).to_be_visible()
+
+
 def test_a_failure_is_shown_and_a_dropped_connection_takes_the_button_away(connected, google, page):
     from google.auth.exceptions import RefreshError
 
@@ -208,12 +266,14 @@ def test_the_button_comes_and_goes_with_the_connection(serve, google, page, conn
     expect(button(page, "Upload to YouTube")).to_have_count(0)
 
 
-def test_no_button_for_a_video_with_a_guide_vocal(connected, page):
-    job = connected.add(guide_vocal="0.2", title="Guided")
+def test_a_video_with_a_guide_vocal_can_be_uploaded_too(connected, google, page):
+    connected.add(guide_vocal="0.2", title="Guided")
     page.goto(connected.url + "/list")
-    expect(entries(page)).to_have_count(2)
-    expect(button(page, "Upload to YouTube")).to_have_count(1)
-    expect(entries(page).filter(has_text="Guided").get_by_role("button", name="Upload to YouTube")).to_have_count(0)
+    expect(button(page, "Upload to YouTube")).to_have_count(2)
+    entries(page).filter(has_text="Guided").get_by_role("button", name="Upload to YouTube").click()
+    send(page)
+    expect(entries(page).get_by_role("link", name="With vocals on YouTube")).to_be_visible()
+    assert [u["video"] for u in google.uploads] == [b"rendered", b"rendered"]
 
 
 def test_the_preview_does_not_take_an_upload_for_a_render(connected, google, page):

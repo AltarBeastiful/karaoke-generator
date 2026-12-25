@@ -73,6 +73,7 @@ input,textarea{font:inherit;color:var(--text);background:var(--surface);border:1
 #upload::backdrop{background:#000a}
 #upload-form{display:flex;flex-direction:column;gap:14px}
 #upload .row{justify-content:flex-end}
+#upload .check{margin-bottom:3px}#upload input:disabled{opacity:.4}
 
 /* the form */
 .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}

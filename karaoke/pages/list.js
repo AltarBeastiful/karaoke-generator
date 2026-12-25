@@ -243,7 +243,11 @@ const PHASES = {
 };
 function phases(j) {
   if (j.action === 'render') return ['rendering'];
-  if (j.action === 'upload') return ['uploading'];
+  if (j.action === 'upload') {
+    // each version is rendered if it has to be, then sent; only what follows the current step is known
+    const steps = ['decoding', 'separating', 'rendering', 'uploading'];
+    return steps.slice(j.stage ? steps.indexOf(j.stage) : steps.length - 1);
+  }
   if (j.action === 'align' && j.fixing) return ['fixing words'];
   if (j.action === 'align') return j.options.llm_review ? ['aligning', 'reviewing timing'] : ['aligning'];
   if (j.action === 'rebuild') return ['decoding', 'separating'];
@@ -299,7 +303,7 @@ function showElapsed() {
 setInterval(showElapsed, 1000);
 
 // ------------------------------------------------- uploading to YouTube
-const VERSIONS = {karaoke: 'Karaoke'};  // as the server names them
+const VERSIONS = {karaoke: 'Karaoke', with_vocals: 'With vocals'};  // as the server names them
 function uploadedLinks(to, j) {
   for (const [version, video] of Object.entries(j.youtube || {})) {
     const line = add(to, 'div', '', 'sm'), a = add(line, 'a', (VERSIONS[version] || version) + ' on YouTube');
@@ -321,9 +325,16 @@ function openUpload(j) {
   sayOfUpload('');
   $('upload-versions').replaceChildren();
   for (const [version, name] of Object.entries(VERSIONS)) {
-    const label = add($('upload-versions'), 'label', name + ' title', 'f'), input = add(label, 'input');
+    const group = add($('upload-versions'), 'div'), label = add(group, 'label', '', 'check');
+    const tick = add(label, 'input'), input = add(group, 'input');
+    label.append(name);
+    tick.type = 'checkbox';
+    tick.name = 'send-' + version;
+    tick.checked = true;
+    tick.onchange = () => { input.disabled = !tick.checked; };
     input.name = version;
     input.value = j.youtube_titles[version];
+    input.setAttribute('aria-label', name + ' title');
   }
   $('upload').showModal();
 }
@@ -334,8 +345,9 @@ $('upload-cancel').onclick = () => $('upload').close();
 $('upload-form').onsubmit = async e => {
   e.preventDefault();
   const form = e.target;
-  const versions = Object.keys(VERSIONS).map(name => ({name, title: form.elements[name].value.trim()}));
-  const wrong = versions.map(v => wrongTitle(v.title)).find(Boolean);
+  const versions = Object.keys(VERSIONS).filter(name => form.elements['send-' + name].checked)
+    .map(name => ({name, title: form.elements[name].value.trim()}));
+  const wrong = versions.length ? versions.map(v => wrongTitle(v.title)).find(Boolean) : 'Tick at least one version.';
   sayOfUpload(wrong || '');
   if (wrong) return;
   const send = e.submitter;
@@ -387,8 +399,7 @@ function finished(ul, j) {
   uploadedLinks(title, j);
   const acts = add(row, 'div', '', 'acts');
   links(acts, j);
-  // a video with a guide vocal is not the Karaoke version, and cannot be uploaded yet
-  if (connected && j.files['karaoke.mp4'] && !j.options.guide_vocal)
+  if (connected && j.files['karaoke.mp4'])
     button(acts, j, 'upload', 'Upload to YouTube').onclick = () => openUpload(j);
   if (j.status === 'cancelled') deleteButton(acts, j);
   more(li, acts, j);

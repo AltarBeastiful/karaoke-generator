@@ -31,6 +31,7 @@ MIX = "mix.wav"  # the two stems as one track, for the editor: made on demand, c
 STEM_KEY = "stems.key"  # names the shared cache entry the karaoke's stems came from
 STEM_KEYS = "stems.used"  # every entry it has had tracks from, one to a line: see note_stem_key
 NEW = "new"  # where separating again makes what will replace the tracks and the video
+FOR_UPLOAD = "upload"  # the folder of a video rendered to be uploaded, not to be kept
 RUN = "run"  # the actions: the whole pipeline,
 RENDER = "render"  # the video again after a timing edit,
 REBUILD = "rebuild"  # bringing the stems back,
@@ -161,7 +162,8 @@ class JobStore:
                     self.delete(job["id"])
                 else:
                     (d / DECODED).unlink(missing_ok=True)
-                    shutil.rmtree(d / NEW, ignore_errors=True)  # left by a server that stopped
+                    for temporary in (NEW, FOR_UPLOAD):  # left by a server that stopped
+                        shutil.rmtree(d / temporary, ignore_errors=True)
             self._make_room()
 
     # ------------------------------------------------------------- cache
