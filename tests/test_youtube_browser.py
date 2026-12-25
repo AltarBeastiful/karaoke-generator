@@ -71,6 +71,15 @@ def test_connecting_from_the_list_and_disconnecting(serve, google, page, monkeyp
     assert app.http.get("/youtube").json()["connected"] is False
 
 
+def test_connect_youtube_is_beside_new_karaoke(serve, google, page):
+    app = serve()
+    page.goto(app.url + "/list")
+    connect, new = button(page, "Connect YouTube"), page.get_by_role("link", name="New karaoke")
+    expect(connect).to_be_visible()
+    a, b = connect.bounding_box(), new.bounding_box()
+    assert abs(a["y"] + a["height"] / 2 - b["y"] - b["height"] / 2) < 1 and a["x"] + a["width"] < b["x"]
+
+
 def test_refusing_leaves_a_plain_message_and_nothing_connected(serve, google, page):
     app = serve()
     stand_in_consent_page(page, app)
