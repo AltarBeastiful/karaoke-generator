@@ -27,7 +27,6 @@ The numbers are those of the 2026-12-25 review; 1 is done and 5 is deferred belo
 
 ## Waiting on the owner
 
-- [YouTube setup](youtube-upload/issues/01-google-setup.md): finish Google's branding page and publish the app, then [one Private test upload](youtube-upload/issues/03-upload-karaoke-version.md).
 - Real-song checks: [Align again on a badly aligned song](editor-realign/issues/09-try-on-a-badly-aligned-song.md), [long held notes](video-style/issues/01-held-words.md), marking words while listening on a phone.
 - [AI review on the server](karaoke-library/issues/01-ai-review-on-server.md): the hand check is still unticked.
 - Decide: if a Modal call fails, should the server separate with Fast instead of High quality on its own processor?
