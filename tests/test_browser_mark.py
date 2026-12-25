@@ -103,7 +103,7 @@ def test_a_phone_has_a_large_mark_button_with_no_key(serve, phone, mode):
     expect(phone.locator("kbd:visible")).to_have_count(0)
     playing_at(phone, 5.2)
     size = button(phone, "Mark").bounding_box()
-    assert size["height"] >= 52 and size["width"] >= 90
+    assert size["height"] >= 52 and size["width"] >= 70
     button(phone, "Mark").tap()
     expect(told(phone)).to_have_text("Marked “there”")
     seen = told(phone).bounding_box()
@@ -199,25 +199,124 @@ def test_a_mark_made_while_a_render_runs_is_stored(serve, page):
     assert stored(app) == ["there"]
 
 
-def test_a_mark_made_while_a_save_is_on_its_way_is_stored_after_it(serve, page):
-    app = serve()
+def mark_elsewhere(app, mark=(), unmark=()):
+    """Set and take off marks as another device would."""
+    doc = app.http.get(f"/jobs/{app.job}/timing").json()
+    words = [w["text"] for line in doc["lines"] for w in line["words"]]
+    named = lambda texts: [[words.index(t), t] for t in texts]
+    r = app.http.put(f"/jobs/{app.job}/marks", json={"mark": named(mark), "unmark": named(unmark)})
+    assert r.status_code == 204, r.text
+
+
+def hold_saves(page):
     held = []
     page.route("**/timing*", lambda route: held.append(route) if route.request.method == "PUT" else route.continue_())
+    return held
+
+
+def arrives(page, held):
+    for _ in range(200):
+        if held:
+            return
+        page.wait_for_timeout(20)
+    assert held
+
+
+def test_a_mark_made_while_a_save_is_on_its_way_is_stored_at_once_and_stays(serve, page):
+    app = serve()
+    held = hold_saves(page)
     edit(page, app)
+    word(page, "there").click()
+    press(page, "w")
+    shows_stored(page, app, "there")
+    press(page, "Control+ArrowRight")  # which clears the mark, for the save to store
+    button(page, "Save").click()
+    arrives(page, held)
+    page.evaluate("au.pause()")
+    press(page, "w")  # marked again, before the save has arrived
+    word(page, "me").click()
+    press(page, "w")
+    shows_stored(page, app, "there", "me")  # without waiting for it
+    held[0].continue_()
+    expect(page.locator("#status")).to_contain_text("New video ready")
+    shows_stored(page, app, "there", "me")
+
+
+def test_a_mark_made_while_new_lyrics_are_being_saved_is_stored_after_them(serve, page):
+    app = serve()
+    held = hold_saves(page)
+    edit(page, app)
+    button(page, "Edit lyrics").click()
+    box = page.locator("#lyrics textarea")
+    box.fill("oh " + box.input_value())
+    page.locator("#lyrics-apply").click()
+    expect(page.locator("#status")).to_contain_text("Aligned again")
+    button(page, "Save").click()
+    arrives(page, held)
+    word(page, "there").click()
+    press(page, "w")
+    page.wait_for_timeout(300)
+    assert stored(app) == []  # the words' places change with this save
+    held[0].continue_()
+    shows_stored(page, app, "there")
+
+
+def test_a_save_leaves_alone_the_marks_set_and_taken_off_elsewhere(serve, page):
+    app = serve()
+    mark_elsewhere(app, ["hello"])
+    edit(page, app)
+    expect(marked(page)).to_have_text(["hello"])
+    word(page, "me").click()
+    press(page, "w")
+    shows_stored(page, app, "hello", "me")
+    mark_elsewhere(app, mark=["there"], unmark=["hello", "me"])
     word(page, "friend").click()
     press(page, "Control+ArrowRight")
     button(page, "Save").click()
-    for _ in range(200):
-        if held:
-            break
-        page.wait_for_timeout(20)
+    expect(page.locator("#status")).to_contain_text("New video ready")
+    assert stored(app) == ["there"]
+
+
+def test_a_page_stale_after_new_lyrics_does_not_mark_another_word_and_says_so(serve, page):
+    app = serve()
+    edit(page, app)
+    doc = app.http.get(f"/jobs/{app.job}/timing").json()
+    doc["lines"][1]["words"].insert(0, {"text": "oh", "start": 6.2, "end": 6.4})
+    assert app.http.put(f"/jobs/{app.job}/timing", json=doc).status_code == 202
+    word(page, "sing").click()
+    press(page, "w")
+    expect(page.locator("#status")).to_contain_text("Mark not saved: “sing”")
+    expect(page.locator("#status")).to_contain_text("Reload")
+    assert stored(app) == []
+    word(page, "there").click()  # still where it was: stored, though the other still is not
+    press(page, "w")
+    shows_stored(page, app, "there")
+    expect(page.locator("#status")).to_contain_text("Mark not saved: “sing”")
+
+
+def test_reverting_a_move_from_the_list_gives_the_mark_back(serve, page):
+    app = serve()
+    edit(page, app)
     word(page, "there").click()
+    press(page, "w")
+    press(page, "Control+ArrowRight")
+    page.evaluate("au.pause()")
+    expect(marked(page)).to_have_count(0)
+    button(page, "Revert there").click()
+    expect(marked(page)).to_have_text(["there"])
+    expect(total(page)).to_have_text("No unsaved changes")
+    button(page, "Undo").click()  # the move is back, and the word dealt with
+    expect(marked(page)).to_have_count(0)
+
+
+def test_reverting_keeps_a_mark_set_after_the_move(serve, page):
+    edit(page, serve())
+    word(page, "there").click()
+    press(page, "Control+ArrowRight")
     page.evaluate("au.pause()")
     press(page, "w")
+    button(page, "Revert there").click()
     expect(marked(page)).to_have_text(["there"])
-    assert stored(app) == []  # it waits
-    held[0].continue_()
-    shows_stored(page, app, "there")
 
 
 def test_the_person_is_told_when_a_mark_could_not_be_stored_and_the_next_one_tries_again(serve, page):
@@ -399,6 +498,73 @@ def test_with_nothing_to_check_enter_in_the_preview_is_left_alone(serve, page):
     expect(selected(page)).to_have_text("Select a word to fix its timing.")
 
 
+def preview_with_changes(serve, page):
+    """The preview with something to check and something to save."""
+    edit(page, serve(flagged_doc()))
+    word(page, "friend").click()
+    press(page, "Control+ArrowRight")
+    page.evaluate("au.pause()")
+    button(page, "← Back to preview").click()
+
+
+def test_enter_on_save_in_the_preview_saves(serve, page):
+    preview_with_changes(serve, page)
+    page.locator("#preview-save").focus()
+    press(page, "Enter")
+    expect(page.locator("#preview-status")).to_contain_text("New video ready")
+    expect(button(page, "Edit timing")).to_be_visible()  # still the preview
+
+
+def test_enter_on_discard_in_the_preview_discards(serve, page):
+    preview_with_changes(serve, page)
+    page.on("dialog", lambda d: d.accept())
+    page.locator("#preview-discard").focus()
+    press(page, "Enter")
+    expect(page.locator("#preview-discard")).to_be_hidden()
+    expect(button(page, "Edit timing")).to_be_visible()
+
+
+@pytest.mark.parametrize("focused, shown", [("Edit timing", None), ("Mark", "sing"), ("Next to check", "sing")])
+def test_enter_in_the_preview_with_a_button_focused(serve, page, focused, shown):
+    preview_with_changes(serve, page)
+    if focused == "Mark":
+        playing_at(page, 5.2)  # it can be focused only while the song plays, with no word selected
+        page.evaluate("document.getElementById('preview-save').blur()")
+    button(page, focused).focus()
+    expect(button(page, focused)).to_be_focused()
+    press(page, "Enter")
+    expect(button(page, "← Back to preview")).to_be_visible()
+    if shown:  # next to check, not what the button does
+        expect(selected(page)).to_contain_text(shown)
+        expect(marked(page)).to_have_count(0)
+    else:  # the button was pressed: the editor, on the word selected before
+        expect(selected(page)).to_contain_text("friend")
+
+
+@pytest.mark.parametrize("size", [(320, 568), (360, 640), (390, 844), (568, 320), (667, 375)],
+                         ids=["320", "360", "390", "568-sideways", "667-sideways"])
+def test_a_phones_mark_and_next_buttons_are_larger_than_its_other_bottom_buttons(serve, phone, size):
+    phone.set_viewport_size({"width": size[0], "height": size[1]})
+    edit(phone, serve(flagged_doc()))
+    sizes = phone.evaluate("""() => Object.fromEntries([...document.querySelectorAll('#actions button')].map(b => {
+        const r = b.getBoundingClientRect();
+        const seen = [r.top + 2, r.bottom - 2].every(y => b.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+        return [b.id, {width: r.width, height: r.height, left: r.left, right: r.right, bottom: r.bottom, seen,
+                       fits: b.scrollWidth <= b.clientWidth + 1}];
+    }))""")
+    large = [sizes.pop("mark-word"), sizes.pop("next")]
+    play = sizes.pop("play")  # large too
+    assert len(sizes) == 9
+    for one in large:
+        assert one["width"] >= 44 and one["height"] >= 44
+        for id, other in sizes.items():
+            assert one["width"] * one["height"] > 1.3 * other["width"] * other["height"], id
+    for id, b in (sizes | {"mark-word": large[0], "next": large[1], "play": play}).items():
+        assert b["left"] >= 0 and b["right"] <= size[0] and b["bottom"] <= size[1] and b["fits"] and b["seen"], id
+        if size[0] >= 360:
+            assert b["width"] >= 44 and b["height"] >= 44, id
+
+
 def test_next_to_check_is_beside_mark_in_both_views(serve, page):
     page.goto(serve(flagged_doc()).player)
     for view in ("preview", "editor"):
@@ -420,7 +586,7 @@ def test_a_phone_has_a_large_next_to_check_button_with_no_key(serve, phone, mode
     expect(button(phone, "Next to check")).to_be_enabled()
     expect(phone.locator("kbd:visible")).to_have_count(0)
     size = button(phone, "Next to check").bounding_box()
-    assert size["height"] >= 52 and size["width"] >= 90
+    assert size["height"] >= 52 and size["width"] >= 70
     mark = button(phone, "Mark").bounding_box()
     assert abs(size["y"] - mark["y"]) < 1 and 0 <= size["x"] - (mark["x"] + mark["width"]) < 12
     button(phone, "Next to check").tap()

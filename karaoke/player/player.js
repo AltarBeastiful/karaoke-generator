@@ -26,7 +26,7 @@ const $ = id => document.getElementById(id);
 // a phone, or a window as narrow as one; player.css has the same query
 const docked = matchMedia('(max-width:700px),(pointer:coarse)');
 // the buttons that then lie at the bottom of the screen, in this order, and under Save how it is going
-const DOCK = ['play', 'tap', 'tap-line', 'move-here', 'line-earlier', 'line-later', 'replay', 'mark', 'mark-word', 'next', 'undo', 'save', 'status'];
+const DOCK = ['play', 'tap', 'tap-line', 'move-here', 'line-earlier', 'line-later', 'replay', 'pin', 'undo', 'save', 'mark-word', 'next', 'status'];
 // and those of the panel and the timeline that a phone keeps among its tools
 const TUCKED = ['vocals', 'wave-switch', 'speeds'];
 // The only player. Two, one per stem, cannot be kept in step: putting them back is heard as
@@ -37,8 +37,7 @@ let doc;              // the timing document: edited in place and sent back whol
 let lines = [];       // per line, its words as below
 let words = [];       // {data: the doc's word, line, saved: fields() as last saved, span: preview, button: editor, fill: its text there}
                       // A word added by new lyrics has no `saved` until a save.
-                      // `marked`: a person wants to look at it again, or have the AI retime it. `kept`: that as stored, or
-                      // as set by hand since: what discard comes back to. The doc's word takes `marked` only when it is sent.
+                      // `marked` and `kept`: see "The marks" below.
 const slots = document.querySelectorAll('.l');  // the four line positions, top to bottom
 const runUps = document.querySelectorAll('.r');  // the run-up bar of each
 let flagged = new Set();  // keys of the words on the server's review list
@@ -48,7 +47,8 @@ let sungLine = -1;   // the line the list last followed the song to
 let history = [];     // unsaved edits, each a list of [word, its editable fields before the edit, was it as saved]
 const unwritten = new Map();  // marks set by hand that the server does not have yet: per word, set or taken back
 let writing = Promise.resolve();  // the requests that store them, one at a time
-let saveSent = writing;           // done once the save on its way has arrived: the words' places change with it
+let saveSent = writing;           // done once the last save that changed the words' places had arrived
+let setWhileSaving = null;        // while a save is on its way: the marks set by hand since it was asked for
 let inRender = [];    // those the render under way was saved with, to take back if it fails
 let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental at full speed
 let correction = 0.1;  // reaction time: a tap counts as this much earlier, in the listener's seconds
@@ -116,10 +116,10 @@ function settle() {
   for (const w of words) if (!differs(w)) Object.assign(w.data, w.saved);
 }
 // Put an edit, just made, on the undo history: its words with their fields as they were before it.
-// A word it has moved or pinned by hand has been dealt with and loses its mark, which undo gives back.
-// One only pushed out of the way keeps it.
-function remember(changes) {
-  const dealtWith = changes.filter(([w, before]) => w.marked && (isPinned(w) && !before.checked
+// A word it has moved or pinned by hand has been dealt with and loses its mark, which undo gives back, unless
+// `clears` is false. One only pushed out of the way keeps it.
+function remember(changes, clears = true) {
+  const dealtWith = changes.filter(([w, before]) => clears && w.marked && (isPinned(w) && !before.checked
     || w.data.start !== before.start && !w.data.flags?.includes('pushed'))).map(([w]) => w);
   for (const w of dealtWith) w.marked = false;
   history.push(Object.assign(changes.map(([w, before]) => [w, before, !differs(w, {...w.data, ...before})]),
@@ -137,10 +137,6 @@ function adoptServerEnd(w, end) {
   if (!endUnsaved(w)) w.data.end = end;
   w.serverEnd = end;
 }
-// the marks, put into the document before it is sent
-function marksIntoDoc() {
-  for (const w of words) w.data.marked = w.marked || undefined;
-}
 // what a save is about to send, and the note that it arrived
 function sending() {
   marksIntoDoc();
@@ -152,11 +148,12 @@ function markSaved(sent) {
   // the document carried these: only what was set since it went out is still to be written
   for (const [w, on] of sent.unwritten) if (unwritten.get(w) === on) unwritten.delete(w);
   [...sent.words].forEach(([w, {fields, end, marked}], i) => {
-    Object.assign(w, {saved: fields, serverEnd: end, serverAt: i, kept: unwritten.get(w) ?? marked,
+    Object.assign(w, {saved: fields, serverEnd: end, serverAt: i, kept: setWhileSaving?.get(w) ?? unwritten.get(w) ?? marked,
                       savedEnd: undefined, savedListed: undefined, wasListed: undefined, alignedEnd: undefined});
   });
   serverLines = lastSavedLines = sent.rows;
   savedLayout = sent.layout;
+  writeAgain(setWhileSaving);
 }
 
 const flagKeys = d => new Set((d.review || []).map(r => r.line + ':' + r.word));
@@ -164,7 +161,9 @@ const flagKeys = d => new Set((d.review || []).map(r => r.line + ':' + r.word));
 async function getJSON(url, options) {
   const r = await fetch(url, {cache: 'no-store', ...options});
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(body.detail || 'HTTP ' + r.status), {status: r.status});
+  if (!r.ok) {  // `refused`: see storeMarks
+    throw Object.assign(new Error(body.detail || 'HTTP ' + r.status), {status: r.status, refused: body.refused});
+  }
   return body;
 }
 
@@ -295,7 +294,7 @@ function switchLine(line) {
   const held = new Set();  // words marked now, or when switched away: the mark comes back with them
   const replaced = [];     // words whose edit made since the run goes: they are like no version
   // Fix marked took the mark off the words it moved: one switched away from where it put it has its mark again
-  const lent = new Set(), newlyLent = [];
+  const lent = new Set(), newlyMarked = [];
   for (const w of next.back) {
     const to = inVersion(versions.get(w), next.version);
     if (alike(w, w.data, to) && !!w.data.end_set === !!to.end_set) continue;
@@ -307,7 +306,7 @@ function switchLine(line) {
     if (alike(w, to, run) && !!to.end_set === !!run.end_set) home.add(w);
     else if (versions.fixed?.has(w)) {
       lent.add(w);
-      if (!w.marked) newlyLent.push(w);
+      if (!w.marked) newlyMarked.push(w);
     }
     changes.push([w, editableWithEnd(w)]);
     alignedEnds.set(w, w.alignedEnd);
@@ -317,7 +316,7 @@ function switchLine(line) {
   remember(changes);
   for (const w of held) if (home.has(w)) w.marked = true;
   for (const w of lent) w.marked = true;
-  Object.assign(history.at(-1), {alignedEnds, replaced: replaced.length > 0, lent: newlyLent,
+  Object.assign(history.at(-1), {alignedEnds, replaced: replaced.length > 0, newlyMarked,
                                  switched: {of: versions, to: next.version, words: new Set(next.back), home, held, lent}});
   if (replaced.length) {
     say(`Replaced your edit of ${replaced.map(w => w.data.text).join(', ')}. Undo brings it back.`);
@@ -385,11 +384,15 @@ function takeAligned(result, reloaded) {
   doc.realigned = true;  // for the save: see timing.settle_ends on the server
   flagged = flagKeys(result);
   words = [];
-  const changed = [];
+  const changed = [], cleared = [];
   lines = doc.lines.map((l, li) => l.words.map((data, wi) => {
-    const w = found[words.length] ?? newWord(data), old = before.get(w);
+    const w = found[words.length] ?? Object.assign(newWord(data), {marked: false, kept: false}), old = before.get(w);
     Object.assign(w, {data, wasListed: old?.listed, alignedEnd: data.end});
-    if (reloaded) w.marked = !!data.marked;  // as sent with the request: the page has only the stored marks
+    // a reloaded page has the stored marks: the result says only which the request, or Fix marked, changed
+    if (reloaded && data.marked !== undefined) {
+      if (w.marked && !data.marked) cleared.push(w);
+      w.marked = data.marked;
+    }
     place(w, li, wi);
     if (!old?.here || data.start !== old.start || data.end !== old.end || isFlagged(w) !== old.flagged) {
       changed.push([w, null, old?.asSaved ?? true]);
@@ -413,7 +416,7 @@ function takeAligned(result, reloaded) {
     if (last) last.versions = versions;
     return false;
   }
-  history.push(Object.assign(changed, {was, versions}));
+  history.push(Object.assign(changed, {was, versions, unmarked: cleared}));
   layOut();
   return true;
 }
@@ -529,9 +532,13 @@ const putBack = w => Object.assign(w.data, w.saved, {end: savedEnd(w)});
 // put words back as they were saved, as one edit
 function revert(back) {
   if (drag || aligning) return;  // one edit at a time
+  // what goes back is the move, so the mark it cleared comes back, as with undo
+  const regained = back.filter(w => !w.marked && history.some(action => action.unmarked?.includes(w)));
   const changes = back.map(w => [w, editableWithEnd(w)]);
   back.forEach(putBack);
-  remember(changes);
+  remember(changes, false);
+  for (const w of regained) w.marked = true;
+  history.at(-1).newlyMarked = regained;
   show();
 }
 
@@ -586,7 +593,7 @@ function showChanges() {
 
 // Why a button is off when there is nothing for it to do.
 const NOTHING = {
-  ...Object.fromEntries(['tap', 'tap-line', 'move-here', 'mark-word', 'mark', 'line-earlier', 'line-later', 'replay',
+  ...Object.fromEntries(['tap', 'tap-line', 'move-here', 'mark-word', 'pin', 'line-earlier', 'line-later', 'replay',
     'start-earlier', 'start-later', 'end-earlier', 'end-later'].map(id => [id, 'Select a word first'])),
   next: 'Nothing left to check',
   fix: 'Mark a word first',
@@ -611,7 +618,7 @@ function showWaiting(n) {
     [['save', 'preview-save'], busy && !!(n || renderFailed)],
     [['discard', 'preview-discard'], (aligning || saving) && !!n],
     [['undo'], aligning ? !!history.length : !!undoWaits()],
-    [['tap', 'tap-line', 'move-here', 'mark', 'line-earlier', 'line-later',
+    [['tap', 'tap-line', 'move-here', 'pin', 'line-earlier', 'line-later',
       'start-earlier', 'start-later', 'end-earlier', 'end-later'], word],
     [['mark-word'], aligning && !!(selected || !au.paused)],
   ]) {
@@ -710,8 +717,8 @@ function show() {
     hiddenWhenNarrow(left ? ` word${left === 1 ? '' : 's'} left` : ' left'), ' to check');
   // one button for both, as no pinned word is flagged: confirm a flagged word, or unpin a pinned one
   const pinned = !!selected && isPinned(selected);
-  $('mark').firstElementChild.textContent = pinned ? 'Unpin' : 'Pin';
-  $('mark').disabled = aligning || !selected;
+  $('pin').firstElementChild.textContent = pinned ? 'Unpin' : 'Pin';
+  $('pin').disabled = aligning || !selected;
   showMarkButton();
   $('next').disabled = !left;
   $('undo').disabled = aligning || !history.length || undoWaits();
@@ -1264,13 +1271,22 @@ function unflag(w) {
   Object.assign(w.data, {seen: true, flags: []});
 }
 
-function mark() {
+function pin() {
   if (!selected || aligning) return;
   const before = editable(selected);
   if (isPinned(selected)) selected.data.checked = undefined;
   else markChecked(selected);
   remember([[selected, before]]);
   show();
+}
+
+// The marks. Each word has `marked`, whether a person wants to look at it again or have the AI retime it, and
+// `kept`, that as stored or as set by hand since: what discard comes back to. A stored mark may be newer than the
+// page, set on another device, so the page says nothing of the marks it has not changed, and the server keeps them.
+
+// into the document, before it is sent: the marks this page set, took off, or cleared by moving the word
+function marksIntoDoc() {
+  for (const w of words) w.data.marked = w.marked !== w.kept || unwritten.has(w) ? w.marked : undefined;
 }
 
 // Paused, the Mark button takes back the mark of the selected word; playing, it only adds one.
@@ -1285,34 +1301,56 @@ function setMarked(marks, on) {
   for (const w of marks) {
     w.marked = w.kept = on;
     unwritten.set(w, on);
+    setWhileSaving?.set(w, on);
     // what a person sets stands: undoing an earlier edit does not change it
     for (const action of history) {
-      for (const list of ['unmarked', 'lent']) action[list] = action[list]?.filter(o => o !== w);
+      for (const list of ['unmarked', 'newlyMarked']) action[list] = action[list]?.filter(o => o !== w);
     }
   }
   storeMarks();
 }
 
-// Write the marks set by hand to the stored karaoke, after a save on its way. A word not saved yet has no place
-// there: the next save stores its mark. What fails is tried again with the next mark.
+// Write the marks set by hand to the stored karaoke, at once, or after a save that changes the words' places. A
+// word not saved yet has no place there: the next save stores its mark. What fails is tried again with the next
+// mark. Each word goes with its text, so that a page whose lyrics are no longer the stored ones marks no other.
 function storeMarks() {
   const after = saveSent;
   writing = writing.then(() => after).then(async () => {
-    const going = [...unwritten].filter(([w]) => w.serverAt !== undefined);
-    if (!going.length) return;
-    const places = on => going.filter(mark => mark[1] === on).map(([w]) => w.serverAt);
-    try {
-      await getJSON(C.marks, {method: 'PUT', keepalive: true, headers: {'Content-Type': 'application/json'},
-                              body: JSON.stringify({mark: places(true), unmark: places(false)})});
-      for (const [w, on] of going) if (unwritten.get(w) === on) unwritten.delete(w);
-      if ($('status').textContent.startsWith(NOT_MARKED)) say();
-    } catch (e) {
-      say(`${NOT_MARKED}: ${e.message}. It will be tried again.`);
+    let going = [...unwritten].filter(([w]) => w.serverAt !== undefined);
+    const gone = [];  // the words that are not where this page has them
+    while (going.length) {
+      const named = on => going.filter(mark => mark[1] === on).map(([w]) => [w.serverAt, w.data.text]);
+      try {
+        await getJSON(C.marks, {method: 'PUT', keepalive: true, headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({mark: named(true), unmark: named(false)})});
+        for (const [w, on] of going) if (unwritten.get(w) === on) unwritten.delete(w);
+        break;
+      } catch (e) {
+        const refused = going.filter(([w]) => e.refused?.includes(w.serverAt));
+        if (!refused.length) {
+          say(`${NOT_MARKED}: ${e.message}. It will be tried again.`);
+          return show();
+        }
+        gone.push(...refused.map(([w]) => `“${w.data.text}”`));
+        going = going.filter(mark => !refused.includes(mark));  // the others are stored all the same
+      }
     }
+    if (gone.length) {
+      say(`${NOT_MARKED}: ${gone.join(', ')} is not where it was, as the lyrics were changed elsewhere. Reload the page.`);
+    } else if ($('status').textContent.startsWith(NOT_MARKED)) say();
     show();
   });
 }
 const NOT_MARKED = 'Mark not saved';
+
+// A save may have arrived after a mark made while it was on its way, and undone it: write those once more.
+function writeAgain(marks) {
+  if (!marks?.size) return;
+  writing = writing.then(() => {
+    for (const [w, on] of marks) if (w.kept === on) unwritten.set(w, on);
+  });
+  storeMarks();
+}
 
 // what was marked, said for a few seconds
 let toldFor;
@@ -1406,11 +1444,11 @@ function push(w, side, clear) {
 }
 
 // Put a word's start at `t`, however far that is, pushing the words in its way: the edit, for the undo history.
-function startAt(w, t, pin = true) {
+function startAt(w, t, pinning = true) {
   const before = editable(w);
   // within the song, leaving room for the words on either side
   w.data.start = ms(Math.max(w.i * GAP, Math.min(t, doc.duration - (words.length - 1 - w.i) * GAP)));
-  (pin ? markChecked : unflag)(w);
+  (pinning ? markChecked : unflag)(w);
   return [[w, before], ...push(w, -1), ...push(w, 1)];
 }
 
@@ -1477,7 +1515,7 @@ function undo() {
     for (const [w, fields] of action) restore(w, fields);
   }
   for (const w of action.unmarked || []) w.marked = true;
-  for (const w of action.lent || []) w.marked = false;
+  for (const w of action.newlyMarked || []) w.marked = false;
   if (action.replaced) say();  // the edit is back
   show();
 }
@@ -1551,9 +1589,12 @@ async function save() {
   show();
   let going, before;  // what goes out, and what was saved until then
   let job;  // as it was before this save: its render may be cancelled before the page first asks about it
-  const marking = writing;  // marks on their way go first; those made from now on wait for this save
-  let arrived;
-  saveSent = new Promise(done => arrived = done);
+  const marking = writing;  // marks on their way go first
+  setWhileSaving = new Map();
+  // Marks made from now on are stored at once too, unless this save changes the words' places: then after it
+  let arrived = () => {};
+  const texts = list => JSON.stringify(list.map(w => w.data.text));
+  if (texts(words) !== texts(serverLines.flat())) saveSent = new Promise(done => arrived = done);
   try {
     await marking;
     await pullServerEnds();
@@ -1566,11 +1607,13 @@ async function save() {
     await getJSON(C.timing, {method: 'PUT', headers: {'Content-Type': 'application/json'},
                              body: JSON.stringify(doc)});
     markSaved(going);
+    setWhileSaving = null;
     arrived();
     keepDraft(null);  // text typed for an alignment that never came through is out of date
     history = history.filter(edit => !sent.has(edit));
     inRender = [...sent];
   } catch (e) {
+    setWhileSaving = null;
     arrived();
     say('Not saved: ' + e.message + '. Your changes are kept.');
     saving = false;
@@ -1714,6 +1757,7 @@ async function retime(asked, run) {
   show();
   let job;
   try {
+    await writing;  // a mark on its way is then stored, not a change to send along
     await pullServerEnds();  // an end of ours the server has since replaced must not pass for set by hand
     marksIntoDoc();
     job = await getJSON(C.align, {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -1786,14 +1830,13 @@ function takeFix(result, reloaded) {
   // with nothing moved there is nothing to take, and an earlier re-time's comparison stays. A reloaded page takes
   // the result all the same: it has the unsaved edits that were sent with the request
   const taken = (fixed || reloaded) && takeAligned(result, reloaded);
-  // a reloaded page does not know which were asked for: it has the stored marks
-  const moved = (reloaded ? words.filter(w => w.kept) : marks).filter(w => !unfixed.includes(w.i));
+  // a reloaded page does not know which words were asked for: takeAligned has taken the marks the result takes off
+  const moved = reloaded ? (taken ? history.at(-1).unmarked : []) : marks.filter(w => !unfixed.includes(w.i));
   if (taken) {
     history.at(-1).unmarked = moved;  // for undo
     history.at(-1).versions.fixed = new Set(moved);
   }
   for (const w of moved) w.marked = false;
-  for (const i of unfixed) words[i].marked = true;
   const n = unfixed.length;
   const left = `use Move here on ${n > 1 ? 'each' : 'it'}, then Align again`;
   const plural = k => `${k} marked word${k > 1 ? 's' : ''}`;
@@ -2062,7 +2105,7 @@ $('next').onclick = nextToCheck;
 $('prev-change').onclick = () => stepChange(-1);
 $('next-change').onclick = () => stepChange(1);
 $('replay').onclick = () => replay();
-$('mark').onclick = mark;
+$('pin').onclick = pin;
 $('undo').onclick = undo;
 $('save').onclick = $('preview-save').onclick = save;
 $('discard').onclick = $('preview-discard').onclick = discard;
@@ -2109,8 +2152,9 @@ addEventListener('keydown', e => {
   const marking = (e.key === 'w' || e.key === 'W') && !e.ctrlKey && !e.metaKey && !e.altKey;
   if (!document.body.classList.contains('edit')) {  // the preview has these two keys
     if (marking && !e.repeat) markWord();
-    // with nothing to check, Enter is left to what has the focus
-    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && words.some(toCheck)) {
+    // with nothing to check, or with one of these focused, Enter is left to what has the focus
+    const pressable = ['toggle', 'preview-save', 'preview-discard'].includes(e.target.id);
+    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && !pressable && words.some(toCheck)) {
       if (!e.repeat) nextToCheck();
       e.preventDefault();
       e.stopPropagation();
@@ -2148,7 +2192,7 @@ addEventListener('keydown', e => {
   } else if (e.key === 'l' || e.key === 'L') {
     if (!e.repeat) tapLine();
   } else if (e.key === 'p' || e.key === 'P') {
-    if (!e.repeat) mark();
+    if (!e.repeat) pin();
   } else if (marking) {
     if (!e.repeat) markWord();
   } else if (e.key === 'Enter') {

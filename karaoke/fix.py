@@ -149,7 +149,7 @@ def fix_marked(doc: dict, marked: list[int], vocals: np.ndarray, sr: int, llm,
             del moves[i]
     for i, start in moves.items():
         words[i].update(start=start, checked=True, flags=[])
-        words[i].pop("marked", None)  # dealt with
+        words[i]["marked"] = False  # dealt with: a save of this takes the mark off
     timing.refill_ends(words, [i in moves for i in range(len(words))], pauses, duration)
     doc["review"] = timing.review_list(doc["lines"])
     return doc, sorted(wanted - set(moves))

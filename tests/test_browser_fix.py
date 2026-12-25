@@ -4,7 +4,7 @@ from .test_browser import (  # noqa: F401  (the fixtures)
 )
 from .test_browser_align import cancel_button, shows
 from .test_browser_compare import names
-from .test_browser_mark import marked, shows_stored, stored
+from .test_browser_mark import mark_elsewhere, marked, shows_stored, stored
 from .test_fix_marked import ai  # noqa: F401  (the fixture)
 
 
@@ -186,6 +186,70 @@ def test_a_page_reloaded_while_it_runs_takes_the_result_and_marks_what_did_not_m
     shows(page, "there", 4.70)
     button(page, "Undo").click()
     expect(marked(page)).to_have_text(["there", "my"])
+
+
+def reload_while_it_runs(page, start):
+    with page.expect_response(lambda r: r.request.method == "POST" and "/align" in r.url):  # it has the request
+        start.click()
+    page.on("dialog", lambda d: d.accept())  # it warns before leaving
+
+
+def test_a_page_reloaded_while_it_runs_keeps_the_marks_changed_elsewhere_since(serve, page, ai):
+    app = serve()
+    edit(page, app)
+    mark(page, "there", "my")
+    shows_stored(page, app, "there", "my")
+    ai.fixes([1, 4.7])
+    ai.hold()
+    reload_while_it_runs(page, fix_button(page))
+    mark_elsewhere(app, mark=["me"], unmark=["my"])  # "me" was not asked for
+    page.reload()
+    button(page, "Edit timing").click()
+    ai.release()
+    expect(status(page)).to_contain_text("Fixed 1 of 2 marked words")
+    expect(marked(page)).to_have_text(["me"])
+    button(page, "Save").click()
+    expect(status(page)).to_contain_text("New video ready")
+    assert stored(app) == ["me"]
+
+
+def test_a_page_reloaded_while_it_aligns_again_keeps_the_marks_changed_elsewhere_since(serve, page):
+    app = serve()
+    edit(page, app)
+    mark(page, "there", "my")
+    shows_stored(page, app, "there", "my")
+    word(page, "hello").click()
+    press(page, "p")
+    app.aligner.gate.clear()
+    app.aligner.shift = 0.3
+    reload_while_it_runs(page, button(page, "Align again"))
+    mark_elsewhere(app, mark=["me"], unmark=["there"])
+    page.reload()
+    button(page, "Edit timing").click()
+    app.aligner.gate.set()
+    expect(status(page)).to_contain_text("Aligned again")
+    expect(marked(page)).to_have_text(["my", "me"])
+    button(page, "Save").click()
+    expect(status(page)).to_contain_text("New video ready")
+    assert stored(app) == ["my", "me"]
+
+
+def test_a_mark_cleared_before_aligning_again_stays_cleared_on_a_reloaded_page(serve, page):
+    app = serve()
+    edit(page, app)
+    mark(page, "there")
+    shows_stored(page, app, "there")
+    press(page, "p")  # pinned, which clears the mark until undone
+    app.aligner.gate.clear()
+    app.aligner.shift = 0.3
+    reload_while_it_runs(page, button(page, "Align again"))
+    page.reload()
+    button(page, "Edit timing").click()
+    app.aligner.gate.set()
+    expect(status(page)).to_contain_text("Aligned again")
+    expect(marked(page)).to_have_count(0)
+    button(page, "Undo").click()
+    expect(marked(page)).to_have_text(["there"])
 
 
 def test_a_phone_has_the_button_above_the_lyrics(serve, phone, ai):

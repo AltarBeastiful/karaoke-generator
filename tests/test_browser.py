@@ -1312,8 +1312,10 @@ def test_edit_mode_fits_a_narrow_screen(serve, phone, size):
     player = box(phone.locator("#au"))
     for name in ACTIONS:
         b = box(button(phone, name))
-        assert b["height"] >= 44 and b["width"] >= 44, name
-        assert 0 <= b["left"] and b["right"] <= size[0] and b["bottom"] <= player["top"], name
+        # two rows of seven have room for 44 px only from 360 px
+        assert b["height"] >= 44 and b["width"] >= (44 if size[0] >= 360 else 40), name
+        assert 0 <= b["left"] and b["right"] <= size[0] and b["bottom"] <= size[1], name
+        assert b["bottom"] <= player["top"] or b["left"] >= player["right"], name  # sideways, two are beside it
     # at the end of the list, the last word is clear of the buttons
     phone.evaluate("scrollTo(0, document.body.scrollHeight)")
     assert box(word(phone, "word39"))["bottom"] <= box(button(phone, "Start word now"))["top"]

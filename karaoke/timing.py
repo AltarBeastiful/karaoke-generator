@@ -16,7 +16,8 @@ API (GET/PUT /jobs/{id}/timing) and rendering.  It is plain JSON:
 "checked" is optional: true once a person has retimed the word or marked it as right,
 which keeps it off the review list. "end_set" is optional: true once a person has set
 the word's end, which later saves then keep (see settle_ends). "marked" is optional: true while a person wants
-to look at the word again, or have the AI retime it.
+to look at the word again, or have the AI retime it. A document to be saved or re-timed need not carry it: see
+settle_marks.
 """
 from __future__ import annotations
 
@@ -124,6 +125,17 @@ def follow_words(changes: list[dict], doc: dict, stored: dict) -> list[dict]:
     return [c if c.get("words") is None else
             {**c, "words": [now[id(old_words[i])] for i in c["words"] if id(old_words[i]) in now]}
             for c in changes]
+
+
+def settle_marks(doc: dict, stored: dict) -> None:
+    """Settle which words of a document to be saved are marked, in place. It says so only of the marks whoever
+    sends it changed: "marked" true or false. Of any other word the stored mark stays, which may be newer than
+    the document: set from another device, or since its page was opened.
+    """
+    words = flat_words(doc["lines"])
+    for w, old in zip(words, earlier_selves(words, stored)):
+        if w.pop("marked", old is not None and old.get("marked")):
+            w["marked"] = True
 
 
 def settle_ends(doc, stored: dict, realigned: bool = False) -> None:

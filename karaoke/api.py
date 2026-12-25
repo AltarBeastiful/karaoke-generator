@@ -47,7 +47,7 @@ from typing import Callable
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from . import align, details, finder, media, pipeline, record, remote, review, separate, subtitles, timing, web
 from .jobs import ACTIVE, ALIGN, MIX, REBUILD, RENDER, RUN, SEPARATE, STEMS, JobStore
@@ -425,6 +425,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             realigned = isinstance(doc, dict) and bool(doc.get("realigned"))  # taken off by the check
             d, old, doc = editable_timing(job_id, doc)
             differ = timing.words_differ(doc, old)
+            timing.settle_marks(doc, old)
             doc["pauses"] = old.get("pauses", [])
             proposal = None
             if realigned:  # a run that failed or was cancelled leaves the earlier one's
@@ -439,9 +440,13 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             store.update(job_id, review=doc["review"], changes=doc["changes"])
             store.submit(job_id, RENDER, actions[RENDER])
 
-    def save_marks(job_id: str, body) -> None:
+    def save_marks(job_id: str, body) -> list[list]:
+        """Set and remove the marks asked for, all of them or, if a word is no longer where the request has it,
+        none. Returns those that are not where they were said to be."""
+        wrong = HTTPException(400, "send {\"mark\": [[place, text], …], \"unmark\": [[place, text], …]}: words by "
+                                   "their place in the song, counted from 0, and their text")
         if not isinstance(body, dict):
-            raise HTTPException(400, "send {\"mark\": [word, …], \"unmark\": [word, …]}")
+            raise wrong
         mark, unmark = body.get("mark", []), body.get("unmark", [])
         with store.lock:  # no render is waited for: it does not look at marks
             job_or_404(job_id)
@@ -450,15 +455,19 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                 raise HTTPException(409, "timing is not ready yet")
             doc = json.loads((d / "timing.json").read_text(encoding="utf-8"))
             words = timing.flat_words(doc["lines"])
-            if not all(isinstance(places, list) and all(type(i) is int and 0 <= i < len(words) for i in places)
-                       for places in (mark, unmark)):
-                raise HTTPException(400, "\"mark\" and \"unmark\" list words by their place in the song, "
-                                         "counted from 0")
-            for i in mark:
+            if not all(isinstance(named, list) and all(
+                    isinstance(w, list) and len(w) == 2 and type(w[0]) is int and 0 <= w[0] < len(words)
+                    and isinstance(w[1], str) for w in named) for named in (mark, unmark)):
+                raise wrong
+            gone = [w for w in mark + unmark if words[w[0]]["text"] != w[1]]
+            if gone:
+                return gone
+            for i, _ in mark:
                 words[i]["marked"] = True
-            for i in unmark:
+            for i, _ in unmark:
                 words[i].pop("marked", None)
             pipeline.write_timing(d, doc)
+        return []
 
     @app.put("/jobs/{job_id}/marks", status_code=204, dependencies=[Depends(auth)])
     async def put_marks(job_id: str, request: Request):
@@ -467,7 +476,11 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             body = await request.json()
         except ValueError as e:
             raise HTTPException(400, f"invalid marks: {e}") from None
-        await run_in_threadpool(save_marks, job_id, body)
+        if gone := await run_in_threadpool(save_marks, job_id, body):
+            said = ", ".join(f"\u201c{text}\u201d" for _, text in gone)
+            return JSONResponse({"detail": f"the lyrics were changed: {said} is not where it was",
+                                 "refused": [i for i, _ in gone]}, status_code=409)
+        return Response(status_code=204)
 
     @app.put("/jobs/{job_id}/timing", status_code=202, dependencies=[Depends(auth)])
     async def put_timing(job_id: str, request: Request):

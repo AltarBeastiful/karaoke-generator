@@ -256,8 +256,8 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
                 keep[i] |= {"end": old["end"], "end_set": True}
         elif saved is None:
             keep[i]["added"] = True
-        if old is not None and old.get("marked"):
-            keep[i]["marked"] = True
+        if old is not None and "marked" in old:  # a mark the request changed, or the whole of them
+            keep[i]["marked"] = old["marked"]
     vocals, sr = sf.read(job_dir / "vocals.wav", dtype="float32")
     pauses = vad.pauses(vocals, sr)
     aligned = aligner(vocals, sr, lines, pauses, report=lambda f: progress("aligning", f), pins=pins)
