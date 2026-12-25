@@ -80,8 +80,11 @@ def test_separating_again_gives_new_tracks_and_video_and_keeps_the_timing(client
     wait(client, job_id)
     before, lyrics = results(client, job_id), fetch(client, job_id, "lyrics_used.txt")
     old_mix = fetch(client, job_id, "mix.wav")
+    old_copy = client.data / "jobs" / job_id / "vocals.mp3"
+    old_copy.write_bytes(b"of the earlier vocals")
 
     j = redone(client, job_id, "kim")
+    assert not old_copy.exists()  # made again when next asked for
 
     assert (j["status"], j["action"], j["options"]["model"]) == ("done", "separate", "kim"), j["error"]
     after = results(client, job_id)
@@ -183,7 +186,7 @@ def test_the_preview_points_at_audio_the_browser_has_not_cached(client):
     before = client.get(f"/jobs/{job_id}/player").text
     redone(client, job_id, "kim")
     after = client.get(f"/jobs/{job_id}/player").text
-    for name in ("instrumental.wav", "mix.wav"):
+    for name in ("instrumental.wav", "mix.wav", "instrumental.mp3", "vocals.mp3"):
         assert f"{name}?v=htdemucs" in before and f"{name}?v=kim" in after
 
 
