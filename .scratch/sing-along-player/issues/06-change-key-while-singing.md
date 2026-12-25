@@ -7,6 +7,7 @@
 **Status:** ready-for-agent
 
 - [ ] Tempo and lyric timing do not change
+- [ ] The lyrics are shifted to match the pitch shifter's delay (about 0.12 s with Signalsmith Stretch, see ticket 01)
 - [ ] The key is there on another device
 - [ ] It survives a timing save, aligning again and separating again
 - [ ] Edit timing plays the original key

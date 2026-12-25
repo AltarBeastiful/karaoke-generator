@@ -76,4 +76,5 @@ The preview page becomes the sing-along player, on a laptop or a phone. It has a
 
 ## Further Notes
 
-- The main risk is the browser's pitch-shifting library: none has been tried. It is chosen first, on a real phone. If none runs smoothly and sounds acceptable there, hearing a key change right away has to be decided again.
+- The browser's pitch shifter is Signalsmith Stretch ([ticket 01](issues/01-choose-the-pitch-library.md)). It delays the sound by about 0.12 s, so the lyrics must be shifted to match.
+- The main risk left: it has not been tried on a phone. If it does not run smoothly there, hearing a key change right away has to be decided again.
