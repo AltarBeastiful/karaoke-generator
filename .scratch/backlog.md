@@ -8,15 +8,13 @@ Sizes are relative (S, M, L). Items without a spec need one before they are buil
 
 | # | Item | Size | Needs | Status |
 |---|---|---|---|---|
-| 1 | Fix the phone layout of the editor and get CI green | S | nothing | ready-for-agent |
 | 2 | Sing-along player: play in the browser with a vocal volume slider | M | nothing; design with 3 | needs-triage |
 | 3 | Transpose: change key in that player and in the rendered video | M | 2 | needs-triage |
 | 4 | Backing vocals on or off (a model that splits lead from backing; try models first) | L | nothing | needs-triage |
 | 6 | Duet parts in two colours | M | nothing | needs-triage |
 
-The numbers are those of the 2026-12-25 review; 5 is deferred below.
+The numbers are those of the 2026-12-25 review; 1 is done and 5 is deferred below.
 
-- **1:** CI has failed since 96b0b45 (2026-12-24). At 71595f0, 7 browser tests of the phone layout fail, mostly with the phone sideways or small. A wider font on CI may be the cause; not reproduced.
 - **2 and 3:** both change how audio is played, so design them together.
 
 ## Deferred
@@ -47,6 +45,7 @@ The numbers are those of the 2026-12-25 review; 5 is deferred below.
 
 ## Done
 
+- Phone layout of the editor fits a wide font, and CI is green again; the browser tests run in DejaVu, as CI does (ddea176)
 - Pipeline: decode, Demucs vocal separation, pause detection, forced alignment, timing rules, ASS subtitles, render (262d630)
 - Outputs: 1080p/720p MP4, optional guide vocal, stems, `.ass`, `timing.json` with a review list
 - Web API with upload form, job queue, stem cache, optional API key, rights confirmation
