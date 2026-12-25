@@ -78,7 +78,7 @@ Timing history:
 - The button sits in the timeline's bar, in a place reserved for it so that nothing moves when it appears. It does not overlay the track. It is an icon with an accessible name, in a colour no other control uses.
 - The tint is on the list entry, not on the word in the lyrics, which already has its underline for an unsaved change. With a stretch selected, the entry is that of the selected word.
 - Pin changed pins the words that are unsaved, not yet pinned, whose start or end differs from what was saved, and that a person's own edit moved. Words that only carry the "pushed" mark, only a re-time's move, only a version switch or only new lyrics are left.
-- Pinning holds a word's start. An end set by hand is already kept, so pinning a word changed only at its end also pins its start where it is.
+- Aligning again keeps an end set by hand only on a pinned word. So a word changed only at its end is pinned too, which also pins its start where it is.
 - On a phone, Pin changed goes with the Align again row, not among the buttons at the bottom.
 - No new view for comparing before and after aligning again: the existing version rows and previous/next change do that.
 - The history is kept by the server in the karaoke's own folder, and written in the save of the timing, under the same lock. The first save writes the stored timing as it was, then the new one; later saves add the new one. Each is a whole timing document, ordered, with its time.
