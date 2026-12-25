@@ -195,6 +195,7 @@ A GPU brings separation down to a few seconds. Re-rendering after a timing edit 
 pip install -e ".[dev]"        # no PyTorch needed for the unit tests
 playwright install chromium    # for the browser tests; without it they are skipped (never in CI)
 pytest
+# where DejaVu is installed (fonts-dejavu-core), the browser tests lay the pages out in it alone, as CI does
 # full pipeline on a real song (needs [ml], ffmpeg and the models):
 KARAOKE_E2E_AUDIO=song.mp3 KARAOKE_E2E_LYRICS=lyrics.txt pytest -m slow
 ```

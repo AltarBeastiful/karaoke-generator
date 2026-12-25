@@ -8,6 +8,7 @@ import os
 import re
 import threading
 import time
+from pathlib import Path
 from urllib.parse import quote
 
 import httpx
@@ -32,11 +33,28 @@ if not IN_CI:
 from playwright.sync_api import Error, expect, sync_playwright  # noqa: E402
 
 
+# The editor uses the device's own font, so how much fits on a screen depends on it. The tests lay the pages out in
+# DejaVu Sans, which is wide and is what CI has: what fits in it fits in a narrower font too.
+DEJAVU = Path("/usr/share/fonts/truetype/dejavu")
+
+
+def browser_environment(tmp: Path) -> dict:
+    """What the browser is started with: where DejaVu is installed, it is the only font the browser can find."""
+    if not (DEJAVU / "DejaVuSans.ttf").exists():
+        return dict(os.environ)
+    conf = tmp / "fonts.conf"
+    conf.write_text(f"<fontconfig><dir>{DEJAVU}</dir><cachedir>{tmp / 'cache'}</cachedir>"
+                    # whatever a page asks for, system-ui included, is the sans one and not the serif
+                    '<match target="pattern"><edit name="family" mode="prepend_first" binding="strong">'
+                    "<string>DejaVu Sans</string></edit></match></fontconfig>")
+    return {**os.environ, "FONTCONFIG_FILE": str(conf)}
+
+
 @pytest.fixture(scope="module")
-def browser():
+def browser(tmp_path_factory):
     with sync_playwright() as p:
         try:
-            b = p.chromium.launch()
+            b = p.chromium.launch(env=browser_environment(tmp_path_factory.mktemp("fonts")))
         except Error as e:
             if IN_CI:
                 raise
