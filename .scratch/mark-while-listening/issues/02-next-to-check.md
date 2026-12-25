@@ -6,13 +6,13 @@ to 31.
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Visits marked and flagged words together, from the selected word on, going round to the start of the song
-- [ ] Plays the word's line as **Replay line** does
-- [ ] Shows how many words are left to check
-- [ ] One **Next to check** button showing **Enter** replaces **Next flagged**, beside **Mark** in both views; large and without the hint on a phone
-- [ ] From the preview, the button and **Enter** open the editor on the word
-- [ ] Marked words still look different from flagged ones
-- [ ] The keyboard controls list the key
-- [ ] Browser tests cover these
+- [x] Visits marked and flagged words together, from the selected word on, going round to the start of the song
+- [x] Plays the word's line as **Replay line** does
+- [x] Shows how many words are left to check
+- [x] One **Next to check** button showing **Enter** replaces **Next flagged**, beside **Mark** in both views; large and without the hint on a phone
+- [x] From the preview, the button and **Enter** open the editor on the word
+- [x] Marked words still look different from flagged ones
+- [x] The keyboard controls list the key
+- [x] Browser tests cover these

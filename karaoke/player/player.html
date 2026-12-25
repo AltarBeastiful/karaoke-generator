@@ -44,7 +44,6 @@ __CSS__</style></head><body>
    <h2 id="h-check">To check</h2>
    <span id="flags"></span>
    <div class="buttons">
-    <button id="next" aria-keyshortcuts="Enter" disabled>Next flagged <kbd aria-hidden="true">Enter</kbd></button>
     <button id="mark" aria-keyshortcuts="P" disabled><span>Pin</span> <kbd aria-hidden="true">P</kbd></button>
    </div>
   </section>
@@ -56,7 +55,7 @@ __CSS__</style></head><body>
      <li><b>A passage far off</b> (more than half a second): select its first word, press <b>S</b> as you hear it start, then <b>Align again</b>.</li>
      <li><b>Mark every word that is still off</b>, and only those: play the song and press <b>W</b> or <b>Mark</b> as you hear one, without stopping (paused, they mark or unmark the selected word). A word you do not mark never moves; a word you mark is moved even if it was right, so Shift-click a stretch only when all of it is off.</li>
      <li>Press <b>Fix marked</b> and listen. Mark what is still off and press it <b>once more</b>. A third time seldom helps.</li>
-     <li><b>Still off, or not moved:</b> place the word yourself with <b>Move here</b> or <b>S</b>.</li>
+     <li><b>Still off, or not moved:</b> press <b>Enter</b> or <b>Next to check</b> to go through the marked and flagged words, and place each yourself with <b>Move here</b> or <b>S</b>.</li>
     </ol>
     <p>Dragging or nudging does not pin a word, so Align again may move it back. A line made worse can be switched back with the button on its left. Save when it sounds right.</p>
     <button popovertarget="fix-help" popovertargetaction="hide">Close</button>
@@ -87,6 +86,7 @@ __CSS__</style></head><body>
   <section id="timeline" aria-label="Timeline">
    <button id="play" aria-keyshortcuts="Space"><span>Play</span> <kbd aria-hidden="true">Space</kbd></button>
    <button id="mark-word" aria-keyshortcuts="W" disabled><span>Mark</span> <kbd aria-hidden="true">W</kbd></button>
+   <button id="next" aria-keyshortcuts="Enter" disabled>Next to check <kbd aria-hidden="true">Enter</kbd></button>
    <button id="replay" aria-label="Replay line" title="Replay line: play the selected word's line from 1 s before it" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.6M4 3.5v5.1h5.1"/></svg>Replay line</button>
    <span id="speeds" role="group" aria-label="Speed"><span aria-hidden="true">Speed</span><button data-rate="0.5" aria-pressed="false" title="Play at half speed">50%</button><button
     data-rate="0.75" aria-pressed="false" title="Play at three quarters of the speed">75%</button><button data-rate="1" aria-pressed="true" title="Play at full speed">100%</button></span>
@@ -131,7 +131,7 @@ __CSS__</style></head><body>
   <dt><kbd>Alt</kbd></dt><dd>Held with an arrow or a ◀ ▶ button, makes the step 10 ms</dd>
   <dt><kbd>P</kbd></dt><dd>Pin the selected word, so that aligning again keeps it, or unpin it</dd>
   <dt><kbd>W</kbd></dt><dd>While the song plays, mark the word just sung, in the preview too; while it is paused, mark or unmark the selected word. Shift-click a word to mark all from the selected one to it</dd>
-  <dt><kbd>Enter</kbd></dt><dd>Select the next flagged word</dd>
+  <dt><kbd>Enter</kbd></dt><dd>Go to the next marked or flagged word and play its line, in the preview too</dd>
   <dt><kbd>Ctrl Z</kbd></dt><dd>Undo</dd>
   <dt><kbd>?</kbd></dt><dd>Show this list</dd>
  </dl>

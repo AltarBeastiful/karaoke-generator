@@ -176,11 +176,11 @@ def test_unsure_words_are_flagged_and_old_flags_go(serve, page):
     app.aligner.flags = {2: ["split_across_pause"]}
     edit(page, app)
     align_again(page)
-    expect(flags_left(page)).to_have_text("3 flagged words left")  # "my", and two words now held into silence
+    expect(flags_left(page)).to_have_text("3 words left to check")  # "my", and two words now held into silence
     press(page, "Enter")
     expect(selected(page)).to_have_text("my: 5.10 s")
     button(page, "Undo").click()
-    expect(flags_left(page)).to_have_text("2 flagged words left")
+    expect(flags_left(page)).to_have_text("2 words left to check")
 
 
 def test_a_page_reloaded_while_it_runs_waits_and_shows_the_result(serve, page):
