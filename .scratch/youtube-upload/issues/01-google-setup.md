@@ -10,3 +10,11 @@
 - [ ] Consent screen set to "In production", asking for `youtube.upload` only
 - [ ] Client ID and secret are in the server's env file, not in the repository
 - [ ] The deploy notes give the steps, including what Google warned about or asked for
+
+## Comments
+
+2026-12-25: project `karaoke-generator` (`gold-contact-518812-i0`) created, YouTube Data API enabled,
+consent screen External with `youtube.upload` only, web client `karaoke-generator web` with both
+callback addresses. Google accepted the `sslip.io` address. Open: the env file and deploy, and
+publishing, which is greyed out until the Branding page is complete (probably needs a public home page
+and privacy policy, which the app does not have).

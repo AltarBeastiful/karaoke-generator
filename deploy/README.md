@@ -77,6 +77,30 @@ Do not set `ANTHROPIC_API_KEY`: it would be used instead of the token and billed
 Never put the token in the repository. When the review cannot run, the video is still made and
 the list says why.
 
+## YouTube upload
+
+The list's **Connect YouTube** needs a Google OAuth client. Set it up once, at
+<https://console.cloud.google.com>, signed in to the account that owns the channel:
+
+1. Create a project and enable **YouTube Data API v3**.
+2. Under **Google Auth Platform**, create the consent screen: audience **External** ("Internal" needs a
+   Google Workspace organisation), your address as support and developer contact, and accept the API
+   Services User Data Policy.
+3. Under **Data access**, add only `https://www.googleapis.com/auth/youtube.upload`. Google lists it as
+   sensitive.
+4. Under **Clients**, create a **Web application** client with the redirect URIs
+   `https://karaoke.130.110.243.27.sslip.io/youtube/callback` and
+   `http://localhost:8000/youtube/callback`. Google accepts the `sslip.io` address and adds `sslip.io` to
+   the authorised domains. Copy the secret from the dialog that follows.
+5. Add `KARAOKE_YOUTUBE_CLIENT_ID=<id>` and `KARAOKE_YOUTUBE_CLIENT_SECRET=<secret>` to
+   `~/karaoke-generator.env` on the server, and run `deploy/deploy.sh`.
+6. Under **Audience**, publish the app to **In production**: in "Testing" only listed test users can
+   connect, and the connection expires after 7 days. **Publish app** stays greyed out until the
+   **Branding** page is complete (Google's help names a home page and a privacy policy link). Unverified,
+   Google shows a warning page when you connect.
+
+Never put the client secret in the repository.
+
 ## Operations
 
 ```
