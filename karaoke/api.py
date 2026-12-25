@@ -48,7 +48,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, unquote
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -76,8 +76,14 @@ ALIGN_REQUEST = "align_request.json"  # what was asked to be aligned again, on d
 ALIGNMENT = "alignment.json"  # and the timing that proposes, until the next one
 ALIGNER_STARTS = "aligner_starts.json"  # where aligning and fixing put the words, for a save to tell hand moves by
 
-# what can be uploaded: name, what its title ends with, and how loud the vocals are in it
-VERSIONS = {"karaoke": ("Karaoke", 0.0), "with_vocals": ("With vocals", 1.0)}
+
+class Version(NamedTuple):
+    """A video a karaoke can be uploaded as."""
+    label: str  # what its title ends with
+    guide_vocal: float  # how loud the vocals are in it
+
+
+VERSIONS = {"karaoke": Version("Karaoke", 0.0), "with_vocals": Version("With vocals", 1.0)}
 VISIBILITIES = ("public", "private")
 MAX_TITLE = 100  # YouTube's limit; it also refuses < and >
 DESCRIPTION = "Karaoke video: sing along with the lyrics on screen."
@@ -92,11 +98,11 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                fetch_lyrics: Callable | None = None,
                clean_every: float = 3600, rebuild: Runner | None = None,
                separator: separate.Separator | None = None, modal_function=None,
-               better: bool | None = None, aligner: Callable | None = None, youtube=None) -> FastAPI:
+               better: bool | None = None, aligner: Callable | None = None, google=None) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
     store = JobStore(data, failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")),
                      max_bytes=float(os.environ.get("KARAOKE_STORAGE_GB", "40")) * 1e9)
-    google = youtube or yt.from_env()
+    google = google or yt.from_env()
     channel = yt.Channel(data, google) if google else None
 
     if function := modal_function or remote.from_env():
@@ -158,10 +164,12 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         pipeline.write_json(d / ALIGNMENT, doc)
 
     def video_of(job_id, d, name, progress) -> Path:
-        """The video to upload as this version: the karaoke's own if it sounds like it, or else one
-        rendered for the upload, after making cleared tracks again."""
-        guide_vocal = VERSIONS[name][1]
-        if pipeline.Options.load(d).guide_vocal == guide_vocal:
+        """The video to upload as this version: the karaoke's own if it sounds like it and shows the timing
+        as saved, or else one rendered for the upload, after making cleared tracks again."""
+        guide_vocal = VERSIONS[name].guide_vocal
+        # a timing saved after the video was made: its re-render failed or was cancelled
+        behind = (d / "timing.json").stat().st_mtime > (d / "karaoke.mp4").stat().st_mtime
+        if not behind and pipeline.Options.load(d).guide_vocal == guide_vocal:
             return d / "karaoke.mp4"
         if not all((d / stem).exists() for stem in STEMS):
             actions[REBUILD](job_id, d, progress)
@@ -169,24 +177,29 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
 
     def upload(job_id, d, progress):
         if not channel:
-            raise yt.UploadError("uploading to YouTube is not set up on this server")
+            raise yt.UploadError(yt.NOT_SET_UP)
         made = (d / "karaoke.mp4").stat().st_mtime  # which making of the video this is
         asked = store.get(job_id)["upload_request"]
         while asked["versions"]:
             version, *rest = asked["versions"]
             shutil.rmtree(d / FOR_UPLOAD, ignore_errors=True)  # left by a server that stopped
             try:
-                video = video_of(job_id, d, version["name"], progress)
+                try:
+                    video = video_of(job_id, d, version["name"], progress)
+                except Exception as e:  # ours, not Google's: it holds no secret, so it is told and logged
+                    label = VERSIONS[version["name"]].label
+                    logging.getLogger(__name__).exception("job %s: could not make the %s video", job_id, label)
+                    raise yt.UploadError(f"could not make the {label} video: {type(e).__name__}: {e}") from None
                 progress("uploading", 0.0)
                 link = channel.upload(video, version["title"], DESCRIPTION, asked["visibility"],
                                       lambda done: progress("uploading", done))
                 # one write, with nothing that can be cancelled before it: what YouTube has is never sent twice
-                record = {"link": link, "title": version["title"], "visibility": asked["visibility"],
-                          "time": time.time(), "made": made}
+                sent = {"link": link, "title": version["title"], "visibility": asked["visibility"],
+                        "time": time.time(), "made": made}
                 asked = {**asked, "versions": rest}
                 with store.lock:
                     records = store.get(job_id).get("youtube") or {}
-                    store.update(job_id, youtube={**records, version["name"]: record}, upload_request=asked)
+                    store.update(job_id, youtube={**records, version["name"]: sent}, upload_request=asked)
             finally:
                 shutil.rmtree(d / FOR_UPLOAD, ignore_errors=True)
 
@@ -259,7 +272,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         if out["youtube"] and video.exists():  # out of date: the video has been made again since it was uploaded
             made = video.stat().st_mtime
             out["youtube"] = {name: {**sent, "outdated": sent["made"] != made} for name, sent in out["youtube"].items()}
-        out["youtube_titles"] = {name: default_title(job, suffix) for name, (suffix, _) in VERSIONS.items()}
+        out["youtube_titles"] = {name: default_title(job, v.label) for name, v in VERSIONS.items()}
+        uploading = job.get("action") == UPLOAD and job["status"] in ACTIVE
+        left = job["upload_request"]["versions"] if uploading else []
+        out["uploading_version"] = left[0]["name"] if left else None
         out["position"] = store.position(job["id"])
         running = job["status"] == "running"
         out["started"] = job.get("started") if running else None
@@ -438,7 +454,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
 
     def set_up() -> yt.Channel:
         if not channel:
-            raise HTTPException(409, "uploading to YouTube is not set up on this server")
+            raise HTTPException(409, yt.NOT_SET_UP)
         return channel
 
     @app.get("/youtube", dependencies=[Depends(auth)])
@@ -629,7 +645,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         return {"versions": asked, "visibility": visibility}
 
     def ask_to_upload(job_id: str, body) -> None:
-        youtube = set_up()
+        connection = set_up()
         asked = upload_request(body)
         with store.lock:  # as for a timing save: nothing else may be queued in between
             job = job_or_404(job_id)
@@ -637,7 +653,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                 raise HTTPException(409, "this karaoke is still running")
             if not (store.dir(job_id) / "karaoke.mp4").exists():
                 raise HTTPException(409, "this karaoke has no video to upload")
-            if not youtube.connected():
+            if not connection.connected():
                 raise HTTPException(409, yt.NOT_CONNECTED)
             store.update(job_id, upload_request=asked)
             store.submit(job_id, UPLOAD, actions[UPLOAD])

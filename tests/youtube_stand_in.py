@@ -9,6 +9,7 @@ TOKEN = "refresh-token-that-must-not-leak"
 class Google:
     def __init__(self, consent_page="https://accounts.google.test/consent"):
         self.consent_page = consent_page
+        self.token = TOKEN  # what the next exchange gives
         self.exchanged = []  # the codes Google was asked to exchange
         self.refuse = None  # set to an exception to have the exchange fail
         self.asked = None  # what the last consent address was made for
@@ -27,10 +28,10 @@ class Google:
         self.exchanged.append(code)
         if self.refuse:
             raise self.refuse
-        return TOKEN
+        return self.token
 
     def upload(self, refresh_token, path, title, description, visibility, progress):
-        assert refresh_token == TOKEN
+        assert refresh_token == self.token
         asked = {"video": Path(path).read_bytes(), "title": title, "description": description,
                  "visibility": visibility}
         self.attempts.append(asked)

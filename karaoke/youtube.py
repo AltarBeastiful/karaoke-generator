@@ -22,6 +22,7 @@ CONSENT_SECONDS = 600  # how long Google's page has to send the browser back
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 MUSIC = "10"  # YouTube's category
 CHUNK = 2 * 1024 * 1024  # of an upload; progress is told and a cancel is seen between two
+NOT_SET_UP = "uploading to YouTube is not set up on this server"
 NOT_CONNECTED = "YouTube is not connected: connect it, then upload again"
 
 
@@ -149,12 +150,21 @@ class Channel:
 
     def upload(self, path: Path, title: str, description: str, visibility: str,
                progress: Callable[[float], None]) -> str:
-        """`Google.upload` to the connected channel; why it failed is an `UploadError`."""
+        """`Google.upload` to the connected channel; why it failed is an `UploadError`. Disconnecting, or
+        connecting again, stops it at its next report of progress."""
         token = self.token()
         if not token:
             raise UploadError(NOT_CONNECTED)
+
+        def while_connected(done: float) -> None:
+            if self.token() != token:
+                raise UploadError("YouTube was disconnected during the upload")
+            progress(done)
+
         try:
-            return self.google.upload(token, path, title, description, visibility, progress)
+            return self.google.upload(token, path, title, description, visibility, while_connected)
+        except UploadError:
+            raise
         except Exception as e:  # only the kind: what Google or its libraries say may hold a secret
             logging.getLogger(__name__).warning("could not upload to YouTube: %s", type(e).__name__)
             from google.auth.exceptions import RefreshError

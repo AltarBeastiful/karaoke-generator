@@ -15,12 +15,12 @@ from .youtube_stand_in import Google
 
 @pytest.fixture
 def google(monkeypatch):
-    monkeypatch.setattr(App, "youtube", Google())
+    monkeypatch.setattr(App, "google", Google())
     # in place of ffmpeg, for the videos rendered to be uploaded
     monkeypatch.setattr(media, "make_background", lambda *a, **k: None)
     monkeypatch.setattr(media, "render_video", lambda d, bg, ass, inst, voc, out, *a, **k:
                         (d / out).write_bytes(b"rendered"))
-    return App.youtube
+    return App.google
 
 
 def stand_in_consent_page(page, app):
@@ -222,7 +222,7 @@ def test_the_list_shows_the_upload_and_it_can_be_cancelled(connected, google, pa
     send(page)
     now = page.locator("#now")
     expect(now.get_by_text("Uploading 50 %")).to_be_visible()
-    expect(now.get_by_text("uploading to YouTube")).to_be_visible()
+    expect(now.get_by_text("uploading Karaoke to YouTube")).to_be_visible()
     said = []
     page.on("dialog", lambda d: (said.append(d.message), d.accept()))
     now.get_by_role("button", name="Cancel").click()
@@ -245,6 +245,7 @@ def test_the_list_shows_the_render_of_a_video_being_uploaded(connected, google, 
     send(page)
     steps = page.locator("#now .track li")
     expect(steps).to_have_text(["Rendering 25 %", "Uploading"])
+    expect(page.locator("#now").get_by_text("uploading With vocals to YouTube")).to_be_visible()
     gate.set()
     expect(entries(page).get_by_role("link", name="With vocals on YouTube")).to_be_visible()
 

@@ -25,7 +25,7 @@ def serve(tmp_path, monkeypatch):
     clients = []
 
     def serve(google=None):
-        clients.append(TestClient(create_app(tmp_path, youtube=google)))
+        clients.append(TestClient(create_app(tmp_path, google=google)))
         return clients[-1].__enter__()
 
     yield serve

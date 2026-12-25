@@ -56,7 +56,8 @@ _Avoid_: Before and after (there are three), revision
 
 **Upload version**:
 One of the videos a karaoke can be uploaded to YouTube as, each its own video there: Karaoke (instrumental only) and With vocals (the vocals at full volume).
-_Avoid_: Version (alone, that is one of the three timings compared), track, variant
+Plain "version" is fine where the upload is clearly meant, as in the upload dialog, the API and its messages.
+_Avoid_: "Version" alone where it could be read as one of the three timings compared, track, variant
 
 **Unsaved change**:
 A word that was added or removed, or whose text, timing, or whether it was confirmed as right differs from what was last saved. A word counts once, however many times it was edited. When no word has changed, the same words divided otherwise into lines or sections count as one.

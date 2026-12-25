@@ -6,6 +6,7 @@ into the video the level of what it was given to mix: 0.10 is the instrumental a
 vocals at full volume.
 """
 import json
+import shutil
 import threading
 
 import numpy as np
@@ -26,8 +27,12 @@ INSTRUMENTAL, FULL = 0.10, 0.60
 
 
 class Levels(StandIn):
+    fail = None
+
     def __call__(self, song_wav, model, report=None):
         super().__call__(song_wav, model, report)
+        if self.fail:
+            raise RuntimeError(self.fail)
         return tuple(np.full((RATE, 2), level, dtype="float32") for level in (0.5, 0.1)) + (RATE,)
 
 
@@ -38,7 +43,7 @@ class Render:
 
     def __call__(self, d, background, ass, instrumental, vocals, out, duration, guide_vocal=0.0, report=None, **k):
         if self.fail == guide_vocal:
-            raise RuntimeError("secret words")
+            raise RuntimeError("render boom")
         level = sf.read(d / instrumental)[0][0, 0] + guide_vocal * sf.read(d / vocals)[0][0, 0]
         (d / out).write_text(json.dumps({"level": round(float(level), 2), "size": (d / background).read_text(),
                                          "lyrics": (d / ass).read_text(encoding="utf-8")}))
@@ -59,7 +64,7 @@ def serve(tmp_path, monkeypatch, google):
     clients = []
 
     def serve():
-        c = TestClient(create_app(tmp_path, separator=separator, better=True, youtube=google))
+        c = TestClient(create_app(tmp_path, separator=separator, better=True, google=google))
         clients.append(c.__enter__())
         c.separator, c.render, c.data = separator, render, tmp_path
         return c
@@ -163,11 +168,13 @@ def test_the_stored_video_needs_no_tracks(client, google):
     assert sent(google)["karaoke"]["level"] == INSTRUMENTAL and not client.separator.asked
 
 
-def test_a_version_that_fails_to_render_leaves_the_other_and_can_be_sent_alone(client, google):
+def test_a_version_that_fails_to_render_leaves_the_other_and_can_be_sent_alone(client, google, caplog):
     job_id = made(client)
     client.render.fail = 1.0
     j = uploaded(client, job_id)
-    assert j["upload_error"] == "RuntimeError" and list(j["youtube"]) == ["karaoke"]
+    assert j["upload_error"] == "could not make the With vocals video: RuntimeError: render boom"
+    assert list(j["youtube"]) == ["karaoke"]
+    assert "Traceback" in caplog.text and "render boom" in caplog.text
     assert nothing_left(client, job_id)
 
     client.render.fail = None
@@ -242,3 +249,33 @@ def test_the_clean_up_removes_what_a_stopped_upload_left(client):
     (d / "upload" / "karaoke.mp4").write_bytes(b"half")
     client.app.state.store.clean_up()
     assert nothing_left(client, job_id)
+
+
+def test_after_a_re_render_that_failed_both_versions_are_made_from_the_timing_as_saved(client, google):
+    job_id = made(client)
+    doc = client.get(f"/jobs/{job_id}/timing").json()
+    doc["lines"][0]["words"][0]["text"] = "Changed"
+    client.render.fail = 0.0
+    assert client.put(f"/jobs/{job_id}/timing", json=doc).status_code == 202
+    assert wait(client, job_id)["status"] == "failed"
+    client.render.fail = None
+    before = stored(client, job_id)
+
+    assert uploaded(client, job_id)["upload_error"] is None
+    videos = sent(google)
+    assert all("Changed" in v["lyrics"] for v in videos.values())
+    assert videos["karaoke"]["lyrics"] == videos["with_vocals"]["lyrics"]
+    assert {name: v["level"] for name, v in videos.items()} == {"karaoke": INSTRUMENTAL, "with_vocals": FULL}
+    assert stored(client, job_id) == before and nothing_left(client, job_id)
+
+
+def test_tracks_that_cannot_be_made_again_are_said_and_logged(client, google, caplog):
+    job_id = made(client)
+    for f in client.app.state.store.dir(job_id).glob("*.wav"):
+        f.unlink()
+    shutil.rmtree(client.data / "stems")
+    (client.data / "stems").mkdir()
+    client.separator.fail = "separation boom"
+    j = uploaded(client, job_id, ["with_vocals"])
+    assert j["upload_error"].startswith("could not make the With vocals video: ") and "separation boom" in j["upload_error"]
+    assert "separation boom" in caplog.text and not google.attempts

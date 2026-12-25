@@ -258,7 +258,13 @@ function phases(j) {
 }
 const KIND = {render: 'new timing', rebuild: 'rebuilding audio', separate: 'separating again', align: 'aligning again',
   upload: 'uploading to YouTube'};
-const byline = j => [j.options.artist, j.action === 'align' && j.fixing ? 'fixing marked words' : KIND[j.action]].filter(Boolean).join(' · ');
+function kind(j) {
+  if (j.action === 'align' && j.fixing) return 'fixing marked words';
+  // the version an upload is on; one still waiting has not started on any
+  if (j.status === 'running' && j.uploading_version) return 'uploading ' + VERSIONS[j.uploading_version] + ' to YouTube';
+  return KIND[j.action];
+}
+const byline = j => [j.options.artist, kind(j)].filter(Boolean).join(' · ');
 
 function running(box, j) {
   const li = add(add(box, 'ul'), 'li', '', 'entry');
@@ -319,13 +325,13 @@ function uploadedLinks(to, j) {
     }
   }
 }
-let uploading = null;  // the karaoke the dialog is about
+let dialogFor = null;  // the karaoke the dialog is about
 function sayOfUpload(text) {
   $('upload-msg').textContent = text;
   $('upload-msg').hidden = !text;
 }
 function openUpload(j) {
-  uploading = j;
+  dialogFor = j;
   $('upload-form').reset();  // Public every time
   sayOfUpload('');
   $('upload-versions').replaceChildren();
@@ -361,7 +367,7 @@ $('upload-form').onsubmit = async e => {
   const send = e.submitter;
   send.disabled = true;  // a second press would be refused: the karaoke is queued by then
   try {
-    const r = await fetch('jobs/' + uploading.id + '/youtube', {method: 'POST',
+    const r = await fetch('jobs/' + dialogFor.id + '/youtube', {method: 'POST',
       headers: {...headers(), 'Content-Type': 'application/json'},
       body: JSON.stringify({versions, visibility: form.elements.visibility.value})});
     if (!r.ok) return sayOfUpload('Could not upload: ' + (await r.json()).detail);

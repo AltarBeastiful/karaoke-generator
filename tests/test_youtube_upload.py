@@ -41,7 +41,7 @@ def serve(tmp_path, monkeypatch, google):
     clients = []
 
     def serve(youtube=google, render=rerender):
-        c = TestClient(create_app(tmp_path, run=run, rerender=render, youtube=youtube))
+        c = TestClient(create_app(tmp_path, run=run, rerender=render, google=youtube))
         clients.append(c.__enter__())
         c.data = tmp_path
         return c
@@ -201,10 +201,11 @@ def test_an_upload_shows_how_far_it_is(client, google):
     until(lambda: job(client, job_id)["fraction"] == 0.5)
     j = job(client, job_id)
     assert (j["status"], j["action"], j["stage"]) == ("running", "upload", "uploading")
+    assert j["uploading_version"] == "karaoke"
     refused(client, job_id, 409, "still running")
     assert client.delete(f"/jobs/{job_id}").status_code == 409
     google.gate.set()
-    wait(client, job_id)
+    assert wait(client, job_id)["uploading_version"] is None
 
 
 def test_an_upload_goes_ahead_of_songs_not_yet_started(client, google):
@@ -286,7 +287,10 @@ def test_a_connection_google_no_longer_accepts_is_dropped(client, google):
     assert client.get("/youtube").json()["connected"] is False
 
 
-def test_a_failed_re_render_stays_failed_after_an_upload(client, google):
+def test_a_failed_re_render_stays_failed_after_an_upload(client, google, monkeypatch):
+    # the upload renders the timing as saved, in place of ffmpeg
+    monkeypatch.setattr(media, "make_background", lambda *a, **k: None)
+    monkeypatch.setattr(media, "render_video", lambda d, bg, ass, inst, voc, out, *a, **k: (d / out).write_bytes(b"new"))
     job_id = made(client)
     client.put(f"/jobs/{job_id}/timing", json=client.get(f"/jobs/{job_id}/timing").json())
     wait(client, job_id)
@@ -294,6 +298,21 @@ def test_a_failed_re_render_stays_failed_after_an_upload(client, google):
     assert before[1]["status"] == "failed"
     j = uploaded(client, job_id)
     assert j["youtube"]["karaoke"] and left(client, job_id) == before
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_disconnecting_stops_the_video_being_sent(client, google, again):
+    job_id = made(client)
+    before = left(client, job_id)
+    held(client, google, job_id)
+    assert client.delete("/youtube").status_code == 200
+    if again:  # to what may be another channel
+        google.token += "-2"
+        connect(client)
+    j = wait(client, job_id)
+    assert j["upload_error"] == "YouTube was disconnected during the upload"
+    assert not google.uploads and not j["youtube"] and left(client, job_id) == before
+    assert client.get("/youtube").json()["connected"] is again
 
 
 # ------------------------------------------------------------------ restarts
@@ -402,7 +421,7 @@ def test_separating_again_marks_the_link_out_of_date_and_a_failed_one_does_not(t
     monkeypatch.setattr(media, "render_video", lambda d, bg, ass, inst, voc, out, *a, **k:
                         (d / out).write_bytes((d / inst).read_bytes()))
     separator = Loud()
-    with TestClient(create_app(tmp_path, separator=separator, better=True, youtube=google)) as client:
+    with TestClient(create_app(tmp_path, separator=separator, better=True, google=google)) as client:
         connect(client)
         job_id = made(client, model="htdemucs")
         uploaded(client, job_id)
