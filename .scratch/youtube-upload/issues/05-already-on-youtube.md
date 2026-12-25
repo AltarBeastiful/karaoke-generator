@@ -4,7 +4,7 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Saving a timing edit and separating again mark earlier links as out of date; a failed or cancelled render does not
 - [ ] The warning is shown per version already uploaded, and a new upload replaces its recorded link
