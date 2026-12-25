@@ -33,9 +33,24 @@ image = (
 app = modal.App(APP, image=image)
 
 
+def _writer(board: str):
+    """Writes the fraction done on the Dict `board`, for the server to show."""
+    written = modal.Dict.from_id(board)
+
+    def report(done: float) -> None:
+        try:
+            written["done"] = done
+        except Exception as e:  # never worth losing the separation for
+            print(f"could not report progress: {e}")
+
+    return report
+
+
 @app.function(name=FUNCTION, gpu=GPU, timeout=1800, retries=0, scaledown_window=10)
-def run(audio: bytes, model: str) -> dict:
-    """FLAC of the song in; FLAC of the vocals and of the instrumental out."""
+def run(audio: bytes, model: str, board: str | None = None) -> dict:
+    """FLAC of the song in; FLAC of the vocals and of the instrumental out.
+
+    `board` names a modal.Dict to write the fraction done to, as it goes."""
     import soundfile as sf
 
     from . import separate
@@ -45,7 +60,7 @@ def run(audio: bytes, model: str) -> dict:
         song = Path(tmp) / "song.wav"
         samples, sr = sf.read(io.BytesIO(audio), dtype="int16", always_2d=True)
         sf.write(song, samples, sr, subtype="PCM_16")
-        vocals, instrumental, rate = separate.run_model(song, model)
+        vocals, instrumental, rate = separate.run_model(song, model, board and _writer(board))
     vocals, instrumental = separate.rescaled(vocals, instrumental)  # FLAC would clip it
     out = {}
     for name, track in (("vocals", vocals), ("instrumental", instrumental)):

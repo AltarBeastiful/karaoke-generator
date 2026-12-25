@@ -12,7 +12,7 @@ import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
-from karaoke import media
+from karaoke import media, separate
 from karaoke.api import create_app
 
 from .test_api import wait
@@ -36,6 +36,8 @@ class FakeModal:
         self.hold = False  # the call stays unfinished
         self.spawned = threading.Event()
         self.cancelled = []
+        self.done = None  # the fraction the unfinished call has written
+        self.closed = 0
 
     def spawn(self, audio: bytes, model: str):
         if self.spawn_error:
@@ -52,6 +54,12 @@ class FakeModal:
         if self.error:
             raise self.error
         return {"vocals": flac(), "instrumental": flac()}
+
+    def progress(self):
+        return self.done
+
+    def close(self):
+        self.closed += 1
 
     def cancel(self, terminate_containers=False):
         self.cancelled.append(terminate_containers)
@@ -79,6 +87,32 @@ def test_the_better_models_run_on_modal(client, model):
     assert client.remote.asked == [model] and client.separator.asked == []
     assert separation(client, j)["where"] == "modal"
     assert j["separation_fallback"] is None
+
+
+def test_how_far_modal_is_shows_while_it_works(client):
+    client.remote.hold, client.remote.done = True, 0.4
+    job = submit(client, model="kim").json()
+    for _ in range(200):
+        seen = client.get(f"/jobs/{job['id']}").json()
+        if seen["fraction"] == 0.4:
+            break
+        time.sleep(0.05)
+    assert (seen["stage"], seen["fraction"]) == ("separating", 0.4)
+    client.remote.hold = False
+    assert wait(client, job["id"])["status"] == "done"
+    assert client.remote.closed == 1
+
+
+def test_the_chunks_done_are_counted_from_the_list_of_them():
+    class Network:
+        def _roformer_chunk_starts(self, length, size, step):
+            return list(range(0, length, step))
+
+    network, told = Network(), []
+    before = separate.chunk_counter(network, told.append)
+    for _ in network._roformer_chunk_starts(400, 200, 100):
+        before()
+    assert told == [0, 0.25, 0.5, 0.75]
 
 
 def test_the_current_model_stays_on_the_server(client):

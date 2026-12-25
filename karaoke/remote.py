@@ -32,7 +32,36 @@ class _Deployed:
     def spawn(self, audio: bytes, model: str):
         import modal  # here, so that everything else works without it
 
-        return modal.Function.from_name(APP, FUNCTION).spawn(audio, model)
+        # where the function writes how far it is, for as long as the call is followed
+        kept = modal.Dict.ephemeral()
+        board = kept.__enter__()
+        try:
+            call = modal.Function.from_name(APP, FUNCTION).spawn(audio, model, board.object_id)
+        except BaseException:
+            kept.__exit__(None, None, None)
+            raise
+        return _Call(call, board, kept)
+
+
+class _Call:
+    """A call under way: Modal's own, and the fraction done that it writes."""
+
+    def __init__(self, call, board, kept):
+        self.call, self.board, self.kept = call, board, kept
+        self.get, self.cancel = call.get, call.cancel
+
+    def progress(self) -> float | None:
+        try:
+            return self.board.get("done")
+        except Exception:  # only the percentage shown is lost
+            logging.getLogger(__name__).debug("could not read the progress from Modal", exc_info=True)
+            return None
+
+    def close(self) -> None:
+        try:
+            self.kept.__exit__(None, None, None)
+        except Exception:
+            logging.getLogger(__name__).debug("could not let go of the progress", exc_info=True)
 
 
 class OnModal:
@@ -43,7 +72,7 @@ class OnModal:
         if not separate.MODELS[model].roformer:
             return self.local(song_wav, model, report)
         try:
-            return separate.Separated(*self._there(song_wav, model), {"where": "modal"})
+            return separate.Separated(*self._there(song_wav, model, report), {"where": "modal"})
         except Exception as e:  # not a cancellation, which is no Exception
             logging.getLogger(__name__).warning("separation on Modal failed", exc_info=True)
             why = " ".join(f"{type(e).__name__}: {e}".split()).rstrip(":")[:200]
@@ -51,25 +80,27 @@ class OnModal:
         here = separate.Separated(*self.local(song_wav, model, report))
         return here._replace(origin={"where": "server", "fallback": why})
 
-    def _there(self, song_wav: Path, model: str):
+    def _there(self, song_wav: Path, model: str, report=None):
         audio, sr = sf.read(song_wav, dtype="int16", always_2d=True)
         packed = io.BytesIO()
         sf.write(packed, audio, sr, format="FLAC", subtype="PCM_16")  # lossless, and about half to send
         call = self.function.spawn(packed.getvalue(), model)
         try:
-            result = _wait(call)
+            result = _wait(call, report)
         except BaseException:  # cancelled, or lost track of: stop it, so that it is not paid for
             try:
                 call.cancel(terminate_containers=True)
             except Exception:
                 logging.getLogger(__name__).warning("could not cancel the call to Modal", exc_info=True)
             raise
+        finally:
+            call.close()
         (vocals, rate), (instrumental, _) = (sf.read(io.BytesIO(result[n]), dtype="float32", always_2d=True)
                                              for n in ("vocals", "instrumental"))
         return vocals, instrumental, rate
 
 
-def _wait(call):
+def _wait(call, report=None):
     deadline = time.monotonic() + GIVE_UP
     while True:
         cancel.check()
@@ -78,3 +109,6 @@ def _wait(call):
         except TimeoutError:  # the built-in one: no result yet
             if time.monotonic() > deadline:
                 raise TimeoutError(f"no result after {GIVE_UP / 60:.0f} minutes") from None
+        done = call.progress() if report else None
+        if done is not None:
+            report(done)

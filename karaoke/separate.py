@@ -14,6 +14,7 @@ song never runs a model again.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import os
 import shutil
@@ -182,8 +183,30 @@ def _audio_separator():
     return AudioSeparator(model_file_dir=str(models), output_dir=tempfile.gettempdir())
 
 
+def chunk_counter(network, report=None):
+    """What to call before each chunk: it stops a cancelled job, and reports how many chunks are done.
+
+    audio-separator lists the chunks' starts before it runs them, so their number is read from that."""
+    chunks, done = [], itertools.count()
+    listing = getattr(network, "_roformer_chunk_starts", None)
+    if listing:
+        def listed(*args, **kwargs):
+            chunks[:] = listing(*args, **kwargs)
+            return list(chunks)
+
+        network._roformer_chunk_starts = listed
+
+    def before(*_) -> None:
+        cancel.check()
+        k = next(done)
+        if report and chunks:
+            report(min(1.0, k / len(chunks)))
+
+    return before
+
+
 def _roformer(song_wav: Path, model: str, report=None) -> tuple[np.ndarray, np.ndarray, int]:
-    """audio-separator with its default settings. It gives no progress, so none is reported.
+    """audio-separator with its default settings. `report` is told the fraction of the chunks done.
 
     The model is loaded for each song and let go after, to give its gigabytes back."""
     audio, sr = sf.read(song_wav, dtype="float32", always_2d=True)
@@ -193,8 +216,8 @@ def _roformer(song_wav: Path, model: str, report=None) -> tuple[np.ndarray, np.n
     except SystemExit as e:  # how it gives up on a damaged model file: it would end the queue's thread
         raise RuntimeError(f"could not load the {model_name(model)} model") from e
     cancel.check()
-    # the network runs once per chunk of the song: the place to stop between them
-    hook = engine.model_instance.model_run.register_forward_pre_hook(lambda *_: cancel.check())
+    # the network runs once per chunk of the song: the place to stop between them, and to count them
+    hook = engine.model_instance.model_run.register_forward_pre_hook(chunk_counter(engine.model_instance, report))
     try:
         stems = {name.lower(): track for name, track in engine.separate_numpy(audio, sr).items()}
     finally:
