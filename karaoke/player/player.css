@@ -224,8 +224,10 @@ max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/
  #sing-time{font:600 14px system-ui;font-variant-numeric:tabular-nums}
  #sing label{display:flex;align-items:center;gap:8px;font:600 14px system-ui}
  #vocal-volume{width:140px} #vocal-percent{min-width:2.8em}
+ #full-screen{width:44px;height:44px;padding:0} #full-screen svg{display:block}
+ #full-screen[hidden]{display:none}
  /* too narrow for one row: the vocals get their own */
- @media (max-width:599px){ #sing{left:8px;width:calc(100% - 16px);bottom:8px} #sing label{width:100%} #vocal-volume{flex:1}
+ @media (max-width:599px){ #sing{left:8px;width:calc(100% - 16px);bottom:8px} #sing label{flex:1 1 calc(100% - 60px)} #vocal-volume{flex:1;min-width:0}
   body:not(.edit){padding-bottom:112px} }
  #tools [aria-pressed=true]{border-color:var(--hi)}
  #correction{font:inherit;padding:5px 6px;width:5em} #tap,#tap-line,#mark-word{touch-action:none}
