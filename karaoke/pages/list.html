@@ -17,4 +17,16 @@
 <div id="empty" hidden><p>No karaoke yet.</p><a class="btn primary" href="new">Make your first karaoke</a></div>
 <p id="usage" class="sm muted"></p>
 </main>
+<dialog id="upload" aria-labelledby="upload-name">
+<form id="upload-form" novalidate>
+<h2 id="upload-name">Upload to YouTube</h2>
+<div id="upload-versions" class="stack"></div>
+<fieldset><legend>Who can watch</legend><div class="seg">
+<label><input class="vh" type="radio" name="visibility" value="public" checked>Public</label>
+<label><input class="vh" type="radio" name="visibility" value="private">Private</label>
+</div></fieldset>
+<p id="upload-msg" class="sm bad" role="alert" hidden></p>
+<div class="row"><button id="upload-cancel" type="button">Cancel</button><button class="primary">Upload</button></div>
+</form>
+</dialog>
 <script>__JS__</script></body></html>

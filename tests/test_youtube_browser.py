@@ -91,3 +91,161 @@ def test_the_controls_fit_a_phone(serve, google, phone):
     phone.goto(app.url + "/list?youtube=failed")
     expect(button(phone, "Connect YouTube")).to_be_visible()
     assert phone.evaluate("document.documentElement.scrollWidth") <= 390
+
+
+# ------------------------------------------------------------------ uploading
+
+
+@pytest.fixture
+def connected(serve, google):
+    app = serve()
+    url = app.http.post("/youtube/connect").json()["url"]
+    state = parse_qs(urlsplit(url).query)["state"][0]
+    app.http.get("/youtube/callback", params={"state": state, "code": "c"})
+    assert app.http.get("/youtube").json()["connected"]
+    return app
+
+
+def dialog(page):
+    return page.get_by_role("dialog")
+
+
+def title_box(page):
+    return dialog(page).get_by_label("Karaoke title")
+
+
+def open_dialog(page, app):
+    page.goto(app.url + "/list")
+    button(page, "Upload to YouTube").click()
+    expect(dialog(page)).to_be_visible()
+
+
+def send(page):
+    dialog(page).get_by_role("button", name="Upload", exact=True).click()
+
+
+def test_uploading_from_the_list(connected, google, page):
+    open_dialog(page, connected)
+    expect(title_box(page)).to_have_value("song (Karaoke)")
+    expect(dialog(page).get_by_label("Public")).to_be_checked()
+    send(page)
+    expect(dialog(page)).to_be_hidden()
+    link = entries(page).get_by_role("link", name="Karaoke on YouTube")
+    expect(link).to_have_attribute("href", "https://youtu.be/video1")
+    expect(link).to_have_attribute("target", "_blank")
+    assert [(u["title"], u["visibility"]) for u in google.uploads] == [("song (Karaoke)", "public")]
+
+
+def test_the_title_and_private_can_be_chosen_and_public_is_offered_again(connected, google, page):
+    open_dialog(page, connected)
+    title_box(page).fill("Mine")
+    dialog(page).get_by_text("Private").click()
+    dialog(page).get_by_role("button", name="Cancel").click()
+    expect(dialog(page)).to_be_hidden()
+    assert not google.attempts
+
+    button(page, "Upload to YouTube").click()
+    expect(title_box(page)).to_have_value("song (Karaoke)")
+    expect(dialog(page).get_by_label("Public")).to_be_checked()
+    title_box(page).fill("Mine")
+    dialog(page).get_by_text("Private").click()
+    send(page)
+    expect(entries(page).get_by_text("private")).to_be_visible()
+    assert [(u["title"], u["visibility"]) for u in google.uploads] == [("Mine", "private")]
+
+
+@pytest.mark.parametrize("title, says", [("x" * 101, "at most 100"), ("a <b>", "< or >"), ("  ", "a title")])
+def test_a_title_youtube_would_refuse_is_caught_in_the_dialog(connected, google, page, title, says):
+    open_dialog(page, connected)
+    asked = []
+    page.on("request", lambda r: r.method == "POST" and asked.append(r.url))
+    title_box(page).fill(title)
+    send(page)
+    expect(dialog(page).get_by_role("alert")).to_contain_text(says)
+    assert not asked
+    title_box(page).fill("é" * 100)
+    send(page)
+    expect(dialog(page)).to_be_hidden()
+
+
+def test_a_refusal_by_the_server_is_shown_in_the_dialog(connected, page):
+    open_dialog(page, connected)
+    connected.http.delete("/youtube")
+    send(page)
+    expect(dialog(page).get_by_role("alert")).to_contain_text("not connected")
+
+
+def test_the_list_shows_the_upload_and_it_can_be_cancelled(connected, google, page):
+    google.gate.clear()
+    open_dialog(page, connected)
+    send(page)
+    now = page.locator("#now")
+    expect(now.get_by_text("Uploading 50 %")).to_be_visible()
+    expect(now.get_by_text("uploading to YouTube")).to_be_visible()
+    said = []
+    page.on("dialog", lambda d: (said.append(d.message), d.accept()))
+    now.get_by_role("button", name="Cancel").click()
+    expect(button(page, "Upload to YouTube")).to_be_visible()
+    assert "stays as it was" in said[0]
+    expect(page.get_by_role("link", name="Karaoke on YouTube")).to_have_count(0)
+
+
+def test_a_failure_is_shown_and_a_dropped_connection_takes_the_button_away(connected, google, page):
+    from google.auth.exceptions import RefreshError
+
+    google.fail = RefreshError("invalid_grant")
+    open_dialog(page, connected)
+    send(page)
+    expect(entries(page).get_by_text("Upload to YouTube failed: Google no longer accepts")).to_be_visible()
+    expect(button(page, "Connect YouTube")).to_be_visible()
+    expect(button(page, "Upload to YouTube")).to_have_count(0)
+
+
+def test_the_button_comes_and_goes_with_the_connection(serve, google, page, connected):
+    page.goto(connected.url + "/list")
+    expect(button(page, "Upload to YouTube")).to_be_visible()
+    button(page, "Disconnect").click()
+    expect(button(page, "Upload to YouTube")).to_have_count(0)
+
+
+def test_no_button_for_a_video_with_a_guide_vocal(connected, page):
+    job = connected.add(guide_vocal="0.2", title="Guided")
+    page.goto(connected.url + "/list")
+    expect(entries(page)).to_have_count(2)
+    expect(button(page, "Upload to YouTube")).to_have_count(1)
+    expect(entries(page).filter(has_text="Guided").get_by_role("button", name="Upload to YouTube")).to_have_count(0)
+
+
+def test_the_preview_does_not_take_an_upload_for_a_render(connected, google, page):
+    google.gate.clear()
+    connected.http.post(f"/jobs/{connected.job}/youtube",
+                        json={"versions": [{"name": "karaoke", "title": "T"}], "visibility": "public"})
+    page.goto(connected.player)
+    expect(page.get_by_text("Uploading to YouTube…").first).to_be_attached()
+    expect(page.get_by_text("Rendering the new video")).to_have_count(0)
+    google.gate.set()
+    expect(page.get_by_text("Uploading to YouTube…")).to_have_count(0)
+    expect(page.get_by_text("New video ready")).to_have_count(0)
+
+
+def test_the_preview_waits_for_an_upload_to_bring_back_cleared_tracks(connected, google, page):
+    google.gate.clear()
+    connected.http.post(f"/jobs/{connected.job}/youtube",
+                        json={"versions": [{"name": "karaoke", "title": "T"}], "visibility": "public"})
+    d = connected.store.dir(connected.job)
+    (d / "instrumental.wav").unlink()
+    (d / "vocals.wav").unlink()
+    page.goto(connected.player)
+    expect(page.get_by_text("The preview starts when it is done")).to_be_visible()
+    google.gate.set()
+    expect(page.locator("#toggle")).to_be_enabled()
+    assert (d / "instrumental.wav").exists()
+
+
+def test_the_dialog_and_links_fit_a_phone(connected, google, phone):
+    open_dialog(phone, connected)
+    box = dialog(phone).bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390
+    send(phone)
+    expect(phone.get_by_role("link", name="Karaoke on YouTube")).to_be_visible()
+    assert phone.evaluate("document.documentElement.scrollWidth") <= 390

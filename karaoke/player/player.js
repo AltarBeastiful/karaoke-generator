@@ -1539,11 +1539,12 @@ async function followRender(refused, before) {
       job = await getJSON(C.job);
       if (job.status !== 'queued' && job.status !== 'running') break;
       waited = true;
-      const task = percent(job) + (job.action === 'separate' ? 'Separating again…' : 'Rendering the new video…');
+      const task = percent(job) + (job.action === 'separate' ? 'Separating again…'
+        : job.action === 'upload' ? 'Uploading to YouTube…' : 'Rendering the new video…');
       tabTitle(task);
       // the status may be saying something else, as why a save was turned down: only progress is written over
       const said = $('status').textContent;
-      if (!said || /(Rendering the new video|Separating again)…$/.test(said)) say(task);
+      if (!said || /(Rendering the new video|Separating again|Uploading to YouTube)…$/.test(said)) say(task);
       before ??= job;
     } catch (e) {
       if (e.status && e.status < 500) {
@@ -1555,10 +1556,12 @@ async function followRender(refused, before) {
   }
   rendering = false;
   // cancelling puts back the outcome there was before, so the status alone does not tell
-  const turnedDownByAlign = before?.action === 'align';  // by aligning started elsewhere: there was no render
-  const cancelled = job.status === 'cancelled' || !!before && !turnedDownByAlign && job.cancelled_at !== before.cancelled_at;
+  const uploaded = before?.action === 'upload';
+  // by aligning or uploading started elsewhere: there was no render
+  const noRender = uploaded || before?.action === 'align';
+  const cancelled = job.status === 'cancelled' || !!before && !noRender && job.cancelled_at !== before.cancelled_at;
   renderFailed = cancelled || job.status !== 'done';
-  if (cancelled || !waited) tabTitle();
+  if (cancelled || !waited || uploaded) tabTitle();
   else tabDone(renderFailed ? '✗ Render failed' : '✓ Video ready');
   const again = job.action === 'separate';  // new tracks, not just a new video
   if (again && !renderFailed) {
@@ -1573,6 +1576,8 @@ async function followRender(refused, before) {
     say('Render failed: ' + job.error + '. Your changes are kept: save to try again.');
   } else if (refused) {
     say('Your changes are still not saved: you can save them now.');
+  } else if (uploaded) {
+    say('');
   } else {
     const link = Object.assign(document.createElement('a'), {href: C.video, textContent: 'Download video'});
     say('New video ready. ', link, stale ? ' Reload the page to update the preview.' : '');
@@ -2087,6 +2092,7 @@ async function rebuilt() {
     return false;
   };
   let before;  // the job as first seen with the rebuild not ended
+  let held = false;  // by an upload, during which cleared tracks are not rebuilt
   for (;;) {
     let job;
     try {
@@ -2096,6 +2102,18 @@ async function rebuilt() {
     }
     // cancelling puts back the outcome there was before, which may be an earlier rebuild's
     if (before && job && job.cancelled_at !== before.cancelled_at) return stopped('Rebuilding the audio was cancelled.');
+    if (job?.action === 'upload' && (job.status === 'queued' || job.status === 'running') &&
+        !job.files['instrumental.wav']) {
+      held = true;
+      info.textContent = percent(job) + 'Uploading to YouTube. The preview starts when it is done…';
+      await new Promise(done => setTimeout(done, 1000));
+      continue;
+    }
+    // opening the page again asks for the tracks the upload left cleared
+    if (held && job && !job.files['instrumental.wav']) {
+      location.reload();
+      return false;
+    }
     // separating again brings back tracks that were cleared, too
     const bringing = job && (job.action === 'rebuild' || job.action === 'separate' && !job.files['instrumental.wav']);
     if (job && !bringing) break;

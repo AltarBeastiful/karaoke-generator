@@ -1,0 +1,343 @@
+"""Uploading a karaoke's video, through the HTTP API with a stand-in for Google."""
+import json
+import threading
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from fastapi.testclient import TestClient
+
+from karaoke.api import create_app
+
+from .conftest import make_doc
+from .test_api import submit, wait
+from .test_queue import until
+from .youtube_stand_in import Google
+
+
+def run(job_id, d, progress):
+    progress("aligning")
+    (d / "instrumental.wav").write_bytes(b"RIFF")
+    (d / "vocals.wav").write_bytes(b"RIFF")
+    (d / "timing.json").write_text(json.dumps(make_doc()))
+    (d / "karaoke.mp4").write_bytes(b"the video")
+
+
+def rerender(job_id, d, progress):
+    raise RuntimeError("render boom")
+
+
+@pytest.fixture
+def google():
+    return Google()
+
+
+@pytest.fixture
+def serve(tmp_path, monkeypatch, google):
+    """A new app on the same data folder each time it is called, as after a restart."""
+    monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
+    clients = []
+
+    def serve(youtube=google):
+        c = TestClient(create_app(tmp_path, run=run, rerender=rerender, youtube=youtube))
+        clients.append(c.__enter__())
+        c.data = tmp_path
+        return c
+
+    yield serve
+    google.gate.set()
+    for c in clients:
+        c.__exit__(None, None, None)
+
+
+def connect(client):
+    url = client.post("/youtube/connect").json()["url"]
+    state = parse_qs(urlsplit(url).query)["state"][0]
+    client.get("/youtube/callback", params={"state": state, "code": "c"}, follow_redirects=False)
+    assert client.get("/youtube").json()["connected"]
+
+
+@pytest.fixture
+def client(serve):
+    c = serve()
+    connect(c)
+    return c
+
+
+def made(client, **extra):
+    j = wait(client, submit(client, **extra).json()["id"])
+    assert j["status"] == "done", j["error"]
+    return j["id"]
+
+
+def job(client, job_id):
+    return client.get(f"/jobs/{job_id}").json()
+
+
+def ask(client, job_id, title="Band - Song (Karaoke)", visibility="public", versions=None):
+    versions = [{"name": "karaoke", "title": title}] if versions is None else versions
+    return client.post(f"/jobs/{job_id}/youtube", json={"versions": versions, "visibility": visibility})
+
+
+def uploaded(client, job_id, **asked):
+    r = ask(client, job_id, **asked)
+    assert r.status_code == 202, r.text
+    return wait(client, job_id)
+
+
+def left(client, job_id):
+    """What an upload, however it ends, must leave as it was."""
+    d = client.app.state.store.dir(job_id)
+    j = job(client, job_id)
+    return ({p.name: p.read_bytes() for p in d.iterdir() if p.name != "job.json"},
+            {k: j[k] for k in ("status", "action", "error", "finished", "align_error")})
+
+
+@pytest.mark.parametrize("visibility", ["public", "private"])
+def test_the_stored_video_is_uploaded_and_recorded(client, google, visibility):
+    job_id = made(client)
+    before = left(client, job_id)
+    r = ask(client, job_id, title="My Title", visibility=visibility)
+    assert r.status_code == 202, r.text
+    assert r.json()["action"] == "upload"
+    j = wait(client, job_id)
+
+    (sent,) = google.uploads
+    assert (sent["video"], sent["title"], sent["visibility"]) == (b"the video", "My Title", visibility)
+    assert sent["description"]
+    record = j["youtube"]["karaoke"]
+    assert (record["link"], record["title"], record["visibility"]) == ("https://youtu.be/video1", "My Title", visibility)
+    video = client.app.state.store.dir(job_id) / "karaoke.mp4"
+    assert record["made"] == video.stat().st_mtime
+    assert abs(record["time"] - video.stat().st_mtime) < 60
+    assert j["upload_error"] is None
+    assert left(client, job_id) == before
+
+
+def refused(client, job_id, status, says, **asked):
+    r = ask(client, job_id, **asked)
+    assert r.status_code == status, r.text
+    assert says in r.json()["detail"]
+
+
+@pytest.mark.parametrize("asked", [
+    {"versions": []}, {"versions": ["karaoke"]}, {"versions": [{"name": "karaoke"}]},
+    {"versions": [{"name": "with_backing", "title": "T"}]},
+    {"versions": [{"name": "karaoke", "title": "a"}, {"name": "karaoke", "title": "b"}]},
+    {"visibility": "unlisted"},
+    {"title": "x" * 101}, {"title": "a < b"}, {"title": "a > b"}, {"title": "   "}, {"title": "\ud800"},
+])
+def test_a_request_youtube_would_not_take_is_refused(client, google, asked):
+    job_id = made(client)
+    if asked.get("title") == "\ud800":  # which only an escape can send
+        r = client.post(f"/jobs/{job_id}/youtube", content=json.dumps(
+            {"versions": [{"name": "karaoke", "title": "\ud800"}], "visibility": "public"}))
+        assert r.status_code == 400
+    else:
+        assert ask(client, job_id, **asked).status_code == 400
+    assert job(client, job_id)["action"] == "run" and not google.attempts
+
+
+def test_a_title_of_100_characters_is_taken(client, google):
+    uploaded(client, made(client), title="é" * 100)
+    assert google.uploads[0]["title"] == "é" * 100
+
+
+def test_what_cannot_be_uploaded_is_refused_with_the_reason(serve, google):
+    client = serve()
+    job_id = made(client)
+    refused(client, job_id, 409, "not connected")
+    connect(client)
+    refused(client, made(client, guide_vocal="0.2"), 409, "guide vocal")
+    refused(client, "0" * 16, 404, "no such karaoke")
+    (client.app.state.store.dir(job_id) / "karaoke.mp4").unlink()
+    refused(client, job_id, 409, "no video")
+    assert not google.attempts
+
+
+def test_without_youtube_set_up_uploading_is_refused(serve):
+    client = serve(None)
+    refused(client, made(client), 409, "not set up")
+
+
+def test_uploading_needs_the_key(client, google, monkeypatch):
+    job_id = made(client)
+    monkeypatch.setenv("KARAOKE_API_KEY", "s3cret")
+    client.cookies.clear()
+    assert ask(client, job_id).status_code == 401
+    assert not google.attempts
+
+
+@pytest.mark.parametrize("options, filename, offered", [
+    ({"artist": "Band", "title": "Song"}, "a.mp3", "Band - Song (Karaoke)"),
+    ({"artist": "", "title": "Song"}, "a.mp3", "Song (Karaoke)"),
+    ({"artist": "Band", "title": ""}, "my song.mp3", "my song (Karaoke)"),
+    ({"artist": "<3", "title": "A > B"}, "a.mp3", "3 - A B (Karaoke)"),
+    ({"artist": "", "title": ""}, "<>.mp3", "Untitled (Karaoke)"),
+    ({"artist": "", "title": ""}, None, "Untitled (Karaoke)"),
+    ({"artist": "", "title": "x" * 200}, "a.mp3", "x" * 90 + " (Karaoke)"),
+])
+def test_the_title_offered(client, options, filename, offered):
+    job_id = made(client)
+    store = client.app.state.store
+    store.update(job_id, options={**store.get(job_id)["options"], **options}, filename=filename)
+    assert job(client, job_id)["youtube_titles"] == {"karaoke": offered}
+
+
+# ------------------------------------------------------------------ in the queue
+
+
+def held(client, google, job_id):
+    google.gate.clear()
+    assert ask(client, job_id).status_code == 202
+    until(lambda: google.attempts)
+
+
+def test_an_upload_shows_how_far_it_is(client, google):
+    job_id = made(client)
+    held(client, google, job_id)
+    until(lambda: job(client, job_id)["fraction"] == 0.5)
+    j = job(client, job_id)
+    assert (j["status"], j["action"], j["stage"]) == ("running", "upload", "uploading")
+    refused(client, job_id, 409, "still running")
+    assert client.delete(f"/jobs/{job_id}").status_code == 409
+    google.gate.set()
+    wait(client, job_id)
+
+
+def test_an_upload_goes_ahead_of_songs_not_yet_started(client, google):
+    first, second = made(client), made(client)
+    held(client, google, first)
+    song = submit(client).json()["id"]
+    assert ask(client, second).status_code == 202
+    assert [job(client, j)["position"] for j in (second, song)] == [1, 2]
+    google.gate.set()
+    wait(client, song)
+
+
+@pytest.mark.parametrize("waiting", [False, True])
+def test_cancelling_leaves_the_karaoke_as_it_was(client, google, waiting):
+    other, job_id = made(client), made(client)
+    before = left(client, job_id)
+    if waiting:
+        held(client, google, other)
+        assert ask(client, job_id).status_code == 202
+    else:
+        held(client, google, job_id)
+    assert client.post(f"/jobs/{job_id}/cancel").status_code == 200
+    j = wait(client, job_id)
+    google.gate.set()
+    wait(client, other)
+    assert left(client, job_id) == before
+    assert not j["youtube"] and j["upload_error"] is None
+    assert len(google.uploads) == (1 if waiting else 0)
+
+
+def http_error(status, reason):
+    from googleapiclient.errors import HttpError
+    from httplib2 import Response
+
+    said = {"error": {"message": "secret words", "errors": [{"reason": reason, "message": "secret words"}]}}
+    return HttpError(Response({"status": status}), json.dumps(said).encode())
+
+
+def failures():
+    from google.auth.exceptions import RefreshError, TransportError
+
+    return [
+        (http_error(403, "quotaExceeded"), "daily limit"),
+        (http_error(400, "uploadLimitExceeded"), "daily limit"),
+        (http_error(403, "rateLimitExceeded"), "too often"),
+        (http_error(401, "youtubeSignupRequired"), "no YouTube channel"),
+        (http_error(401, "authError"), "connect YouTube again"),
+        (http_error(403, "forbidden"), "refused the upload (403 forbidden)"),
+        (ConnectionResetError("secret words"), "could not reach YouTube"),
+        (TransportError("secret words"), "could not reach YouTube"),
+        (RefreshError("secret words", retryable=True), "could not reach YouTube"),
+        (RuntimeError("secret words"), "could not upload to YouTube (RuntimeError)"),
+    ]
+
+
+@pytest.mark.parametrize("error, says", failures())
+def test_a_failure_is_said_in_plain_words_and_changes_nothing_else(client, google, caplog, error, says):
+    job_id = made(client)
+    before = left(client, job_id)
+    google.fail = error
+    j = uploaded(client, job_id)
+    assert says in j["upload_error"]
+    assert left(client, job_id) == before and not j["youtube"]
+    assert "secret words" not in json.dumps(client.app.state.store.get(job_id)) + caplog.text
+    assert client.get("/youtube").json()["connected"]
+
+    google.fail = None
+    j = uploaded(client, job_id)
+    assert j["upload_error"] is None and j["youtube"]["karaoke"]["link"]
+
+
+def test_a_connection_google_no_longer_accepts_is_dropped(client, google):
+    from google.auth.exceptions import RefreshError
+
+    job_id = made(client)
+    google.fail = RefreshError("invalid_grant: secret words")
+    j = uploaded(client, job_id)
+    assert "connect YouTube again" in j["upload_error"]
+    assert client.get("/youtube").json()["connected"] is False
+
+
+def test_a_failed_re_render_stays_failed_after_an_upload(client, google):
+    job_id = made(client)
+    client.put(f"/jobs/{job_id}/timing", json=client.get(f"/jobs/{job_id}/timing").json())
+    wait(client, job_id)
+    before = left(client, job_id)
+    assert before[1]["status"] == "failed"
+    j = uploaded(client, job_id)
+    assert j["youtube"]["karaoke"] and left(client, job_id) == before
+
+
+# ------------------------------------------------------------------ restarts
+
+
+def stop(client, google):
+    """End the app with its upload part-way, as if the process were gone."""
+    workers = [t for t in threading.enumerate() if t.name == "karaoke-worker"]
+    client.app.state.store.shutdown()
+    google.gate.set()
+    for t in workers:
+        t.join(5)
+
+
+def test_a_restart_finishes_an_interrupted_upload(serve, google):
+    client = serve()
+    connect(client)
+    job_id = made(client)
+    google.fail = SystemExit()  # nothing of the job is written once the worker is gone this way
+    held(client, google, job_id)
+    stop(client, google)
+    assert job(client, job_id)["status"] == "running"
+
+    google.fail = None
+    client = serve()
+    j = wait(client, job_id)
+    assert j["status"] == "done" and j["youtube"]["karaoke"]["link"]
+    assert len(google.uploads) == 1
+
+
+def test_a_restart_never_repeats_a_recorded_upload(serve, google):
+    client = serve()
+    connect(client)
+    job_id = made(client)
+    record = uploaded(client, job_id)["youtube"]
+    # the server stopped after recording the video, before the job was ended
+    store = client.app.state.store
+    store.update(job_id, status="running", action="upload",
+                 before_cancel={"status": "done", "action": "run", "error": None})
+
+    j = wait(serve(), job_id)
+    assert (j["status"], j["action"], j["youtube"]) == ("done", "run", record)
+    assert len(google.attempts) == 1
+
+
+def test_another_upload_keeps_the_earlier_link_when_it_fails(client, google):
+    job_id = made(client)
+    first = uploaded(client, job_id)["youtube"]
+    google.fail = RuntimeError("no")
+    assert uploaded(client, job_id)["youtube"] == first

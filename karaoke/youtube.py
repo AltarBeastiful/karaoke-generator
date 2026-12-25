@@ -14,10 +14,19 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import Callable
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 TOKEN_FILE = "youtube.json"  # in the data folder
 CONSENT_SECONDS = 600  # how long Google's page has to send the browser back
+TOKEN_URI = "https://oauth2.googleapis.com/token"
+MUSIC = "10"  # YouTube's category
+CHUNK = 2 * 1024 * 1024  # of an upload; progress is told and a cancel is seen between two
+NOT_CONNECTED = "YouTube is not connected: connect it, then upload again"
+
+
+class UploadError(Exception):
+    """Why a video is not on YouTube, in words for the owner."""
 
 
 class Google:
@@ -31,7 +40,7 @@ class Google:
 
         client = {"client_id": self.client_id, "client_secret": self.client_secret,
                   "auth_uri": "https://accounts.google.com/o/oauth2/auth",
-                  "token_uri": "https://oauth2.googleapis.com/token"}
+                  "token_uri": TOKEN_URI}
         return Flow.from_client_config({"web": client}, scopes=SCOPES, redirect_uri=redirect_uri, **options)
 
     def consent(self, redirect_uri: str, state: str) -> tuple[str, str]:
@@ -48,6 +57,31 @@ class Google:
         if not flow.credentials.refresh_token:
             raise RuntimeError("Google gave no refresh token")
         return flow.credentials.refresh_token
+
+    def upload(self, refresh_token: str, path: Path, title: str, description: str, visibility: str,
+               progress: Callable[[float], None]) -> str:
+        """Put the video at `path` on the channel and return its address. `progress` is told how much of it
+        has been sent, and may raise to give up; it is not called once YouTube has the whole video."""
+        from google.oauth2.credentials import Credentials
+        from googleapiclient.discovery import build
+        from googleapiclient.http import MediaFileUpload
+
+        owner = Credentials(None, refresh_token=refresh_token, token_uri=TOKEN_URI, client_id=self.client_id,
+                            client_secret=self.client_secret, scopes=SCOPES)
+        videos = build("youtube", "v3", credentials=owner, cache_discovery=False).videos()
+        media = MediaFileUpload(str(path), mimetype="video/mp4", chunksize=CHUNK, resumable=True)
+        try:
+            body = {"snippet": {"title": title, "description": description, "categoryId": MUSIC},
+                    "status": {"privacyStatus": visibility, "selfDeclaredMadeForKids": False}}
+            request = videos.insert(part="snippet,status", body=body, media_body=media)
+            answer = None
+            while answer is None:
+                sent, answer = request.next_chunk(num_retries=3)
+                if answer is None and sent:
+                    progress(sent.progress())
+            return "https://youtu.be/" + answer["id"]
+        finally:
+            media.stream().close()
 
 
 def from_env() -> Google | None:
@@ -112,3 +146,47 @@ class Channel:
 
     def disconnect(self) -> None:
         self.path.unlink(missing_ok=True)
+
+    def upload(self, path: Path, title: str, description: str, visibility: str,
+               progress: Callable[[float], None]) -> str:
+        """`Google.upload` to the connected channel; why it failed is an `UploadError`."""
+        token = self.token()
+        if not token:
+            raise UploadError(NOT_CONNECTED)
+        try:
+            return self.google.upload(token, path, title, description, visibility, progress)
+        except Exception as e:  # only the kind: what Google or its libraries say may hold a secret
+            logging.getLogger(__name__).warning("could not upload to YouTube: %s", type(e).__name__)
+            from google.auth.exceptions import RefreshError
+
+            if isinstance(e, RefreshError) and not e.retryable:
+                if self.token() == token:  # not one connected since
+                    self.disconnect()
+                raise UploadError("Google no longer accepts the connection: connect YouTube again") from None
+            raise UploadError(_why(e)) from None
+
+
+def _why(error: Exception) -> str:
+    """A failed upload in plain words. Of what Google says, only its short codes are repeated."""
+    status = getattr(getattr(error, "resp", None), "status", None)  # of an HttpError
+    if status is None:
+        from google.auth.exceptions import RefreshError, TransportError
+        from httplib2 import HttpLib2Error
+
+        if isinstance(error, (OSError, HttpLib2Error, TransportError, RefreshError)):
+            return "could not reach YouTube: try again"
+        return f"could not upload to YouTube ({type(error).__name__})"
+    try:
+        reason = json.loads(error.content)["error"]["errors"][0]["reason"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        reason = ""
+    reason = reason if isinstance(reason, str) and reason.isalnum() else ""
+    if reason in ("quotaExceeded", "dailyLimitExceeded", "uploadLimitExceeded"):
+        return "YouTube’s daily limit is reached: try again tomorrow"
+    if reason == "rateLimitExceeded":
+        return "YouTube is being asked too often: try again in a while"
+    if reason == "youtubeSignupRequired":
+        return "this Google account has no YouTube channel: create one, then upload again"
+    if status == 401 or reason == "insufficientPermissions":
+        return "YouTube did not allow the upload: disconnect, then connect YouTube again"
+    return f"YouTube refused the upload ({' '.join(filter(None, (str(status), reason)))})"

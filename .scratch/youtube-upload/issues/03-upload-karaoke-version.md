@@ -4,15 +4,22 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] The request takes a list of named versions, each with its title, and the visibility
-- [ ] Uploads go ahead of songs not yet started, show how far they are and can be cancelled
-- [ ] Success, failure and cancel all leave the karaoke and its video as they were
-- [ ] The link, title, visibility, time and which making of the video it came from are recorded as soon as YouTube accepts it
-- [ ] A restart finishes an interrupted upload and never repeats a recorded one
-- [ ] Failures are shown in plain words, including YouTube's daily limit and a connection Google no longer accepts
-- [ ] Titles over 100 characters or with `<` or `>` are refused in the browser and on the server; the default is shortened to fit and is sensible without an artist or title
-- [ ] API and browser tests with the stand-in
+- [x] The request takes a list of named versions, each with its title, and the visibility
+- [x] Uploads go ahead of songs not yet started, show how far they are and can be cancelled
+- [x] Success, failure and cancel all leave the karaoke and its video as they were
+- [x] The link, title, visibility, time and which making of the video it came from are recorded as soon as YouTube accepts it
+- [x] A restart finishes an interrupted upload and never repeats a recorded one
+- [x] Failures are shown in plain words, including YouTube's daily limit and a connection Google no longer accepts
+- [x] Titles over 100 characters or with `<` or `>` are refused in the browser and on the server; the default is shortened to fit and is sensible without an artist or title
+- [x] API and browser tests with the stand-in
 - [ ] With the real module, one Private upload to the owner's channel is checked by hand (needs 01)
-- [ ] README describes the button and the route
+- [x] README describes the button and the route
+
+## Comments
+
+- **The hand check against real Google has not been done**: it needs 01. It is the only thing left, hence `ready-for-human`. The real module's upload is tested with Google's addresses answered locally (`tests/test_youtube_google_upload.py`); no test reaches Google.
+- A resumed upload skips what is recorded because each record and the removal of that version from the job's `upload_request` are one write. A stop between YouTube accepting the video and that write would still send it again.
+- A karaoke whose re-render failed still has its earlier video, and that is what gets uploaded (the spec refuses only a queued or running karaoke, or one with no video).
+- Uploading a version again replaces its recorded link; the earlier video stays on the channel.

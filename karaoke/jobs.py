@@ -2,7 +2,7 @@
 
 One directory per job under <data>/jobs/<id>/ holding the inputs, outputs and
 job.json. One job is processed at a time, first in first out, except that
-re-renders and aligning again go ahead of waiting runs and rebuilds. Good for one machine; swap in
+re-renders, aligning again and uploading go ahead of waiting runs and rebuilds. Good for one machine; swap in
 a real queue (Redis/RQ, Celery) to spread work over several workers.
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ from typing import Callable, NamedTuple
 from . import cancel, separate
 from .align import AlignmentError
 from .review import ReviewError
+from .youtube import UploadError
 
 ACTIVE = ("queued", "running")
 DAY = 24 * 3600
@@ -35,7 +36,10 @@ RENDER = "render"  # the video again after a timing edit,
 REBUILD = "rebuild"  # bringing the stems back,
 SEPARATE = "separate"  # and new stems by another model, with the video again,
 ALIGN = "align"  # and the words timed again, as a proposal that leaves the karaoke as it was
-AHEAD = (RENDER, ALIGN)  # these take a minute, and a person is waiting: ahead of what has not started
+UPLOAD = "upload"  # and the video sent to YouTube
+# these leave the karaoke as it was however they end, and keep why they failed under their own name
+KEEPS = {ALIGN: "align_error", UPLOAD: "upload_error"}
+AHEAD = (RENDER, ALIGN, UPLOAD)  # these take a minute, and a person is waiting: ahead of what has not started
 
 # fn(job_id, job_dir, progress), where progress(stage, fraction=None) raises if the job is cancelled
 Work = Callable[[str, Path, Callable], None]
@@ -258,7 +262,7 @@ class JobStore:
         with self.lock:
             job = self.get(job_id)
             outcome = job.get("outcome_before_rebuild")
-            if action not in (REBUILD, ALIGN):
+            if action != REBUILD and action not in KEEPS:
                 outcome = None
             elif action == REBUILD:
                 failed = job["status"] == "failed" and job.get("action") != REBUILD
@@ -272,9 +276,10 @@ class JobStore:
             elif job["status"] not in ACTIVE:
                 before = _outcome(job)
             now = time.time()
+            # why aligning or uploading failed is cleared by new work, but uploading says nothing about timing
+            cleared = {"upload_error": None} if action == UPLOAD else dict.fromkeys(KEEPS.values())
             self.update(job_id, status="queued", stage=None, action=action, error=None, cancelling=False,
-                        outcome_before_rebuild=outcome, before_cancel=before, used=now, queued_at=now,
-                        align_error=None)
+                        outcome_before_rebuild=outcome, before_cancel=before, used=now, queued_at=now, **cleared)
             at = len(self._queue)
             if action in AHEAD:
                 at = next((i for i, other in enumerate(self._queue) if other.action not in AHEAD), at)
@@ -331,8 +336,8 @@ class JobStore:
             self.make_room()  # before the karaoke reports that it ended; it still counts as running, so its own stay
             if stopped:
                 self._end_cancelled(job_id)
-            elif self.get(job_id).get("action") == ALIGN:
-                self._end_aligning(job_id, error)
+            elif (action := self.get(job_id).get("action")) in KEEPS:
+                self._end_keeping(job_id, KEEPS[action], error)
             elif error:
                 self.update(job_id, status="failed", stage=None, cancelling=False, before_cancel=None,
                             error=f"{type(error).__name__}: {error}", used=time.time(), trace=trace)
@@ -341,12 +346,14 @@ class JobStore:
                 self.update(job_id, stage=None, cancelling=False, before_cancel=None, used=time.time(),
                             outcome_before_rebuild=None, **restored)
 
-    def _end_aligning(self, job_id: str, error: Exception | None) -> None:
-        """Called with the lock held. Aligning again only proposes timings: however it ends, the karaoke is as it
-        was before, and why there is no proposal is kept apart."""
-        plain = isinstance(error, (AlignmentError, ReviewError))  # their message says it all
-        why = error and (str(error) if plain else f"{type(error).__name__}: {error}")
-        self.update(job_id, stage=None, cancelling=False, before_cancel=None, used=time.time(), align_error=why,
+    def _end_keeping(self, job_id: str, field: str, error: Exception | None) -> None:
+        """Called with the lock held. Aligning again only proposes timings, and uploading only copies the video:
+        however they end, the karaoke is as it was before, and why they failed is kept apart, under `field`."""
+        plain = isinstance(error, (AlignmentError, ReviewError, UploadError))  # their message says it all
+        # an upload's other failures may hold a secret in their message
+        why = error and (str(error) if plain else type(error).__name__ if field == "upload_error"
+                         else f"{type(error).__name__}: {error}")
+        self.update(job_id, stage=None, cancelling=False, before_cancel=None, used=time.time(), **{field: why},
                     **self.get(job_id)["before_cancel"])
 
     def _end_cancelled(self, job_id: str) -> None:
