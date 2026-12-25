@@ -126,3 +126,10 @@ def test_default_command_gives_claude_no_tools_and_saves_no_session(tmp_path, mo
     assert "-p" in args and "--no-session-persistence" in args
     assert args[args.index("--tools") + 1] == ""
     assert "--strict-mcp-config" in args  # --tools only covers the built-in ones
+
+
+def test_lyrics_resplit_that_loses_a_parenthesis_is_rejected():
+    raw = "hold on (hold on) to me"
+    ans = {"lines": [{"text": "hold on hold on", "block": 0}, {"text": "to me", "block": 0}]}
+    text, ch = review.review_lyrics(raw, fake(ans))
+    assert text == raw + "\n" and "parentheses" in ch[0]["rejected"]

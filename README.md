@@ -43,7 +43,7 @@ karaoke render out
 karaoke serve --port 8000
 ```
 
-`lyrics.txt` is one sung line per line. Blank lines and labels like `[Chorus]` start a new on-screen section; they are optional, because sections are also detected from gaps in the singing.
+`lyrics.txt` is one sung line per line. Blank lines and labels like `[Chorus]` start a new on-screen section; they are optional, because sections are also detected from gaps in the singing. Put words that may not be sung, such as backing vocals, in (parentheses): the aligner times them if it hears them, and otherwise flags them (`"not_heard"`) and treats them as it does a word it cannot align. A parenthesis is left in or out as a whole. Words without parentheses are never left out.
 
 Model weights are fetched on first use from `dl.fbaipublicfiles.com` (Demucs), GitHub (RoFormer models, through [audio-separator](https://github.com/nomadkaraoke/python-audio-separator)) and `download.pytorch.org` (alignment model). `diffq`, which audio-separator needs, has no wheel for Python 3.12: installing the `[ml]` extra there needs a C compiler.
 
@@ -136,7 +136,7 @@ Each full run also writes `making.json` beside the timing document: the app vers
 
 The aligner is a speech model applied to singing. On the test song every word was within about 0.1 s of a hand-checked timing except one, which came out 0.25–0.5 s off depending on the run and was **not** flagged. Preview in `/player`, fix such words in `timing.json`, `PUT` it back.
 
-`scripts/benchmark.py` measures word starts on 20 songs with hand-made times (the English part of JamendoLyrics). Averaged over the songs, 82% of words start within 0.1 s and 94% within 0.3 s; the worst song has 72% within 0.3 s, so loud or layered singing still needs the editor.
+`scripts/benchmark.py` measures word starts on 20 songs with hand-made times (the English part of JamendoLyrics). Averaged over the songs, 85% of words start within 0.1 s and 95% within 0.3 s; the worst song has 74% within 0.3 s, so loud or layered singing still needs the editor.
 
 ## Fixing timing in the browser
 
@@ -155,7 +155,7 @@ The **?** beside **Alignment** on the page says the same:
 
 Off by default. With `llm_review=true` (or `karaoke make --llm-review`), the pipeline asks an LLM for two narrow things and **checks every answer before using it**:
 
-1. **Lyrics split** — re-break pasted lyrics into one sung phrase per line and blocks. Accepted only if the words are exactly the uploader's words in the same order (only line breaks, case and punctuation may change).
+1. **Lyrics split** — re-break pasted lyrics into one sung phrase per line and blocks. Accepted only if the words are exactly the uploader's words in the same order (only line breaks, case and punctuation may change, and every parenthesis stays around the same words).
 2. **Timing fixes** — the whole song at once, with each word's confidence and the pauses, so a line the aligner guessed can be timed from a copy of it that it heard well. New starts are accepted line by line, only if the words stay in order and none lands in a pause. Pinned words never move, and every moved word is flagged (`llm_fixed`) for you to check. It also runs on **Align again** for a karaoke made with the review.
 
 Anything rejected or failing leaves the automatic result untouched, and the video is still made; accepted and rejected proposals are logged in `changes`. When the review could not run at all (command missing, timeout, login or usage limit error), the karaoke's `review_skipped` field and the list at `/list` say why. An answer that ran but was rejected does not count. The review is ticked by default on the upload form; the API and the command line leave it off.

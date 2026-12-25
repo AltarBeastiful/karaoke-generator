@@ -89,6 +89,32 @@ def parse(text: str) -> list[Line]:
     return lines
 
 
+def parenthesised(lines: list[Line]) -> list[tuple[int, int]]:
+    """The stretches of words between parentheses, which may not be sung, each as its first word's place in the
+    song and the one after its last. A pair of parentheses is within one block, one without its other half
+    marks nothing, and of nested pairs only the outer one counts."""
+    out: list[tuple[int, int]] = []
+    opened: list[int] = []  # the words holding a parenthesis not yet closed
+    i, block = 0, None
+    for ln in lines:
+        if ln.block != block:
+            opened, block = [], ln.block
+        for w in ln.words:
+            for c in w.text:
+                if c == "(":
+                    opened.append(i)
+                elif c == ")" and opened:
+                    first = opened.pop()
+                    while out and out[-1][0] >= first:  # inside this one
+                        out.pop()
+                    if not out or out[-1][1] <= first:
+                        out.append((first, i + 1))
+                    else:  # shares a word with the one before
+                        out[-1] = (out[-1][0], i + 1)
+            i += 1
+    return out
+
+
 def words_of(lines: list[Line]) -> list[str]:
     return [w.text for ln in lines for w in ln.words]
 

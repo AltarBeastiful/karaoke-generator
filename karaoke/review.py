@@ -144,6 +144,7 @@ Rules:
 - Use exactly the same words in exactly the same order. Do not add, remove, fix,
   translate or repeat any word. You may only change line breaks, block breaks,
   capitalisation and punctuation.
+- Keep every parenthesis around the same words: they mark words that may not be sung.
 - Drop section labels such as [Chorus] or Verse 1:.
 - Answer with JSON only, no prose:
   {{"lines": [{{"text": "first line", "block": 0}}, {{"text": "...", "block": 0}}, {{"text": "...", "block": 1}}]}}
@@ -157,6 +158,12 @@ Lyrics:
 
 def _word_keys(words: list[str]) -> list[str]:
     return [k for k in (lyr.normalise(w) for w in words) if k]
+
+
+def _parentheses(words: list[str]) -> list[str]:
+    """The parentheses of some words, each where it stands among them."""
+    return [k for k in (x if x in "()" else lyr.normalise(x)
+                        for x in re.findall(r"[()]|[^()\s]+", " ".join(words))) if k]
 
 
 def review_lyrics(raw: str, llm) -> tuple[str, list[dict]]:
@@ -175,6 +182,8 @@ def review_lyrics(raw: str, llm) -> tuple[str, list[dict]]:
                 blocks.append(int(it.get("block", 0)) if str(it.get("block", 0)).lstrip("-").isdigit() else 0)
         if _word_keys(" ".join(new_lines).split()) != _word_keys(lyr.words_of(original)):
             raise ReviewError("the suggested split changed the words")
+        if _parentheses(" ".join(new_lines).split()) != _parentheses(lyr.words_of(original)):
+            raise ReviewError("the suggested split moved parentheses")
     except ReviewError as e:
         return lyr.to_text(original), [_left_alone("lyrics", e)]
 
