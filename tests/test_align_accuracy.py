@@ -64,7 +64,7 @@ def test_a_word_stays_with_its_line_unless_it_is_far_clearer_elsewhere(hear):
     assert starts("a\nb") == [1.0, 8.0]  # the singer may wait between lines as long as they like
 
 
-@pytest.mark.parametrize("word, start", [("a", 0.945), ("so", 0.945), ("be", 0.995), ("me", 0.985)])
+@pytest.mark.parametrize("word, start", [("a", 0.945), ("so", 0.945), ("be", 0.99), ("me", 0.99)])
 def test_a_start_is_moved_by_as_much_as_its_first_letter_is_heard_late(hear, monkeypatch, word, start):
     hear(10, *((c, 1 + k / 5) for k, c in enumerate(word)))
     monkeypatch.setattr(align, "LATE_S", LATE_S)

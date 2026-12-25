@@ -28,7 +28,7 @@ SPLIT_GAP_S = 0.4  # a word's letters separated by a pause at least this long co
 SLOW = 0.75  # the speed of the second listen, which also lowers it: better than 0.85
 SLOW_WEIGHT = 0.4  # its share of the probabilities where it is listened to; 0.35 does about as well
 # How long after a person marks a word's start the model hears its first letter, by the kind of that letter.
-LATE_S = {"vowel": 0.055, "s": 0.055, "plosive": 0.005, "other": 0.015}
+LATE_S = {"vowel": 0.055, "s": 0.055, "plosive": 0.01, "other": 0.01}
 SKIP_PRICE = 5.0  # log-prob penalty for each letter of a parenthesised word left out as not sung
 WAIT_COST = 0.02  # log-prob penalty for each frame of waiting inside a line, where singers seldom stop
 

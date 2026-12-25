@@ -136,7 +136,7 @@ Each full run also writes `making.json` beside the timing document: the app vers
 
 The aligner is a speech model applied to singing. On the test song every word was within about 0.1 s of a hand-checked timing except one, which came out 0.25–0.5 s off depending on the run and was **not** flagged. Preview in `/player`, fix such words in `timing.json`, `PUT` it back.
 
-`scripts/benchmark.py` measures word starts on 20 songs with hand-made times (the English part of JamendoLyrics). Averaged over the songs, 85% of words start within 0.1 s and 95% within 0.3 s; the worst song has 74% within 0.3 s, so loud or layered singing still needs the editor.
+`scripts/benchmark.py` measures word starts on 20 songs with hand-made times (the English part of JamendoLyrics). Averaged over the songs, 85% of words start within 0.1 s and 94.5% within 0.3 s; the worst song has 74% within 0.3 s, so loud or layered singing still needs the editor.
 
 ## Fixing timing in the browser
 
