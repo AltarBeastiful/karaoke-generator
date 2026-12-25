@@ -165,7 +165,8 @@ async function refused(r, what) {
 }
 function deleteButton(to, j) {
   button(to, j, 'delete', 'Delete').onclick = async () => {
-    if (!confirm('Delete "' + nameOf(j) + '"? Its video and timing are removed for good.')) return;
+    const stay = j.youtube ? ' Its YouTube videos stay on your channel.' : '';
+    if (!confirm('Delete "' + nameOf(j) + '"? Its video and timing are removed for good.' + stay)) return;
     await refused(await fetch('jobs/' + j.id, {method: 'DELETE', headers: headers()}), 'delete');
   };
 }
@@ -179,6 +180,7 @@ function cancelButton(to, j) {
       status = (await (await fetch('jobs/' + j.id, {headers: headers()})).json()).status;
     } catch { /* go by what is shown */ }
     const loses = j.action === 'run' ? 'The work done so far is thrown away.'
+      : j.action === 'upload' ? 'The karaoke stays as it was, and so does what is already on YouTube.'
       : 'The earlier video and your saved timing stay.';
     if (status === 'running' && !confirm('Cancel "' + nameOf(j) + '"? ' + loses)) return;
     b.disabled = true;
@@ -238,17 +240,31 @@ const PHASES = {
   'reviewing timing': ['Reviewing timing', 'Timing reviewed'],
   'fixing words': ['Fixing marked words', 'Marked words fixed'],
   rendering: ['Rendering', 'Rendered'],
+  uploading: ['Uploading', 'Uploaded'],
 };
 function phases(j) {
   if (j.action === 'render') return ['rendering'];
+  if (j.action === 'upload') {
+    // each version is rendered if it has to be, then sent; only what follows the current step is known
+    const steps = ['decoding', 'separating', 'rendering', 'uploading'];
+    return steps.slice(j.stage ? steps.indexOf(j.stage) : steps.length - 1);
+  }
   if (j.action === 'align' && j.fixing) return ['fixing words'];
   if (j.action === 'align') return j.options.llm_review ? ['aligning', 'reviewing timing'] : ['aligning'];
   if (j.action === 'rebuild') return ['decoding', 'separating'];
   if (j.action === 'separate') return ['decoding', 'separating', 'rendering'];
-  return Object.keys(PHASES).filter(p => p !== 'fixing words' && (j.options.llm_review || !p.startsWith('reviewing')));
+  return Object.keys(PHASES).filter(p => p !== 'fixing words' && p !== 'uploading' &&
+    (j.options.llm_review || !p.startsWith('reviewing')));
 }
-const KIND = {render: 'new timing', rebuild: 'rebuilding audio', separate: 'separating again', align: 'aligning again'};
-const byline = j => [j.options.artist, j.action === 'align' && j.fixing ? 'fixing marked words' : KIND[j.action]].filter(Boolean).join(' · ');
+const KIND = {render: 'new timing', rebuild: 'rebuilding audio', separate: 'separating again', align: 'aligning again',
+  upload: 'uploading to YouTube'};
+function kind(j) {
+  if (j.action === 'align' && j.fixing) return 'fixing marked words';
+  // the version an upload is on; one still waiting has not started on any
+  if (j.status === 'running' && j.uploading_version) return 'uploading ' + VERSIONS[j.uploading_version] + ' to YouTube';
+  return KIND[j.action];
+}
+const byline = j => [j.options.artist, kind(j)].filter(Boolean).join(' · ');
 
 function running(box, j) {
   const li = add(add(box, 'ul'), 'li', '', 'entry');
@@ -256,6 +272,7 @@ function running(box, j) {
   const top = add(li, 'div', '', 'row'), title = add(top, 'div', '', 'grow');
   add(title, 'h3', nameOf(j), 'fill');
   add(title, 'div', byline(j), 'muted');
+  uploadedLinks(title, j);
   const acts = add(top, 'div', '', 'acts');
   links(acts, j);
   cancelButton(acts, j);
@@ -292,6 +309,77 @@ function showElapsed() {
 }
 setInterval(showElapsed, 1000);
 
+// ------------------------------------------------- uploading to YouTube
+const VERSIONS = {karaoke: 'Karaoke', with_vocals: 'With vocals'};  // as the server names them
+function uploadedLinks(to, j) {
+  for (const [version, video] of Object.entries(j.youtube || {})) {
+    const line = add(to, 'div', '', 'sm'), a = add(line, 'a', (VERSIONS[version] || version) + ' on YouTube');
+    a.href = video.link;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.dataset.f = j.id + ':youtube-' + version;
+    add(line, 'span', ' · ' + video.visibility, 'muted');
+    if (video.outdated) {
+      line.append(' · ');
+      add(line, 'span', 'out of date', 'flag').title = 'The video has been made again since this upload';
+    }
+  }
+}
+let dialogFor = null;  // the karaoke the dialog is about
+function sayOfUpload(text) {
+  $('upload-msg').textContent = text;
+  $('upload-msg').hidden = !text;
+}
+function openUpload(j) {
+  dialogFor = j;
+  $('upload-form').reset();  // Public every time
+  sayOfUpload('');
+  $('upload-versions').replaceChildren();
+  for (const [version, name] of Object.entries(VERSIONS)) {
+    const group = add($('upload-versions'), 'div'), label = add(group, 'label', '', 'check');
+    const tick = add(label, 'input'), input = add(group, 'input');
+    label.append(name);
+    tick.type = 'checkbox';
+    tick.name = 'send-' + version;
+    tick.checked = true;
+    tick.onchange = () => { input.disabled = !tick.checked; };
+    input.name = version;
+    input.value = j.youtube_titles[version];
+    input.setAttribute('aria-label', name + ' title');
+    if (j.youtube?.[version])
+      add(group, 'p', name + ' is already on YouTube. Uploading it again makes another video, ' +
+        'and the list then links to the new one.', 'sm flag');
+  }
+  $('upload').showModal();
+}
+// why YouTube would not take the title, if it would not
+const wrongTitle = t => !t ? 'Give the video a title.' : [...t].length > 100 ? 'A title can have at most 100 characters.'
+  : /[<>]/.test(t) ? 'A title cannot contain < or >.' : '';
+$('upload-cancel').onclick = () => $('upload').close();
+$('upload-form').onsubmit = async e => {
+  e.preventDefault();
+  const form = e.target;
+  const versions = Object.keys(VERSIONS).filter(name => form.elements['send-' + name].checked)
+    .map(name => ({name, title: form.elements[name].value.trim()}));
+  const wrong = versions.length ? versions.map(v => wrongTitle(v.title)).find(Boolean) : 'Tick at least one version.';
+  sayOfUpload(wrong || '');
+  if (wrong) return;
+  const send = e.submitter;
+  send.disabled = true;  // a second press would be refused: the karaoke is queued by then
+  try {
+    const r = await fetch('jobs/' + dialogFor.id + '/youtube', {method: 'POST',
+      headers: {...headers(), 'Content-Type': 'application/json'},
+      body: JSON.stringify({versions, visibility: form.elements.visibility.value})});
+    if (!r.ok) return sayOfUpload('Could not upload: ' + (await r.json()).detail);
+    $('upload').close();
+    await load();
+  } catch {
+    sayOfUpload('Could not reach the server.');
+  } finally {
+    send.disabled = false;
+  }
+};
+
 // ------------------------------------------------- the rest
 function waiting(ol, j) {
   const li = add(ol, 'li', '', 'entry');
@@ -299,6 +387,7 @@ function waiting(ol, j) {
   const title = add(li, 'div', '', 'grow');
   add(title, 'h3', nameOf(j));
   add(title, 'div', byline(j), 'sm muted');
+  uploadedLinks(title, j);
   const acts = add(li, 'div', '', 'acts');
   links(acts, j);
   cancelButton(acts, j);
@@ -318,10 +407,14 @@ function finished(ul, j) {
   }
   if (j.status === 'failed') add(title, 'div', 'Failed: ' + j.error, 'sm bad');
   if (j.status === 'cancelled') add(title, 'div', 'Cancelled', 'sm muted');
+  if (j.upload_error) add(title, 'div', 'Upload to YouTube failed: ' + j.upload_error, 'sm bad');
   if (j.review_skipped) add(title, 'div', 'AI review skipped: ' + j.review_skipped, 'sm flag');
   if (j.separation_fallback) add(title, 'div', 'Modal not used: ' + j.separation_fallback, 'sm flag');
+  uploadedLinks(title, j);
   const acts = add(row, 'div', '', 'acts');
   links(acts, j);
+  if (connected && j.files['karaoke.mp4'])
+    button(acts, j, 'upload', 'Upload to YouTube').onclick = () => openUpload(j);
   if (j.status === 'cancelled') deleteButton(acts, j);
   more(li, acts, j);
 }
@@ -352,6 +445,58 @@ async function showUsage() {
   } catch { /* the list itself says when the server cannot be reached */ }
 }
 
+// ------------------------------------------------- the YouTube channel
+const YOUTUBE = __YOUTUBE__;  // whether the server can upload there: see api.py
+// how connecting went, as the server says it in the address it sends the browser back to
+const CONNECTING = {
+  connected: 'YouTube is connected.',
+  refused: 'YouTube was not connected: access was refused on Google’s page.',
+  failed: 'YouTube was not connected: it could not be completed with Google. Try again.',
+  expired: 'YouTube was not connected: the attempt had expired or was already used. Try again.',
+};
+let connected = false;
+function sayOfChannel(text) {
+  $('youtube-msg').textContent = text;
+  $('youtube-msg').hidden = !text;
+}
+async function youtube(method, path) {
+  const r = await fetch(path, {method, headers: headers()}), body = await r.json();
+  if (!r.ok) throw new Error(body.detail || r.status);
+  return body;
+}
+function showChannel(now) {
+  connected = now;
+  $('youtube').hidden = false;
+  $('youtube-state').hidden = !connected;
+  $('youtube-button').textContent = connected ? 'Disconnect' : 'Connect YouTube';
+}
+async function loadChannel() {
+  if (!YOUTUBE) return;
+  try {
+    showChannel((await youtube('GET', 'youtube')).connected);
+  } catch { $('youtube').hidden = true; /* the list itself says what is wrong */ }
+}
+$('youtube-button').onclick = async () => {
+  sayOfChannel('');
+  try {
+    if (connected) {
+      showChannel((await youtube('DELETE', 'youtube')).connected);
+      load();  // the upload buttons go with it
+    }
+    else location.href = (await youtube('POST', 'youtube/connect')).url;
+  } catch (e) {
+    sayOfChannel('Could not ' + (connected ? 'disconnect' : 'connect') + ' YouTube: ' + e.message);
+  }
+};
+function sayHowConnectingWent() {
+  const address = new URL(location.href), said = CONNECTING[address.searchParams.get('youtube')];
+  if (!said) return;
+  sayOfChannel(said);
+  address.searchParams.delete('youtube');
+  history.replaceState(null, '', address);
+}
+sayHowConnectingWent();
+
 // Only the latest load counts, and only it plans the next one.
 let asked = 0, timer, shown = '';
 async function load() {
@@ -367,6 +512,8 @@ async function load() {
   }
   if (n !== asked) return;
   askForKey(r.status === 401);
+  await loadChannel();  // the upload buttons depend on it
+  if (n !== asked) return;
   if (!r.ok) {
     show([]);
     shown = '';
@@ -376,7 +523,7 @@ async function load() {
     return;
   }
   // rebuilt only on a change, so a button is not swapped out from under a finger
-  const now = JSON.stringify([query(), jobs.map(j => ({...j, fraction: 0, elapsed: 0}))]);
+  const now = JSON.stringify([query(), connected, jobs.map(j => ({...j, fraction: 0, elapsed: 0}))]);
   if (now !== shown) { shown = now; show(jobs); showUsage(); }
   const current = jobs.find(j => j.status === 'running');
   if (current) showProgress(current);

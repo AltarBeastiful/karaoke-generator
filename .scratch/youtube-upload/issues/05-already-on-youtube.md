@@ -4,10 +4,10 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Saving a timing edit and separating again mark earlier links as out of date; a failed or cancelled render does not
-- [ ] The warning is shown per version already uploaded, and a new upload replaces its recorded link
-- [ ] The delete confirmation mentions the YouTube videos only when there are any
-- [ ] The links and marks can be used on a phone
-- [ ] API and browser tests
+- [x] Saving a timing edit and separating again mark earlier links as out of date; a failed or cancelled render does not
+- [x] The warning is shown per version already uploaded, and a new upload replaces its recorded link
+- [x] The delete confirmation mentions the YouTube videos only when there are any
+- [x] The links and marks can be used on a phone
+- [x] API and browser tests

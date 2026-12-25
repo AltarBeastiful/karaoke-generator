@@ -215,6 +215,19 @@ def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progres
     return step
 
 
+def render_copy(job_dir: Path, out: Path, guide_vocal: float, progress: Progress = _silent) -> Path:
+    """The karaoke's video again, in the folder `out`, with the vocals at `guide_vocal`. Needs the tracks.
+
+    Returns the video. None of the karaoke's own files are touched; the caller removes `out`.
+    """
+    doc = json.loads((job_dir / "timing.json").read_text(encoding="utf-8"))
+    out.mkdir()
+    for f in (*(job_dir / name for name in STEMS), *job_dir.glob("background_*")):
+        _link(f, out / f.name)
+    render(out, doc, replace(Options.load(job_dir), guide_vocal=guide_vocal), progress)
+    return out / "karaoke.mp4"
+
+
 def rebuild(job_dir: Path, cache_dir: Path, progress: Progress = _silent, lock: ContextManager | None = None,
             separator: separate.Separator | None = None, **modal) -> dict:
     """Make cleared tracks again, with the model in the options, and record how. Returns that step."""
