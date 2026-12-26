@@ -155,7 +155,8 @@ max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/
  /* the timeline: the times of the selected word and their steps, then a stretch of the song as blocks */
  #timeline{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;
  padding:8px 10px 10px;background:#1a1030;border-radius:0 0 10px 10px;font:14px system-ui}
- #play{min-width:9em;min-height:44px;font-size:16px} #timeline #mark-word,#timeline #next{min-height:44px} #speeds{margin-right:8px}
+ #play{min-height:44px;font-size:16px} #play span{min-width:3.5em}  /* room for "Pause", so that it never changes width */
+ #timeline #mark-word,#timeline #next{min-height:44px} #speeds{margin-right:8px}
  .edge{display:flex;align-items:center;gap:6px;margin-right:14px}
  .edge .name{font-size:12px;opacity:.75}
  .edge output{min-width:3.4em;text-align:center;font-variant-numeric:tabular-nums;font-weight:700;font-size:16px}
