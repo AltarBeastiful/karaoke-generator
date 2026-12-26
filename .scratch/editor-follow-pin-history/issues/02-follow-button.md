@@ -4,12 +4,16 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The button shows only while the editor is open, the song plays, the timeline is not following and the playhead is outside its view
-- [ ] A click or F brings the playhead into view and the sung line into view in the lyrics, keeps the song's position and playing state, and follows until the next scroll or edit
-- [ ] F works whenever the editor is open, shown button or not
-- [ ] The button has an accessible name, a colour of its own, covers nothing, and nothing moves when it appears
-- [ ] F is in the list of keyboard controls
-- [ ] Works on a phone's layout too
-- [ ] Tested through the browser tests
+- [x] The button shows only while the editor is open, the song plays, the timeline is not following and the playhead is outside its view
+- [x] A click or F brings the playhead into view and the sung line into view in the lyrics, keeps the song's position and playing state, and follows until the next scroll or edit
+- [x] F works whenever the editor is open, shown button or not
+- [x] The button has an accessible name, a colour of its own, covers nothing, and nothing moves when it appears
+- [x] F is in the list of keyboard controls
+- [x] Works on a phone's layout too
+- [x] Tested through the browser tests
+
+## Answer
+
+Built in a98b5bf, with review fixes in 06a6c30.
