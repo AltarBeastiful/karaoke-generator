@@ -911,6 +911,8 @@ function drawPlayhead(t) {
   const at = (t - viewFrom) / zoom;
   $('playhead').hidden = at < 0 || at > 1;
   $('playhead').style.left = ms(100 * at) + '%';
+  // offered only when the song has got out of view and the view is not going after it
+  $('follow').classList.toggle('shown', !au.paused && !follow && $('playhead').hidden);
 }
 
 // while the song plays, turn the page as the playhead reaches the end of it, or is somewhere else
@@ -922,6 +924,17 @@ function followPlayhead() {
   if (from === viewFrom) return;
   viewFrom = from;
   drawTimeline();
+}
+
+// Bring the playhead, and the line being sung, into view and follow them again. The song is left as it is.
+function followAgain() {
+  follow = true;
+  held = false;
+  const t = au.currentTime;
+  if (t < viewFrom || t > viewFrom + zoom) viewFrom = inSong(t - 0.2 * zoom);
+  drawTimeline();
+  sungLine = -1;
+  scrollToSung();
 }
 
 // how far across the track `x` is, from 0 to 1
@@ -2105,6 +2118,7 @@ $('align-cancel').onclick = () => {
   $('align-cancel').title = 'Cancelling…';
   getJSON(C.cancel, {method: 'POST'}).catch(e => console.error(e));  // too late to cancel: the result comes
 };
+$('follow').onclick = followAgain;
 $('move-here').onclick = moveHere;
 $('next').onclick = nextToCheck;
 $('prev-change').onclick = () => stepChange(-1);
@@ -2196,6 +2210,8 @@ addEventListener('keydown', e => {
     if (!e.repeat) tap();  // a held key is one tap
   } else if (e.key === 'l' || e.key === 'L') {
     if (!e.repeat) tapLine();
+  } else if (e.key === 'f' || e.key === 'F') {
+    followAgain();
   } else if (e.key === 'p' || e.key === 'P') {
     if (!e.repeat) pin();
   } else if (marking) {

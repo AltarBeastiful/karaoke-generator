@@ -1258,7 +1258,7 @@ def test_each_button_with_a_key_shows_it_and_a_list_has_all_the_keys(serve, page
     keys = page.get_by_role("dialog", name="Keyboard controls")
     expect(keys).to_be_hidden()
     button(page, "?").click()
-    for text in ("Space", "S", "L", "← →", "Ctrl ← →", "Shift ← →", "Ctrl ↑ ↓", "Alt", "P", "W", "Enter", "Ctrl Z"):
+    for text in ("Space", "S", "L", "← →", "Ctrl ← →", "Shift ← →", "Ctrl ↑ ↓", "Alt", "F", "P", "W", "Enter", "Ctrl Z"):
         expect(keys.locator("dt", has_text=re.compile(f"^{text}$"))).to_be_visible()
     button(page, "Close").click()
     expect(keys).to_be_hidden()
