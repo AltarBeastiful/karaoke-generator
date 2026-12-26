@@ -605,6 +605,22 @@ function showChanges() {
   $('align-cancel').hidden = !aligning;
   $('as-saved').textContent = previewLines() === lines ? 'Lines appear and disappear as last saved.'
     : 'The preview shows the karaoke as last saved.';
+  revealChange();
+}
+
+let revealed = null;  // the selected word whose entry the list has been scrolled to
+
+// Bring the selected word's entry into view in the list of changes, without scrolling the page. Once for each
+// selection, so that the list otherwise stays where it was scrolled to.
+function revealChange() {
+  const list = $('changes'), item = list.querySelector('[aria-current]');
+  if (!item) revealed = null;
+  if (!item || revealed === selected || !list.clientHeight) return;  // none, done, or a phone's list is closed
+  revealed = selected;
+  const view = list.getBoundingClientRect(), at = item.getBoundingClientRect();
+  // the shortest way there; an entry taller than the list shows from its top
+  list.scrollTop += at.top < view.top ? at.top - view.top
+    : Math.max(0, Math.min(at.bottom - view.bottom, at.top - view.top));
 }
 
 // Why a button is off when there is nothing for it to do.
@@ -655,6 +671,7 @@ function showWaiting(n) {
 // An entry of the list: its words, each leading to its place, and its revert.
 function changeItem(entry, k, all) {
   const item = document.createElement('li');
+  if (entry.includes(selected)) item.setAttribute('aria-current', 'true');  // tinted
   const add = (tag, className, ...content) => {
     const element = item.appendChild(Object.assign(document.createElement(tag), {className}));
     element.append(...content);
@@ -2154,6 +2171,8 @@ $('discard').onclick = $('preview-discard').onclick = discard;
 $('count').onclick = () => {
   $('tools').classList.toggle('listing');
   showChanges();
+  revealed = null;  // opened: the selected word's entry is to be in view
+  revealChange();
 };
 $('help').onclick = () => $('keys').showModal();
 
