@@ -1791,7 +1791,7 @@ async function refreshScreen() {
   const r = await fetch(location.href, {cache: 'no-store'});
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const fresh = config(new DOMParser().parseFromString(await r.text(), 'text/html'));
-  Object.assign(C, {lines: fresh.lines, bars: fresh.bars, audio: fresh.audio, vocals: fresh.vocals, mix: fresh.mix});
+  Object.assign(C, {lines: fresh.lines, bars: fresh.bars, audio: fresh.audio, tracks: fresh.tracks, mix: fresh.mix});
 }
 
 // next to Save, in the panel and in the preview
@@ -2190,7 +2190,7 @@ function preview(t) {
 function sound() {
   const editing = document.body.classList.contains('edit');
   if (editing) editPlayer.load(vocals ? C.mix : C.audio);
-  else singPlayer.load(C.audio, C.vocals);
+  else singPlayer.load(...C.tracks);
   player.use(editing ? editPlayer : singPlayer);
   player.rate = editing ? speed : 1;
   $('vocals').setAttribute('aria-pressed', vocals);

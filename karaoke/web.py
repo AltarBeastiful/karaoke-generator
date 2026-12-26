@@ -74,7 +74,8 @@ def player_html(job_id: str, screen: dict, key: str = "", model: str = "", semit
     # the tracks' address names their model: a browser must not play another model's from its cache
     tracks = f"?v={model}" + ("&" + q[1:] if q else "")
     cfg = json.dumps({"timing": f"../{job_id}/timing{q}", "audio": f"../{job_id}/files/instrumental.wav{tracks}",
-                      "vocals": f"../{job_id}/files/vocals.wav{tracks}",
+                      # what the sing-along player loads: compressed, to start soon on mobile data
+                      "tracks": [f"../{job_id}/files/{name}{tracks}" for name in ("instrumental.mp3", "vocals.mp3")],
                       "mix": f"../{job_id}/files/mix.wav{tracks}", "job": f"../{job_id}{q}",
                       "video": f"../{job_id}/files/karaoke.mp4{q}", "wave": f"../{job_id}/wave{q}",
                       "align": f"../{job_id}/align{q}", "marks": f"../{job_id}/marks{q}",

@@ -19,7 +19,7 @@ from typing import Callable, ContextManager
 
 from . import media, record, separate, subtitles, timing
 from . import lyrics as lyr
-from .jobs import MIX, NEW, STEM_KEY, STEMS, note_stem_key
+from .jobs import MADE, NEW, STEM_KEY, STEMS, note_stem_key
 
 MAX_SECONDS = float(os.environ.get("KARAOKE_MAX_SECONDS", str(12 * 60)))
 
@@ -205,7 +205,8 @@ def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progres
             for name in (*STEMS, STEM_KEY, "background.png", "karaoke.ass", "karaoke.mp4"):
                 if (new / name).exists():
                     (new / name).replace(job_dir / name)
-            (job_dir / MIX).unlink(missing_ok=True)
+            for name in MADE:
+                (job_dir / name).unlink(missing_ok=True)
             (new / "options.json").write_text(json.dumps(opts.to_dict(), indent=1))
             (new / "options.json").replace(job_dir / "options.json")
             record.replace(job_dir, step)

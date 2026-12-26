@@ -3137,11 +3137,11 @@ def test_a_preview_open_while_separating_again_plays_the_new_tracks_after(separa
         expect(page.locator("#info")).to_contain_text("Separating the song again")
     else:
         page.wait_for_function("singPlayer.duration > 0")
-        assert "instrumental.wav?v=htdemucs" in asked
-    with page.expect_request(re.compile(r"vocals\.wav\?v=kim"), timeout=10000):
+        assert "instrumental.mp3?v=htdemucs" in asked
+    with page.expect_request(re.compile(r"vocals\.mp3\?v=kim"), timeout=10000):
         separator.gate.set()
     page.wait_for_function("singPlayer.duration > 0")
-    assert "instrumental.wav?v=kim" in asked
+    assert "instrumental.mp3?v=kim" in asked
     audio = page.locator("#au")
     page.get_by_role("button", name="Edit timing").click()
     expect(audio).to_have_attribute("src", re.compile(r"mix\.wav\?v=kim"))

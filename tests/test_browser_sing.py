@@ -194,9 +194,34 @@ def test_a_phone_has_the_player_on_screen_clear_of_the_mark_button(serve, phone)
 
 def test_a_track_that_cannot_be_loaded_is_asked_for_again_on_play(serve, page):
     app = serve()
-    page.route("**/files/vocals.wav*", lambda route: route.fulfill(status=500))
+    page.route("**/files/vocals.mp3*", lambda route: route.fulfill(status=500))
     preview(page, app)
     expect(page.locator("#sing-time")).to_have_text("No audio: press Play to retry")
-    page.unroute("**/files/vocals.wav*")
+    page.unroute("**/files/vocals.mp3*")
     play(page)
     loaded(page)
+
+
+def test_the_player_loads_the_compressed_tracks_and_they_are_not_late(serve, page):
+    # a click at 5 s in both: an MP3 encoder puts silence before the sound, which must not be heard as lateness
+    click = np.zeros(20 * 44100, dtype="float32")
+    click[5 * 44100:5 * 44100 + 441] = np.sin(2 * np.pi * 2000 * np.arange(441) / 44100) * 0.8
+    app = serve()
+    d = app.store.dir(app.job)
+    for name in ("instrumental.wav", "vocals.wav"):
+        sf.write(d / name, click, 44100)
+    asked = []
+    page.on("request", lambda r: asked.append(r.url.split("?")[0].rsplit("/", 1)[-1]))
+    preview(page, app)
+    loaded(page)
+    assert sorted(n for n in asked if n.endswith((".wav", ".mp3"))) == ["instrumental.mp3", "vocals.mp3"]
+    for name in ("instrumental.mp3", "vocals.mp3"):
+        onset, length = page.evaluate("""async name => {
+            const r = await fetch(JSON.parse(document.getElementById('config').textContent).tracks
+                                  .find(url => url.includes(name)));
+            const sound = await singPlayer.output.context.decodeAudioData(await r.arrayBuffer());
+            const first = sound.getChannelData(0).findIndex(s => Math.abs(s) > 0.2);
+            return [first / sound.sampleRate, sound.duration];
+        }""", name)
+        assert onset == pytest.approx(5.0, abs=0.005)
+        assert length == pytest.approx(20.0, abs=0.005)
