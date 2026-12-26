@@ -12,6 +12,10 @@ _Avoid_: Job (that is one run of processing), project
 How one karaoke was made: the app version and each step's time, model and cost. A full run writes it and separating again replaces its separation step; re-rendering leaves it as it was.
 _Avoid_: Log, history
 
+**Timing history**:
+The timing of a karaoke as it was before its first save and as it was after every save, kept with the karaoke. Only a person's save adds to it.
+_Avoid_: Revisions, backups, undo history (that is what Ctrl Z steps through), history alone
+
 **Section**:
 A run of lyric lines sung together, set apart by a block in the lyrics or a long silence.
 _Avoid_: Block (that is the grouping in the uploaded lyrics), verse
