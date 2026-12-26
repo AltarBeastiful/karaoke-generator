@@ -47,7 +47,7 @@ __CSS__</style></head><body>
     <button id="mark-word" aria-keyshortcuts="W" disabled><span>Mark</span></button>
     <button id="next" aria-keyshortcuts="Enter" disabled>Next to check</button>
     <button id="pin" aria-keyshortcuts="P" disabled><span>Pin</span> <kbd aria-hidden="true">P</kbd></button>
-    <button id="pin-changed" title="Pin every word you have moved by hand and not saved" disabled>Pin changed</button>
+    <button id="pin-changed" title="Pin every word you have moved by hand, saved or not" disabled>Pin my edits</button>
    </div>
   </section>
   <section id="aligner" aria-labelledby="h-align">
@@ -160,6 +160,11 @@ __CSS__</style></head><body>
  <p id="lyrics-help">One sung line per line, with a blank line between sections. Applying a change aligns the words again.</p>
  <textarea id="lyrics-text" aria-label="Lyrics" aria-describedby="lyrics-help" spellcheck="false"></textarea>
  <div class="buttons"><button id="lyrics-apply">Apply</button><button id="lyrics-close">Close</button></div>
+</dialog>
+<dialog id="unpinned" aria-labelledby="h-unpinned" aria-describedby="unpinned-count">
+ <h2 id="h-unpinned">Align again</h2>
+ <p id="unpinned-count"></p>
+ <form method="dialog" class="buttons"><button value="pin" autofocus>Pin them and align</button><button value="align">Align anyway</button><button value="cancel">Cancel</button></form>
 </dialog>
 <div id="sing" inert>  <!-- until the song is here -->
  <button id="sing-play" aria-keyshortcuts="Space">Play</button>

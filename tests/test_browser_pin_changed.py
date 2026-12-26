@@ -1,10 +1,10 @@
-"""Pin changed: pinning at once the words moved by hand and not saved, in a real browser."""
+"""Pin my edits: pinning at once the words moved by hand, in a real browser."""
 import re
 
 from .test_browser import (  # noqa: F401  (the fixtures)
     browser, button, drag, drag_block, edit, expect, nudge, page, phone, pins, press, save, serve, total, unsaved, word,
 )
-from .test_browser_align import align_again, align_button, status
+from .test_browser_align import align_again, align_button, past_the_warning, status
 from .test_browser_fix import fix_button, mark, reload_while_it_runs
 from .test_fix_marked import ai  # noqa: F401  (the fixture)
 
@@ -12,7 +12,7 @@ PINNED = re.compile(r"\bpinned\b")
 
 
 def pin_changed(page):
-    return page.get_by_role("button", name="Pin changed")
+    return page.get_by_role("button", name="Pin my edits")
 
 
 def pinned(page):
@@ -57,7 +57,7 @@ def test_it_pins_the_words_of_a_stretched_stretch(serve, page):
 
 def test_it_leaves_what_align_again_moved_but_not_what_was_then_moved_by_hand(serve, page):
     edit(page, serve())
-    nudge(page, "there", "Control+ArrowRight", 1)  # by hand, but aligning again moves it on
+    nudge(page, "there", "Control+ArrowLeft", 1)  # by hand, but aligning again moves it on
     align_again(page)
     expect(pin_changed(page)).to_be_disabled()
     nudge(page, "my", "Control+ArrowRight", 1)
@@ -72,6 +72,7 @@ def test_it_is_off_while_words_are_re_timed(serve, page):
     nudge(page, "there", "Control+ArrowRight", 1)
     app.aligner.gate.clear()
     align_button(page).click()
+    past_the_warning(page)
     expect(status(page)).to_contain_text("Aligning…")
     expect(pin_changed(page)).to_be_disabled()
     expect(pin_changed(page)).to_have_attribute("title", "Aligning again: back when it is done")
@@ -116,7 +117,7 @@ def test_on_a_phone_it_is_with_align_again_and_not_at_the_bottom(serve, phone):
         assert spilling == []  # over its neighbour, which then cannot be pressed
         help_button = phone.get_by_role("button", name="How to fix a song").bounding_box()
         assert help_button["x"] + help_button["width"] <= width
-    expect(phone.locator("#actions").get_by_role("button", name="Pin changed")).to_have_count(0)
+    expect(phone.locator("#actions").get_by_role("button", name="Pin my edits")).to_have_count(0)
 
 
 def test_a_page_reloaded_during_a_re_time_still_knows_what_was_moved_by_hand(serve, page, ai):

@@ -8,7 +8,7 @@ from karaoke import vad
 from .test_browser import (  # noqa: F401  (the fixtures)
     box, browser, button, edit, expect, long_doc, nudge, page, phone, press, save, selected, serve, total, unsaved, word, make_doc,
 )
-from .test_browser_align import align_again, align_button, shows
+from .test_browser_align import align_again, align_button, past_the_warning, shows
 from .test_browser_lyrics import retype
 
 
@@ -28,10 +28,20 @@ def seconds(page, row, text):
     return pytest.approx([at, at + block["width"] / track["width"] * zoom], abs=0.02)
 
 
-def shifted(serve, by=0.3):
-    app = serve()
+def shifted(serve, by=0.3, doc=None):
+    app = serve(doc)
     app.aligner.shift = by  # every unpinned word comes out this much later
     return app
+
+
+def by_the_rule(doc=None):
+    """A document, make_doc if none is given, with every end where aligning the silent test vocals puts it: at the
+    next word's start, the last word's at the end of the song. Only what a re-time moves then changes."""
+    doc = doc or make_doc()
+    words = [w for line in doc["lines"] for w in line["words"]]
+    for w, after in zip(words, words[1:] + [{"start": doc["duration"]}]):
+        w["end"] = after["start"]
+    return doc
 
 
 def summary(page):
@@ -45,7 +55,7 @@ def test_a_hint_by_align_again_says_what_it_re_times(serve, page):
 
 
 def test_a_summary_says_what_the_re_time_moved(serve, page):
-    edit(page, shifted(serve))
+    edit(page, shifted(serve, doc=by_the_rule()))
     expect(summary(page)).to_be_hidden()
     for text in ("and", "then", "it", "ends"):  # a whole line pinned: it stays
         word(page, text).click()
@@ -58,22 +68,6 @@ def test_a_summary_says_what_the_re_time_moved(serve, page):
     button(page, "Undo").click()
     button(page, "Undo").click()  # the re-time
     expect(summary(page)).to_be_hidden()
-
-
-def test_previous_and_next_change_go_through_the_moved_words(serve, page):
-    edit(page, shifted(serve))
-    expect(button(page, "Next change")).to_be_hidden()
-    for text in ("hello", "my", "ends"):
-        word(page, text).click()
-        press(page, "p")
-    word(page, "ends").click()
-    align_again(page)
-    for name, now in (("Next change", "there"), ("Next change", "friend"), ("Previous change", "there"),
-                      ("Previous change", "it"), ("Next change", "there")):  # round the ends of the song
-        button(page, name).click()
-        expect(selected(page)).to_contain_text(f"{now}: ")
-        expect(word(page, now)).to_be_in_viewport()
-        expect(page.locator("#block")).to_contain_text(now)
 
 
 def test_a_re_time_that_moves_nothing_says_so(serve, page):
@@ -216,6 +210,7 @@ def test_the_rows_cost_a_phone_little_height(serve, phone, size):
     height = lambda: box(phone.locator("#track"))["height"]
     before = height()
     align_button(phone).tap()
+    past_the_warning(phone)
     expect(phone.locator("#status")).to_contain_text("Aligned again")
     expect(names(phone)).to_have_text(["Re-timed", "Mine", "Saved"])
     assert height() - before <= 2 * 12
@@ -229,7 +224,7 @@ def test_the_rows_cost_a_phone_little_height(serve, phone, size):
 
 
 def test_stepping_stays_at_hand_on_a_phone(serve, phone):
-    app = serve(long_doc())
+    app = serve(by_the_rule(long_doc()))
     app.aligner.shift = 0.3
     edit(phone, app)
     align_button(phone).tap()

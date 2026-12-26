@@ -322,6 +322,7 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
         if reason := review.skipped(doc["changes"]):
             doc["review_skipped"] = reason
         progress("reviewing timing")  # a cancel during the review
+    timing.keep_small_moves(doc, page)
     _as_proposal(doc, stored)
     if not llm:
         progress("aligning", 1.0)  # the last chance to cancel
@@ -356,6 +357,19 @@ def fix_marked(job_dir: Path, page: dict, stored: dict, marked: list[int], llm,
             w["was_saved"] = places[id(saved)]
     _as_proposal(doc, stored)
     doc["fixed"], doc["unfixed"] = len(set(marked)) - len(unfixed), unfixed
+    return doc
+
+
+def realign_starts(result: dict, page: dict, stored: dict, earlier: dict | None) -> dict:
+    """`result`, of `realign`, as `timing.retimed_words` is to take what aligning put where. A word that still starts
+    where `page` had it, kept by `timing.keep_small_moves` or found there again, may be one a person moved there: it
+    is given the start of `earlier`, the last run not yet saved, or else of `stored`, so that a save counts it."""
+    doc = copy.deepcopy(result)
+    words = timing.flat_words(doc["lines"])
+    sent = timing.flat_words(page["lines"])
+    for w, old in zip(words, timing.earlier_selves(words, earlier or stored)):
+        if old is not None and "was" in w and w["start"] == sent[w["was"]]["start"] != old["start"]:
+            w.update(start=old["start"], checked=old.get("checked"))
     return doc
 
 

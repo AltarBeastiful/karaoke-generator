@@ -370,8 +370,25 @@ function timesByHand(w) {
   }
   if (Object.keys(times).length) return times;
 }
-// what Pin changed pins: the words not pinned that have such a time
+// the words not pinned that have such a time
 const movedByHand = () => words.filter(w => !isPinned(w) && timesByHand(w));
+// The stored timing records the hand edits of earlier saves: an end set by hand says so ("end_set"), and the change
+// record of each save lists the words a person gave another start ("words"), those merely pushed aside apart
+// ("pushed"), and those whose start aligning or fixing replaced ("replaced"). The last record of a word counts.
+function noteSavedByHand(stored) {
+  const places = new Set();
+  for (const c of (stored.changes || []).filter(c => c.by === 'user')) {
+    for (const i of c.words || []) c.pushed?.includes(i) ? places.delete(i) : places.add(i);
+    for (const i of c.replaced || []) places.delete(i);
+  }
+  const theirs = stored.lines.flatMap(l => l.words);
+  // only of a word the stored timing has where this page does: its lyrics may have been changed elsewhere
+  for (const w of words) if (theirs[w.serverAt]?.text === w.data.text) w.savedByHand = places.has(w.serverAt);
+}
+// What Pin my edits pins and Align again warns of: the words not pinned that a person has ever moved by hand,
+// saved or not, and that still has a time they gave it. The start and end of a word pushed since are made up.
+const editedByHand = () => words.filter(w => !isPinned(w) && (timesByHand(w)
+  || !w.data.flags?.includes('pushed') && (w.data.end_set || w.savedByHand && w.data.start === w.saved?.start)));
 // A page reloaded during a re-time has lost its history, but the result holds what was sent: the moves by hand
 // among it are kept aside, each with the word's place in the document sent.
 const byHandKey = () => 'karaoke.by-hand.' + C.job;
@@ -451,6 +468,7 @@ function build() {
     Object.assign(w, {saved: fields(w), serverEnd: data.end, serverAt: w.i});
     return w;
   }));
+  noteSavedByHand(doc);
   serverLines = lastSavedLines = lines;
   savedLayout = layout(doc);
   layOut();
@@ -900,8 +918,8 @@ function showWaiting(n) {
     [['undo'], aligning ? !!history.length : !!undoWaits()],
     [['tap', 'tap-line', 'move-here', 'pin', 'line-earlier', 'line-later',
       'start-earlier', 'start-later', 'end-earlier', 'end-later'], word],
-    [['mark-word'], aligning && !!(selected || !player.paused)],
-    [['pin-changed'], aligning && !!movedByHand().length],
+    [['mark-word'], aligning && !!(selected || !au.paused)],
+    [['pin-changed'], aligning && !!editedByHand().length],
   ]) {
     for (const id of ids) if (waits) waiting.add(id);
   }
@@ -1001,7 +1019,7 @@ function show() {
   const pinned = !!selected && isPinned(selected);
   $('pin').firstElementChild.textContent = pinned ? 'Unpin' : 'Pin';
   $('pin').disabled = aligning || !selected;
-  $('pin-changed').disabled = aligning || !movedByHand().length;
+  $('pin-changed').disabled = aligning || !editedByHand().length;
   showMarkButton();
   $('next').disabled = !left;
   $('undo').disabled = aligning || !history.length || undoWaits();
@@ -1068,16 +1086,20 @@ function drawRows() {
   }));
 }
 
-// The words the last re-time not yet saved moved, in song order, each with how far its start went: from where it was
-// just before the run or, on a page reloaded during it, as last saved. A new word was nowhere before.
+// The words the last re-time not yet saved moved, in song order, each with how far its start and end went: from where
+// they were just before the run or, on a page reloaded during it, as last saved. `by` is the further of the two. A new
+// word was nowhere before.
 function movedByRetime() {
   const versions = versionsSinceRetime();
   return words.flatMap(w => {
     const {retimed, mine, saved} = versions?.get(w) ?? {}, was = mine ?? saved;
-    const by = was ? ms(Math.abs(retimed.start - was.start)) : 0;
-    return by ? [{word: w, by}] : [];
+    const moves = was ? ['start', 'end'].map(edge => [edge, ms(retimed[edge] - was[edge])]).filter(([, by]) => by) : [];
+    return moves.length ? [{word: w, moves, by: Math.max(...moves.map(([, by]) => Math.abs(by)))}] : [];
   });
 }
+
+// "start −0.20 s, end +0.10 s"
+const movesSaid = moves => moves.map(([edge, by]) => `${edge} ${by < 0 ? '−' : '+'}${Math.abs(by).toFixed(2)} s`).join(', ');
 
 const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
@@ -1088,6 +1110,11 @@ function showSummary() {
   $('prev-change').disabled = $('next-change').disabled = !moved.length;
   $('prev-change').title = moved.length ? 'Previous change' : 'No word moved';
   $('next-change').title = moved.length ? 'Next change' : 'No word moved';
+  const change = moved.find(({word}) => word === selected);
+  $('moved')?.remove();
+  if (change && !pick) {  // beside the selected word, where it costs no height
+    $('selected').append(' ', Object.assign(document.createElement('small'), {id: 'moved', textContent: movesSaid(change.moves)}));
+  }
   if (!re) return;
   const far = moved.filter(({by}) => by > FAR).length;
   $('summary').textContent = moved.length ? `${count(moved.length, 'word')} moved on `
@@ -1398,6 +1425,7 @@ function moveWord() {
       return change;
     });
     unflag(first);  // as for a line moved: only its first word is taken as checked
+    unpush(group);
     drag.changes = [...moved, ...push(first, -1), ...push(last, 1, last.data.end)];
   }
   show();
@@ -1468,7 +1496,10 @@ function stretchTo() {
     if (value === from) restore(w, before[k]);
     else Object.assign(w.data, {start: at(spans[k][0]), end: at(spans[k][1]), end_set: true});
   });
-  if (value !== from) unflag(group[0]);
+  if (value !== from) {
+    unflag(group[0]);
+    unpush(group);
+  }
 }
 
 // Take an edge of the selected word. It follows the pointer, stopping where a nudge would.
@@ -1574,6 +1605,13 @@ function unflag(w) {
   Object.assign(w.data, {seen: true, flags: []});
 }
 
+// Words a person moves together are placed by hand, each of them: none is any longer only pushed there.
+function unpush(group) {
+  for (const w of group) {
+    if (w.data.flags?.includes('pushed')) w.data.flags = w.data.flags.filter(flag => flag !== 'pushed');
+  }
+}
+
 function pin() {
   if (!selected || aligning) return;
   const before = editable(selected);
@@ -1584,7 +1622,7 @@ function pin() {
 }
 
 function pinChanged() {
-  const pinning = movedByHand();
+  const pinning = editedByHand();
   if (!pinning.length || aligning || drag) return;
   const changes = pinning.map(w => [w, editable(w)]);
   pinning.forEach(markChecked);
@@ -1713,6 +1751,7 @@ function nudge(group, direction, step) {
     w.data.start = ms(w.data.start + delta);
   }
   unflag(group[0]);
+  unpush(group);
   remember(changes, {byHand: group});
   anchor = 'start';
   follow = false;  // on the word, which the replay is about to leave behind
@@ -1843,11 +1882,12 @@ function nextToCheck() {
   replay();
 }
 
-// Select the next word the re-time moved, or the one before (-1), going round at the ends of the song.
+// Select the next word the re-time moved, or the one before (-1): the furthest moved first, going round. From a word
+// it did not move, next starts at the furthest and previous at the least.
 function stepChange(by) {
-  const moved = movedByRetime().map(({word}) => word), from = selected ? selected.i : -by * Infinity;
-  const beyond = (by > 0 ? moved : moved.toReversed()).find(w => (w.i - from) * by > 0);
-  const w = beyond ?? moved.at(by > 0 ? 0 : -1);
+  const moved = movedByRetime().sort((a, b) => b.by - a.by).map(({word}) => word);
+  const from = moved.indexOf(selected);
+  const w = moved.at(from < 0 ? (by > 0 ? 0 : -1) : (from + by) % moved.length);
   if (!w) return;
   select(w);
   w.button.scrollIntoView({block: 'center'});
@@ -1876,6 +1916,7 @@ async function pullServerEnds() {
     const their = theirs[w.serverAt];
     if (their?.text === w.data.text) adoptServerEnd(w, their.end);
   }
+  noteSavedByHand(server);
   // the server's review list goes by line and place: of no use while the lyrics here are others
   const texts = d => JSON.stringify(d.lines.map(l => l.words.map(w => w.text)));
   if (!history.some(action => action.was) && texts(server) === texts(doc)) flagged = flagKeys(server);
@@ -2073,7 +2114,34 @@ addEventListener('visibilitychange', () => { if (!document.hidden && blink) tabT
 
 // Have the server align the words again around the pinned ones, with new lyrics if given, and take the result as
 // unsaved changes. True if that went well.
-const alignAgain = (lyrics = null) => retime({lyrics}, RUNS.align);
+// Words edited by hand and not pinned would be moved: the person is asked first what to do about them.
+async function alignAgain(lyrics = null) {
+  if (aligning || saving || rendering || drag) return false;
+  const n = editedByHand().length;
+  let pinning;  // the edit that pinned them for this run
+  if (n) {
+    const answer = await askUnpinned(n);
+    if (answer !== 'pin' && answer !== 'align') return false;
+    if (answer === 'pin') {
+      pinChanged();
+      pinning = history.at(-1);
+    }
+  }
+  const done = await retime({lyrics}, RUNS.align);
+  // a run that was refused, failed or cancelled says that nothing was changed: take the pins back
+  if (!done && pinning && history.at(-1) === pinning) undo();
+  return done;
+}
+
+// 'pin', 'align', or anything else to leave things as they are
+function askUnpinned(n) {
+  const dialog = $('unpinned');
+  $('unpinned-count').textContent = `${count(n, 'word')} you edited by hand ${n === 1 ? 'is' : 'are'} not pinned. `
+    + `Aligning again can move ${n === 1 ? 'it' : 'them'}.`;
+  dialog.returnValue = '';  // closing with Escape leaves it as it is
+  dialog.showModal();
+  return new Promise(done => dialog.addEventListener('close', () => done(dialog.returnValue), {once: true}));
+}
 
 // Have the AI move the marked words, and no others: the result comes as that of aligning again does.
 const fixMarked = () => retime({marked: words.filter(w => w.marked).map(w => w.i)}, RUNS.fix);
@@ -2701,7 +2769,7 @@ addEventListener('keydown', e => {
   // Alt with left or right is Back and Forward in the browser: never while editing
   if (e.altKey && arrow) e.preventDefault();
   // with the list of keys open, keys are for the list; Alt is only for finer steps
-  if ($('keys').open || $('lyrics').open || $('options').open || $('fix-help').matches(':popover-open') || e.altKey && !arrow) return;
+  if ($('keys').open || $('lyrics').open || $('options').open || $('unpinned').open || $('fix-help').matches(':popover-open') || e.altKey && !arrow) return;
   if (drag) {  // one edit at a time
     e.preventDefault();
     return;
@@ -2746,7 +2814,8 @@ addEventListener('keydown', e => {
 
 // some browsers press a focused button when Space is let go
 addEventListener('keyup', e => {
-  if (e.key === ' ' && (document.body.classList.contains('edit') || !pressable(e.target)) && !$('lyrics').open && !$('options').open && !$('fix-help').matches(':popover-open')) {
+  if (e.key === ' ' && (document.body.classList.contains('edit') || !pressable(e.target)) && !$('lyrics').open && !$('options').open
+      && !$('unpinned').open && !$('fix-help').matches(':popover-open')) {
     e.preventDefault();
   }
 }, true);
