@@ -166,3 +166,13 @@ def test_enter_presses_the_focused_key_button(serve, page):
     page.keyboard.press("Enter")
     expect(offset(page)).to_have_text("Key +1")
     expect(page.locator("#sing")).to_be_visible()  # still in the player
+
+
+def test_space_after_a_click_on_a_key_button_pauses_rather_than_changing_the_key_again(serve, page):
+    preview(page, serve())
+    loaded(page)
+    play(page)
+    button(page, "Key up").click()
+    page.keyboard.press("Space")
+    assert page.evaluate("singPlayer.paused")
+    expect(offset(page)).to_have_text("Key +1")

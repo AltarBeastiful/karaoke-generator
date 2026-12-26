@@ -2500,6 +2500,11 @@ arrange();
 const PRESSABLE = ['toggle', 'preview-save', 'preview-discard', 'make-video', 'full-screen'];
 const pressable = target => PRESSABLE.includes(target.id) || !!target.closest?.('#info, #key');
 
+// a button pressed with the mouse or a finger does not keep the focus, so Space goes back to playing and pausing
+for (const bar of [$('sing'), $('under')]) {
+  bar.addEventListener('click', e => { if (e.detail) e.target.closest('button')?.blur(); });
+}
+
 // capture, so the keys work and do not also seek when the audio control has focus
 addEventListener('keydown', e => {
   const marking = (e.key === 'w' || e.key === 'W') && !e.ctrlKey && !e.metaKey && !e.altKey;
