@@ -2447,7 +2447,7 @@ function showMakeVideo() {
 }
 // one slider for the vocals until they are split, then one each
 function showSplit() {
-  $('split').hidden = split;
+  $('split').hidden = split || !C.canSplit;
   $('backing-label').hidden = $('video-backing').hidden = !split;
   $('vocals-name').textContent = split ? 'Lead' : 'Vocals';
   $('video-backing-box').checked = backing;

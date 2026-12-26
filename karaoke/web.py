@@ -69,7 +69,7 @@ def _screen_css() -> str:
 
 
 def player_html(job_id: str, screen: dict, key: str = "", model: str = "", sound: Sound = Sound(),
-                video: Sound = Sound(), split: bool = False) -> str:
+                video: Sound = Sound(), split: bool = False, can_split: bool = False) -> str:
     """The sing-along player's page for a job; `screen` is what the video shows and when (subtitles.screen), `sound`
     how the karaoke is to sound, `video` how its video does, and `split` whether it has its backing vocals apart."""
     q = ("?key=" + quote(key, safe="")) if key else ""
@@ -81,7 +81,7 @@ def player_html(job_id: str, screen: dict, key: str = "", model: str = "", sound
     cfg = json.dumps({"timing": f"../{job_id}/timing{q}", "audio": f"../{job_id}/files/instrumental.wav{tracks}",
                       # what the sing-along player loads: compressed, to start soon on mobile data
                       # before the backing vocals are told apart from the lead, and after
-                      "tracks": compressed("vocals"), "splitTracks": compressed("lead", "backing"), "split": split,
+                      "tracks": compressed("vocals"), "splitTracks": compressed("lead", "backing"), "split": split, "canSplit": can_split,
                       "mix": f"../{job_id}/files/mix.wav{tracks}", "job": f"../{job_id}{q}",
                       "video": f"../{job_id}/files/karaoke.mp4{q}", "wave": f"../{job_id}/wave{q}",
                       "align": f"../{job_id}/align{q}", "marks": f"../{job_id}/marks{q}",

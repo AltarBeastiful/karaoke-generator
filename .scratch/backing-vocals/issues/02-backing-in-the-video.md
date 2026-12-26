@@ -4,9 +4,13 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Off renders as before
-- [ ] On: backing vocals at full level, the guide vocal is the lead only
-- [ ] Shifted with the key
-- [ ] Uploads reuse the video only if key, vocal level and this setting match
+- [x] Off renders as before
+- [x] On: backing vocals at full level, the guide vocal is the lead only
+- [x] Shifted with the key
+- [x] Uploads reuse the video only if key, vocal level and this setting match
+
+## Answer
+
+**Backing vocals in the video**, saved with the karaoke; the video records what it was made with. Checked with test tones.

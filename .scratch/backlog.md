@@ -8,10 +8,9 @@ Sizes are relative (S, M, L). Items without a spec need one before they are buil
 
 | # | Item | Size | Needs | Status |
 |---|---|---|---|---|
-| 4 | Backing vocals on or off (a model that splits lead from backing; try models first) | L | nothing | needs-triage |
 | 6 | Duet parts in two colours | M | nothing | needs-triage |
 
-The numbers are those of the 2026-12-25 review; 1, 2 and 3 are done and 5 is deferred below.
+The numbers are those of the 2026-12-25 review; 1 to 4 are done and 5 is deferred below.
 
 ## Deferred
 
@@ -25,6 +24,7 @@ The numbers are those of the 2026-12-25 review; 1, 2 and 3 are done and 5 is def
 
 - Real-song checks: [Align again on a badly aligned song](editor-realign/issues/09-try-on-a-badly-aligned-song.md), [long held notes](video-style/issues/01-held-words.md), marking words while listening on a phone.
 - [Sing-along player](sing-along-player/spec.md) on a real phone: how the shifted audio sounds, smooth playback, lyrics in time, full screen and the screen staying on.
+- [Backing vocals](backing-vocals/spec.md): deploy (the Modal function needs the new model), split a few songs and judge the sound and the time it takes there. One sample split is in `~/.cache/karaoke-bench/backing-listen/`.
 - [AI review on the server](karaoke-library/issues/01-ai-review-on-server.md): the hand check is still unticked.
 - Decide: if a Modal call fails, should the server separate with Fast instead of High quality on its own processor?
 
@@ -32,6 +32,7 @@ The numbers are those of the 2026-12-25 review; 1, 2 and 3 are done and 5 is def
 
 | Feature | Spec | Status |
 |---|---|---|
+| Backing vocals apart from the lead | [backing-vocals](backing-vocals/spec.md) | resolved |
 | Sing-along player and key change | [sing-along-player](sing-along-player/spec.md) | resolved |
 | Break bar, smooth fill | [break-bar](break-bar/spec.md) (step 1) | resolved |
 | Beat grid and beat-synced countdown | [beat-countdown](beat-countdown/spec.md) | wontfix |

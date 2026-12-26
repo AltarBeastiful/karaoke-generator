@@ -668,6 +668,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
 
     @app.post("/jobs/{job_id}/split", status_code=202, dependencies=[Depends(auth)])
     def post_split(job_id: str, request: Request):
+        if not better:  # as for Kim and Duality: on a processor it takes far too long
+            raise HTTPException(400, "Splitting the backing vocals needs Modal, which is not set up on this server")
         with store.lock:  # nothing else may be queued in between
             if job_or_404(job_id)["status"] in ACTIVE:
                 raise HTTPException(409, "this karaoke is still running")
@@ -900,7 +902,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         key = request.query_params.get("key", "")
         style = subtitles.Style(font=opts.font, highlight=opts.highlight, text=opts.text_color)
         return web.player_html(job_id, subtitles.screen(doc, style, opts.break_bar), key, opts.model, sound_of(job),
-                               video_sound_of(job), bool(job.get("split")))
+                               video_sound_of(job), bool(job.get("split")), better)
 
     @app.post("/jobs/{job_id}/cancel", dependencies=[Depends(auth)])
     def cancel_job(job_id: str, request: Request):

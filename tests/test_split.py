@@ -7,8 +7,9 @@ import json
 
 import numpy as np
 import soundfile as sf
+from fastapi.testclient import TestClient
 
-from karaoke import media
+from karaoke.api import create_app
 
 from .test_api import submit, wait
 from .test_youtube_versions import client, google, made, sent, serve, uploaded  # noqa: F401  (the fixtures)
@@ -81,3 +82,10 @@ def test_an_upload_reuses_the_video_only_with_the_same_backing_vocals(client, go
     assert uploaded(client, job_id)["upload_error"] is None
     assert {v["backing"] for v in sent(google).values()} == {"backing.wav"}
     assert (folder(client, job_id) / "karaoke.mp4").read_bytes() == before
+
+
+def test_no_split_is_offered_without_modal(tmp_path, monkeypatch):
+    monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
+    with TestClient(create_app(tmp_path, better=False)) as c:
+        r = c.post("/jobs/anything/split")
+    assert r.status_code == 400 and "needs Modal" in r.json()["detail"]
