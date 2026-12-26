@@ -128,8 +128,14 @@ def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = _silent,
 
 
 def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
-        lock: ContextManager | None = None, separator: separate.Separator | None = None, **modal) -> dict:
-    """Run the whole pipeline in job_dir (which holds input.*, lyrics.txt, options.json)."""
+        lock: ContextManager | None = None, separator: separate.Separator | None = None,
+        key: Callable[[], int] = lambda: 0, made_in: Callable[[int], None] = lambda semitones: None,
+        **modal) -> dict:
+    """Run the whole pipeline in job_dir (which holds input.*, lyrics.txt, options.json).
+
+    `key` is asked, when the video is about to be rendered, how many semitones to shift it; `made_in` is told
+    that number once the video is there.
+    """
     import soundfile as sf
 
     from . import align, vad
@@ -176,17 +182,21 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
     making.timed()
 
     with making.step("render"):
-        render(job_dir, doc, opts, progress)
+        semitones = key()
+        render(job_dir, doc, opts, progress, semitones)
+    made_in(semitones)
     return doc
 
 
 def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progress = _silent,
                    lock: ContextManager | None = None, separator: separate.Separator | None = None,
-                   switched: Callable[[Options], None] = lambda opts: None, **modal) -> dict:
+                   switched: Callable[[Options, int], None] = lambda opts, semitones: None,
+                   key: Callable[[], int] = lambda: 0, **modal) -> dict:
     """New tracks by another model, and the video again with them. The timing is not touched.
 
     Both are made in a folder of their own and take the place of the earlier ones together, at the end:
-    a failure or a cancel leaves the karaoke as it was. `switched` is told the new options under `lock`.
+    a failure or a cancel leaves the karaoke as it was. `switched` is told, under `lock`, the new options and the
+    key the new video is in, which `key` is asked for as for `run`.
     Returns the new separation step. `modal` is `tried` and `fell_back`, as for `separate_song`.
     """
     opts = replace(Options.load(job_dir), model=model).check()
@@ -200,7 +210,8 @@ def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progres
         step.update(made)
         for image in job_dir.glob("background_*"):  # uploaded or stock
             _link(image, new / image.name)
-        render(new, doc, opts, progress)
+        semitones = key()
+        render(new, doc, opts, progress, semitones)
         with lock or nullcontext():
             for name in (*STEMS, STEM_KEY, "background.png", "karaoke.ass", "karaoke.mp4"):
                 if (new / name).exists():
@@ -210,14 +221,16 @@ def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progres
             (new / "options.json").write_text(json.dumps(opts.to_dict(), indent=1))
             (new / "options.json").replace(job_dir / "options.json")
             record.replace(job_dir, step)
-            switched(opts)
+            switched(opts, semitones)
     finally:
         shutil.rmtree(new, ignore_errors=True)
     return step
 
 
-def render_copy(job_dir: Path, out: Path, guide_vocal: float, progress: Progress = _silent) -> Path:
-    """The karaoke's video again, in the folder `out`, with the vocals at `guide_vocal`. Needs the tracks.
+def render_copy(job_dir: Path, out: Path, guide_vocal: float, progress: Progress = _silent,
+                semitones: int = 0) -> Path:
+    """The karaoke's video again, in the folder `out`, with the vocals at `guide_vocal` and in the key
+    `semitones` from the original. Needs the tracks.
 
     Returns the video. None of the karaoke's own files are touched; the caller removes `out`.
     """
@@ -225,7 +238,7 @@ def render_copy(job_dir: Path, out: Path, guide_vocal: float, progress: Progress
     out.mkdir()
     for f in (*(job_dir / name for name in STEMS), *job_dir.glob("background_*")):
         _link(f, out / f.name)
-    render(out, doc, replace(Options.load(job_dir), guide_vocal=guide_vocal), progress)
+    render(out, doc, replace(Options.load(job_dir), guide_vocal=guide_vocal), progress, semitones)
     return out / "karaoke.mp4"
 
 
@@ -365,7 +378,8 @@ def write_json(path: Path, content: dict) -> None:
     tmp.replace(path)
 
 
-def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Progress = _silent) -> None:
+def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Progress = _silent,
+           semitones: int = 0) -> None:
     """Subtitles + background + video from a timing document. No AI; safe to repeat after edits."""
     if opts is None:
         opts = Options.load(job_dir)
@@ -383,7 +397,7 @@ def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Prog
     try:
         media.render_video(job_dir, "background.png", "karaoke.ass", "instrumental.wav", "vocals.wav",
                            tmp.name, float(doc["duration"]), guide_vocal=opts.guide_vocal,
-                           report=lambda f: progress("rendering", f))
+                           report=lambda f: progress("rendering", f), semitones=semitones)
         progress("rendering", 1.0)  # the last chance to cancel before the earlier video is replaced
         tmp.replace(job_dir / "karaoke.mp4")
     finally:  # nothing half-written is left behind by a cancel or a failure

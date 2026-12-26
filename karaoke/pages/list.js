@@ -163,6 +163,14 @@ async function refused(r, what) {
   await load();
   if (!r.ok && r.status !== 404) $('msg').textContent = 'Could not ' + what + ': ' + (await r.json()).detail;
 }
+// for a karaoke whose key is not the video's
+function videoButton(to, j) {
+  const b = button(to, j, 'make-video', 'Make video in this key');
+  b.onclick = async () => {
+    b.disabled = true;
+    await refused(await fetch('jobs/' + j.id + '/render', {method: 'POST', headers: headers()}), 'make the video');
+  };
+}
 function deleteButton(to, j) {
   button(to, j, 'delete', 'Delete').onclick = async () => {
     const stay = j.youtube ? ' Its YouTube videos stay on your channel.' : '';
@@ -243,7 +251,9 @@ const PHASES = {
   uploading: ['Uploading', 'Uploaded'],
 };
 function phases(j) {
-  if (j.action === 'render') return ['rendering'];
+  // a video asked for after the tracks were cleared makes them again first
+  if (j.action === 'render') return ['decoding', 'separating'].includes(j.stage)
+    ? ['decoding', 'separating', 'rendering'] : ['rendering'];
   if (j.action === 'upload') {
     // each version is rendered if it has to be, then sent; only what follows the current step is known
     const steps = ['decoding', 'separating', 'rendering', 'uploading'];
@@ -256,7 +266,7 @@ function phases(j) {
   return Object.keys(PHASES).filter(p => p !== 'fixing words' && p !== 'uploading' &&
     (j.options.llm_review || !p.startsWith('reviewing')));
 }
-const KIND = {render: 'new timing', rebuild: 'rebuilding audio', separate: 'separating again', align: 'aligning again',
+const KIND = {render: 'new video', rebuild: 'rebuilding audio', separate: 'separating again', align: 'aligning again',
   upload: 'uploading to YouTube'};
 function kind(j) {
   if (j.action === 'align' && j.fixing) return 'fixing marked words';
@@ -413,6 +423,7 @@ function finished(ul, j) {
   uploadedLinks(title, j);
   const acts = add(row, 'div', '', 'acts');
   links(acts, j);
+  if (j.player && j.key !== j.video_key) videoButton(acts, j);
   if (connected && j.files['karaoke.mp4'])
     button(acts, j, 'upload', 'Upload to YouTube').onclick = () => openUpload(j);
   if (j.status === 'cancelled') deleteButton(acts, j);

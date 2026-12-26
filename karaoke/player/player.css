@@ -72,6 +72,7 @@
  #under{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 8px;margin-top:8px}
  #under button{min-width:9em;justify-content:center;min-height:44px;font-size:16px}
  #told{font:600 14px system-ui;min-height:18px;width:100%;text-align:center}
+ #under [hidden],.edit #make-video{display:none}
  .edit #under{margin:0} .edit #told{width:auto;position:fixed;left:50%;bottom:80px;transform:translateX(-50%);z-index:3;
  pointer-events:none;background:#1a1030;border:1px solid #ffb020;border-radius:6px;padding:6px 12px;white-space:nowrap}
  .edit #told:empty{display:none}

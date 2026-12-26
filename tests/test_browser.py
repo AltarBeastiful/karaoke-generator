@@ -116,6 +116,7 @@ class App:
         self._hold(self.gate, progress)
         if self.render_error:
             raise RuntimeError(self.render_error)
+        self.store.update(job_id, video_key=self.store.get(job_id).get("key", 0))
 
     def start(self):
         self.thread.start()
@@ -2059,7 +2060,7 @@ def test_waiting_karaoke_are_numbered_in_the_order_they_will_run(serve, page):
     page.goto(app.url)
     waiting = page.locator("#waiting .entry")
     expect(waiting.locator("h3")).to_have_text(["song.mp3", "Next", "Later"])
-    expect(waiting.first).to_contain_text("new timing")
+    expect(waiting.first).to_contain_text("new video")
     expect(waiting.first.get_by_role("link", name="Download")).to_be_visible()  # the earlier video
 
 

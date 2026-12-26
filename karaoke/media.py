@@ -155,19 +155,27 @@ def render_video(
     crf: int = 20,
     fps: int = 30,
     report=None,
+    semitones: int = 0,
 ) -> None:
-    """Burn the subtitles onto the background over the instrumental (plus an optional quiet guide vocal).
+    """Burn the subtitles onto the background over the instrumental (plus an optional quiet guide vocal),
+    the two shifted by `semitones` to sing in another key, at the same tempo.
     File names are relative to workdir so the subtitle path needs no escaping.
 
     `report` is called while ffmpeg runs, with the fraction of the video it has written."""
     cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loop", "1", "-framerate", str(fps), "-i", background,
            "-i", instrumental]
+    sound, filters = "1:a", []
     if guide_vocal > 0:
-        cmd += ["-i", vocals, "-filter_complex",
-                f"[2:a]volume={guide_vocal:.3f}[g];[1:a][g]amix=inputs=2:normalize=0:duration=first[a]",
-                "-map", "0:v", "-map", "[a]"]
-    else:
-        cmd += ["-map", "0:v", "-map", "1:a"]
+        cmd += ["-i", vocals]
+        filters += [f"[2:a]volume={guide_vocal:.3f}[g];[1:a][g]amix=inputs=2:normalize=0:duration=first"]
+        sound = "[a]"
+    if semitones:  # on the two together, so that they stay in step
+        shift = f"rubberband=pitch={2 ** (semitones / 12):.6f}:pitchq=quality:channels=together"
+        filters = [f"{filters[0]},{shift}" if filters else f"[1:a]{shift}"]
+        sound = "[a]"
+    if filters:
+        cmd += ["-filter_complex", filters[0] + "[a]"]
+    cmd += ["-map", "0:v", "-map", sound]
     cmd += ["-vf", f"ass={ass},format=yuv420p", "-c:v", "libx264", "-preset", preset, "-crf", str(crf),
             "-tune", "animation", "-c:a", "aac", "-b:a", "256k", "-t", f"{duration:.3f}",
             "-movflags", "+faststart", out]

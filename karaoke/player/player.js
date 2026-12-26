@@ -270,6 +270,8 @@ let inRender = [];    // those the render under way was saved with, to take back
 let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental at full speed
 let correction = 0.1;  // reaction time: a tap counts as this much earlier, in the listener's seconds
 let saving = false, rendering = false, renderFailed = false;
+// the key as the server has it, and the one the video is in
+let savedKey = C.key, videoKey = C.videoKey;
 let retiming = null;  // the run under way, or the last one: one of RUNS
 let aligning = false; // words are being aligned again, or the marked ones fixed: nothing is edited until the result is in
 let serverLines = [];     // the lines of the server's document, which the preview shows while these differ
@@ -803,6 +805,7 @@ function showChanges() {
   $('align').disabled = $('edit-lyrics').disabled = saving || aligning || rendering;
   $('fix').disabled = saving || aligning || rendering || !words.some(w => w.marked);
   showWaiting(n);
+  showMakeVideo();
   $('align-cancel').hidden = !aligning;
   $('as-saved').textContent = previewLines() === lines ? 'Lines appear and disappear as last saved.'
     : 'The preview shows the karaoke as last saved.';
@@ -1870,7 +1873,7 @@ function unsave(sent, before) {
 
 // Follow the job until its render is over. `refused` says a save was turned down because of it. `before` is the
 // job as last seen before that render was over, if it was.
-async function followRender(refused, before) {
+async function followRender(refused, before, forKey = false) {
   rendering = true;
   show();
   let job, waited = false;
@@ -1895,6 +1898,7 @@ async function followRender(refused, before) {
     await new Promise(done => setTimeout(done, 1000));
   }
   rendering = false;
+  videoKey = job.video_key ?? videoKey;
   // cancelling puts back the outcome there was before, so the status alone does not tell
   const uploaded = before?.action === 'upload';
   // by aligning or uploading started elsewhere: there was no render
@@ -1910,6 +1914,8 @@ async function followRender(refused, before) {
   }
   if (again && renderFailed) {
     say(cancelled ? 'Separating again was cancelled.' : 'Separating again failed: ' + job.error);
+  } else if (forKey && renderFailed) {  // nothing is waiting to be saved: it is asked for again where it was
+    say(cancelled ? 'Making the video was cancelled.' : 'The video could not be made: ' + job.error);
   } else if (cancelled) {
     say('The render was cancelled. Your changes are kept: save to render them.');
   } else if (renderFailed) {
@@ -2308,19 +2314,25 @@ $('vocal-volume').oninput = () => {
   try { localStorage.setItem(VOCALS, $('vocal-volume').value); } catch (e) {}
 };
 // The key, kept with the karaoke: sent as it is pressed. Edit mode plays the original whatever it is.
-let savedKey = C.key;
-let savingKey = false;
+let keySaving = null;  // the sending of it, until it is over
 function showKey() {
   const key = singPlayer.key;
   $('key-reset').textContent = 'Key ' + (key > 0 ? '+' : key < 0 ? '−' : '') + Math.abs(key);
   $('key-reset').disabled = !key || !singPlayer.shifts;
   $('key-down').disabled = key <= -KEYS || !singPlayer.shifts;
   $('key-up').disabled = key >= KEYS || !singPlayer.shifts;
+  showMakeVideo();
+}
+// offered while the karaoke's key is not the video's
+function showMakeVideo() {
+  $('make-video').hidden = singPlayer.key === videoKey;
+  $('make-video').disabled = saving || aligning || rendering;
 }
 // one request at a time, so that an earlier press never arrives after a later one
-async function saveKey() {
-  if (savingKey) return;
-  savingKey = true;
+function saveKey() {
+  return keySaving ??= sendKey().finally(() => keySaving = null);
+}
+async function sendKey() {
   $('told').textContent = '';
   while (singPlayer.key !== savedKey) {
     const key = singPlayer.key;
@@ -2335,13 +2347,30 @@ async function saveKey() {
       break;
     }
   }
-  savingKey = false;
 }
 function setKey(semitones) {
   singPlayer.key = semitones;
   showKey();
   saveKey();
 }
+// The video is rendered in the key the server has, so the key is saved first.
+async function makeVideo() {
+  rendering = true;  // one press is enough
+  show();
+  await saveKey();
+  let job;
+  if (singPlayer.key === savedKey) {
+    try {
+      job = await getJSON(C.renderUrl, {method: 'POST'});
+    } catch (e) {
+      say('The video could not be made: ' + e.message);
+    }
+  }
+  if (job) return followRender(false, job, true);
+  rendering = false;
+  show();
+}
+$('make-video').onclick = makeVideo;
 $('key-down').onclick = () => setKey(singPlayer.key - 1);
 $('key-up').onclick = () => setKey(singPlayer.key + 1);
 $('key-reset').onclick = () => setKey(0);
