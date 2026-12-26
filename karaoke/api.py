@@ -569,7 +569,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             doc["changes"] = timing.follow_words(old.get("changes", []), doc, old) + [saved]
             if differ:  # the uploaded lyrics.txt stays as it was
                 (d / "lyrics_used.txt").write_text(timing.recorded_lyrics(doc), encoding="utf-8")
-            pipeline.write_timing(d, doc)
+            pipeline.save_timing(d, doc, saved["at"])
             store.update(job_id, review=doc["review"], changes=doc["changes"])
             store.submit(job_id, RENDER, actions[RENDER])
 
@@ -599,7 +599,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                 words[i]["marked"] = True
             for i, _ in unmark:
                 words[i].pop("marked", None)
+            # marks leave its time: the video is no further behind, and the timing history goes by it
+            made = (d / "timing.json").stat()
             pipeline.write_timing(d, doc)
+            os.utime(d / "timing.json", ns=(made.st_atime_ns, made.st_mtime_ns))
         return []
 
     @app.put("/jobs/{job_id}/marks", status_code=204, dependencies=[Depends(auth)])

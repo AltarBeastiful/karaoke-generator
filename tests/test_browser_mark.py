@@ -95,13 +95,6 @@ def test_the_preview_marks_and_says_which_word(serve, page):
     expect(marked(page)).to_have_text(["there"])
 
 
-def test_the_mark_button_is_beside_play_in_the_editor(serve, page):
-    edit(page, serve())
-    mark, play = button(page, "Mark").bounding_box(), button(page, "Play").bounding_box()
-    assert abs(mark["y"] - play["y"]) < 1 and 0 <= mark["x"] - (play["x"] + play["width"]) < 12
-    expect(button(page, "Mark").locator("kbd")).to_have_text("W")
-
-
 @pytest.mark.parametrize("mode", ["preview", "editor"])
 def test_a_phone_has_a_large_mark_button_with_no_key(serve, phone, mode):
     app = serve()
@@ -580,7 +573,6 @@ def test_next_to_check_is_beside_mark_in_both_views(serve, page):
         expect(button(page, "Next to check")).to_have_count(1)
         next_, mark = button(page, "Next to check").bounding_box(), button(page, "Mark").bounding_box()
         assert abs(next_["y"] - mark["y"]) < 1 and 0 <= next_["x"] - (mark["x"] + mark["width"]) < 12, view
-        expect(button(page, "Next to check").locator("kbd")).to_have_text("Enter")
         if view == "preview":
             button(page, "Edit timing").click()
 

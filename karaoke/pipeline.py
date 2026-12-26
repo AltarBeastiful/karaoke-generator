@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 import shutil
 from contextlib import nullcontext
@@ -367,6 +368,33 @@ def _division(doc: dict) -> list:
 
 def write_timing(job_dir: Path, doc: dict) -> None:
     write_json(job_dir / "timing.json", doc)
+
+
+def save_timing(job_dir: Path, doc: dict, at: float) -> None:
+    """Write a timing a person saved, and add it to the karaoke's timing history: history/00001.json and on,
+    each {"at": time, "timing": document}. The first save also keeps, first, what was stored until then.
+
+    Fails, with nothing stored or added, if the timing cannot be written, or what it replaces cannot be kept
+    first. Once it is written the save stands, even without its history entry."""
+    folder = job_dir / "history"
+    folder.mkdir(exist_ok=True)
+    kept = len(list(folder.glob("*.json")))
+    first = None
+    if not kept:
+        stored = job_dir / "timing.json"
+        first = folder / "00001.json"
+        write_json(first, {"at": stored.stat().st_mtime, "timing": json.loads(stored.read_text(encoding="utf-8"))})
+        kept = 1
+    try:
+        write_timing(job_dir, doc)
+    except BaseException:
+        if first:
+            first.unlink()
+        raise
+    try:
+        write_json(folder / f"{kept + 1:05}.json", {"at": at, "timing": doc})
+    except OSError:
+        logging.getLogger(__name__).exception("%s: the saved timing was not added to its history", job_dir.name)
 
 
 def write_json(path: Path, content: dict) -> None:

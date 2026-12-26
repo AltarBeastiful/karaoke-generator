@@ -91,7 +91,7 @@ def left(client, job_id):
     """What an upload, however it ends, must leave as it was."""
     d = client.app.state.store.dir(job_id)
     j = job(client, job_id)
-    return ({p.name: p.read_bytes() for p in d.iterdir() if p.name != "job.json"},
+    return ({p.name: p.read_bytes() for p in d.iterdir() if p.is_file() and p.name != "job.json"},
             {k: j[k] for k in ("status", "action", "error", "finished", "align_error")})
 
 

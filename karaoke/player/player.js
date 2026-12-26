@@ -336,13 +336,44 @@ function settle() {
 }
 // Put an edit, just made, on the undo history: its words with their fields as they were before it.
 // A word it has moved or pinned by hand has been dealt with and loses its mark, which undo gives back, unless
-// `clears` is false. One only pushed out of the way keeps it.
-function remember(changes, clears = true) {
+// `clears` is false. One only pushed out of the way keeps it. `byHand` is the words a person placed with it, as
+// against those it pushed aside. `apart`: its words have not changed together (see entries).
+function remember(changes, {clears = true, byHand, apart} = {}) {
   const dealtWith = changes.filter(([w, before]) => clears && w.marked && (isPinned(w) && !before.checked
     || w.data.start !== before.start && !w.data.flags?.includes('pushed'))).map(([w]) => w);
   for (const w of dealtWith) w.marked = false;
-  history.push(Object.assign(changes.map(([w, before]) => [w, before, !differs(w, {...w.data, ...before})]),
-                             {unmarked: dealtWith}));
+  const action = Object.assign(changes.map(([w, before]) => [w, before, !differs(w, {...w.data, ...before})]),
+                               {unmarked: dealtWith, apart});
+  // per word placed, each of its times that the edit set
+  if (byHand) action.byHand = new Map(changes.filter(([w]) => byHand.includes(w)).map(([w, before]) => [w, {
+    start: w.data.start !== before.start ? w.data.start : undefined,
+    end: 'end' in before && w.data.end !== before.end ? w.data.end : undefined}]));
+  history.push(action);
+}
+// The times of `w` that are still where a person put them, and not as saved there: {start, end}, either of them
+// absent, or nothing. A re-time or a switch of version that has moved a word since leaves it out. An end set by
+// hand does not count on a word pushed since, whose start is made up.
+function timesByHand(w) {
+  const times = {};
+  for (const action of history) {
+    const at = action.byHand?.get(w);
+    if (!at) continue;
+    if (at.start === w.data.start && at.start !== w.saved?.start) times.start = at.start;
+    if (at.end === w.data.end && at.end !== savedEnd(w) && !w.data.flags?.includes('pushed')) times.end = at.end;
+  }
+  if (Object.keys(times).length) return times;
+}
+// what Pin changed pins: the words not pinned that have such a time
+const movedByHand = () => words.filter(w => !isPinned(w) && timesByHand(w));
+// A page reloaded during a re-time has lost its history, but the result holds what was sent: the moves by hand
+// among it are kept aside, each with the word's place in the document sent.
+const byHandKey = () => 'karaoke.by-hand.' + C.job;
+function keepByHand() {
+  const moved = movedByHand().map(w => [w.i, timesByHand(w)]);
+  try { sessionStorage.setItem(byHandKey(), JSON.stringify(moved)); } catch (e) {}  // storage may be turned off
+}
+function keptByHand() {
+  try { return new Map(JSON.parse(sessionStorage.getItem(byHandKey()))); } catch (e) { return new Map(); }
 }
 // undo: put back a word's fields as they were before an edit
 function restore(w, fields) {
@@ -590,6 +621,7 @@ function takeAligned(result, reloaded) {
     saved: w.saved ? {...w.saved, end: savedEnd(w)} : null}]));
   const onServer = new Map(known.filter(w => w.serverAt !== undefined).map(w => [w.serverAt, w]));
   const entries = result.lines.flatMap(l => l.words);
+  const sentAs = entries.map(data => data.was);  // places in the document sent
   // each word's earlier self, if the page has it: first the words that were sent, then those removed before
   const found = entries.map(data => reloaded ? undefined : sent[data.was]);
   const taken = new Set(found);
@@ -636,6 +668,10 @@ function takeAligned(result, reloaded) {
     return false;
   }
   history.push(Object.assign(changed, {was, versions, unmarked: cleared}));
+  if (reloaded) {
+    const kept = keptByHand();
+    history.at(-1).byHand = new Map(words.flatMap((w, i) => kept.has(sentAs[i]) ? [[w, kept.get(sentAs[i])]] : []));
+  }
   layOut();
   return true;
 }
@@ -667,7 +703,7 @@ function entries() {
   }
   const acted = action => action.map(([w]) => w).filter(w => !(action.switched && switches.get(w).home.has(w)));
   history.forEach((action, k) => {
-    if (action.was && !changedLyrics(action)) return;
+    if (action.apart || action.was && !changedLyrics(action)) return;
     const [first, ...rest] = acted(action).filter(w => entryOf.has(w) && k >= (since.get(w) ?? 0));
     for (const w of rest) {
       const entry = entryOf.get(first), other = entryOf.get(w);
@@ -755,7 +791,7 @@ function revert(back) {
   const regained = back.filter(w => !w.marked && history.some(action => action.unmarked?.includes(w)));
   const changes = back.map(w => [w, editableWithEnd(w)]);
   back.forEach(putBack);
-  remember(changes, false);
+  remember(changes, {clears: false});
   for (const w of regained) w.marked = true;
   history.at(-1).newlyMarked = regained;
   show();
@@ -809,6 +845,22 @@ function showChanges() {
   $('align-cancel').hidden = !aligning;
   $('as-saved').textContent = previewLines() === lines ? 'Lines appear and disappear as last saved.'
     : 'The preview shows the karaoke as last saved.';
+  revealChange();
+}
+
+let revealed = null;  // the selected word whose entry the list has been scrolled to
+
+// Bring the selected word's entry into view in the list of changes, without scrolling the page. Once for each
+// selection, so that the list otherwise stays where it was scrolled to.
+function revealChange() {
+  const list = $('changes'), item = list.querySelector('[aria-current]');
+  if (!item) revealed = null;
+  if (!item || revealed === selected || !list.clientHeight) return;  // none, done, or a phone's list is closed
+  revealed = selected;
+  const view = list.getBoundingClientRect(), at = item.getBoundingClientRect();
+  // the shortest way there; an entry taller than the list shows from its top
+  list.scrollTop += at.top < view.top ? at.top - view.top
+    : Math.max(0, Math.min(at.bottom - view.bottom, at.top - view.top));
 }
 
 // Why a button is off when there is nothing for it to do.
@@ -816,6 +868,7 @@ const NOTHING = {
   ...Object.fromEntries(['tap', 'tap-line', 'move-here', 'mark-word', 'pin', 'line-earlier', 'line-later', 'replay',
     'start-earlier', 'start-later', 'end-earlier', 'end-later'].map(id => [id, 'Select a word first'])),
   next: 'Nothing left to check',
+  'pin-changed': 'No word moved by hand to pin',
   fix: 'Mark a word first',
   save: 'Nothing to save', 'preview-save': 'Nothing to save',
   discard: 'No unsaved changes', 'preview-discard': 'No unsaved changes',
@@ -841,6 +894,7 @@ function showWaiting(n) {
     [['tap', 'tap-line', 'move-here', 'pin', 'line-earlier', 'line-later',
       'start-earlier', 'start-later', 'end-earlier', 'end-later'], word],
     [['mark-word'], aligning && !!(selected || !player.paused)],
+    [['pin-changed'], aligning && !!movedByHand().length],
   ]) {
     for (const id of ids) if (waits) waiting.add(id);
   }
@@ -857,6 +911,7 @@ function showWaiting(n) {
 // An entry of the list: its words, each leading to its place, and its revert.
 function changeItem(entry, k, all) {
   const item = document.createElement('li');
+  if (entry.includes(selected)) item.setAttribute('aria-current', 'true');  // tinted
   const add = (tag, className, ...content) => {
     const element = item.appendChild(Object.assign(document.createElement(tag), {className}));
     element.append(...content);
@@ -939,6 +994,7 @@ function show() {
   const pinned = !!selected && isPinned(selected);
   $('pin').firstElementChild.textContent = pinned ? 'Unpin' : 'Pin';
   $('pin').disabled = aligning || !selected;
+  $('pin-changed').disabled = aligning || !movedByHand().length;
   showMarkButton();
   $('next').disabled = !left;
   $('undo').disabled = aligning || !history.length || undoWaits();
@@ -1131,17 +1187,39 @@ function drawPlayhead(t) {
   const at = (t - viewFrom) / zoom;
   $('playhead').hidden = at < 0 || at > 1;
   $('playhead').style.left = ms(100 * at) + '%';
+  // offered only when the song has got out of view and the view is not going after it
+  $('follow').classList.toggle('shown', !player.paused && !follow && $('playhead').hidden);
 }
 
-// while the song plays, turn the page as the playhead reaches the end of it, or is somewhere else
-function followPlayhead() {
+// Turn the view's page if the playhead is at the end of it, or is somewhere else. True if the view moved.
+function turnPage() {
   const t = player.time;
-  if (!following() || drag || fingers.size || !document.body.classList.contains('edit')) return;
-  if (t >= viewFrom && t <= viewFrom + 0.95 * zoom) return;
+  if (t >= viewFrom && t <= viewFrom + 0.95 * zoom) return false;
   const from = inSong(t - 0.2 * zoom);
-  if (from === viewFrom) return;
+  if (from === viewFrom) return false;
   viewFrom = from;
+  return true;
+}
+
+// while the song plays, keep the playhead in view
+function followPlayhead() {
+  if (!following() || drag || fingers.size || !document.body.classList.contains('edit')) return;
+  if (turnPage()) drawTimeline();
+}
+
+// the view goes with the playhead again, and with that of an edit's replay no longer about to start
+function resumeFollow() {
+  follow = true;
+  held = false;
+}
+
+// Bring the playhead, and the line being sung, into view and follow them again. The song is left as it is.
+function followAgain() {
+  resumeFollow();
+  turnPage();
   drawTimeline();
+  sungLine = -1;
+  scrollToSung();
 }
 
 // how far across the track `x` is, from 0 to 1
@@ -1191,16 +1269,14 @@ const wordAt = t => words.find(w => w.data.start <= t && t < shownEnd(w));
 // play on from moment t of the song
 function playFrom(t) {
   player.time = Math.max(0, Math.min(t, doc.duration));
-  follow = true;
-  held = false;
+  resumeFollow();
   player.play();
 }
 
 // put the playhead at the moment at `x`, playing on or staying paused, and select `w` if that is on its block; the view stays where it is
 function seekAt(x, w) {
   player.time = Math.max(0, Math.min(timeAt(x), doc.duration));
-  follow = true;
-  held = false;
+  resumeFollow();
   if (!w) return;
   pick = null;
   if (w !== selected) anchor = 'start';
@@ -1336,11 +1412,11 @@ function scrollDrag(now) {
 
 // the whole drag is one edit
 function dropWord(cancelled) {
-  const {changes} = drag;
+  const {changes, group} = drag;
   drag = null;
   if (cancelled) undoChanges(changes);
   else if (changes.length) {
-    remember(changes);
+    remember(changes, {byHand: group});
     replay(false);
   }
   show();
@@ -1441,7 +1517,7 @@ function drop(cancelled, x) {
   drag = null;
   if (cancelled) group.forEach((o, k) => restore(o, before[k]));
   else if (value !== from) {
-    remember(group.map((o, k) => [o, before[k]]));
+    remember(group.map((o, k) => [o, before[k]]), {byHand: group});
     replay(false);
   } else if (!moved) {
     seekAt(x);
@@ -1497,6 +1573,15 @@ function pin() {
   if (isPinned(selected)) selected.data.checked = undefined;
   else markChecked(selected);
   remember([[selected, before]]);
+  show();
+}
+
+function pinChanged() {
+  const pinning = movedByHand();
+  if (!pinning.length || aligning || drag) return;
+  const changes = pinning.map(w => [w, editable(w)]);
+  pinning.forEach(markChecked);
+  remember(changes, {apart: true});  // one step to undo
   show();
 }
 
@@ -1621,7 +1706,7 @@ function nudge(group, direction, step) {
     w.data.start = ms(w.data.start + delta);
   }
   unflag(group[0]);
-  remember(changes);
+  remember(changes, {byHand: group});
   anchor = 'start';
   follow = false;  // on the word, which the replay is about to leave behind
   show();
@@ -1637,7 +1722,7 @@ function nudgeEnd(direction, step) {
   const before = editableWithEnd(w);
   Object.assign(w.data, {end, end_set: true});
   unflag(w);
-  remember([[w, before]]);
+  remember([[w, before]], {byHand: [w]});
   anchor = 'end';
   follow = false;
   show();
@@ -1679,7 +1764,7 @@ const tapped = () => player.time - correction * player.rate;
 function tap() {
   if (!selected || player.paused || aligning) return;
   const w = selected;
-  remember(startAt(w, tapped()));
+  remember(startAt(w, tapped()), {byHand: [w]});
   selected = words[w.i + 1] || w;
   show();
 }
@@ -1688,7 +1773,7 @@ function tap() {
 function tapLine() {
   if (!selected || player.paused || aligning) return;
   const line = lines[selected.line];
-  remember(startAt(line[0], tapped()));
+  remember(startAt(line[0], tapped()), {byHand: [line[0]]});
   selected = (lines[selected.line + 1] || line)[0];
   show();
 }
@@ -1696,7 +1781,7 @@ function tapLine() {
 // Send the selected word to the playhead, as found by ear: it is taken as it is, with no reaction correction.
 function moveHere() {
   if (!selected || drag || aligning) return;
-  remember(startAt(selected, player.time));
+  remember(startAt(selected, player.time), {byHand: [selected]});
   anchor = 'start';
   follow = false;
   show();
@@ -1991,6 +2076,7 @@ async function retime(asked, run) {
     await writing;  // a mark on its way is then stored, not a change to send along
     await pullServerEnds();  // an end of ours the server has since replaced must not pass for set by hand
     marksIntoDoc();
+    keepByHand();
     job = await getJSON(C.align, {method: 'POST', headers: {'Content-Type': 'application/json'},
                                   body: JSON.stringify({timing: doc, ...asked})});
   } catch (e) {
@@ -2449,18 +2535,22 @@ $('align-cancel').onclick = () => {
   $('align-cancel').title = 'Cancelling…';
   getJSON(C.cancel, {method: 'POST'}).catch(e => console.error(e));  // too late to cancel: the result comes
 };
+$('follow').onclick = followAgain;
 $('move-here').onclick = moveHere;
 $('next').onclick = nextToCheck;
 $('prev-change').onclick = () => stepChange(-1);
 $('next-change').onclick = () => stepChange(1);
 $('replay').onclick = () => replay();
 $('pin').onclick = pin;
+$('pin-changed').onclick = pinChanged;
 $('undo').onclick = undo;
 $('save').onclick = $('preview-save').onclick = save;
 $('discard').onclick = $('preview-discard').onclick = discard;
 $('count').onclick = () => {
   $('tools').classList.toggle('listing');
   showChanges();
+  revealed = null;  // opened: the selected word's entry is to be in view
+  revealChange();
 };
 $('help').onclick = () => $('keys').showModal();
 
@@ -2471,6 +2561,7 @@ const marked = id => {
   return [button, home];
 };
 const homes = DOCK.map(marked), tucked = TUCKED.map(marked);
+const pinChangedButton = marked('pin-changed');  // there too: the bottom of the screen has no room for it
 const gear = marked('settings');  // which a phone keeps with Align again: the tools have no room for it
 const helpButton = marked('fix-help-button');  // there too, as a phone shows no heading for it to be beside
 // what a re-time did: a phone puts the summary by Align again, and keeps the buttons with the count, to stay at
@@ -2481,14 +2572,14 @@ function arrange() {
   if (docked.matches) {
     $('actions').append(...homes.map(([button]) => button));
     $('sound').append(...tucked.map(([control]) => control));
-    $('aligner').querySelector('.buttons').append(gear[0], helpButton[0]);
+    $('aligner').querySelector('.buttons').append(pinChangedButton[0], gear[0], helpButton[0]);
     $('aligner').append(summary[0]);
     $('count').after(stepper[0]);
     $('tools').append($('timeline'));  // to stay at the top with them
     $('lines').before($('aligner'));  // above the lyrics and scrolling with them: the top has no room for it
   } else {
     $('unsaved').before($('aligner'));
-    for (const [control, home] of [...homes, ...tucked, gear, helpButton, summary, stepper]) home.after(control);
+    for (const [control, home] of [...homes, ...tucked, pinChangedButton, gear, helpButton, summary, stepper]) home.after(control);
     $('main').prepend($('timeline'));
   }
   if (!document.body.classList.contains('edit')) $('under').prepend($('mark-word'), $('next'));
@@ -2555,6 +2646,8 @@ addEventListener('keydown', e => {
     if (!e.repeat) tap();  // a held key is one tap
   } else if (e.key === 'l' || e.key === 'L') {
     if (!e.repeat) tapLine();
+  } else if (e.key === 'f' || e.key === 'F') {
+    followAgain();
   } else if (e.key === 'p' || e.key === 'P') {
     if (!e.repeat) pin();
   } else if (marking) {

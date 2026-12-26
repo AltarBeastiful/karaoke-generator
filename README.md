@@ -136,6 +136,8 @@ Everything in the data folder counts towards a limit of 40 GB (`KARAOKE_STORAGE_
 
 Each full run also writes `making.json` beside the timing document: the app version and, per step, its duration and model, and for the separation where it ran. Re-rendering leaves it alone; separating again and remaking cleared tracks replace the separation step.
 
+Each save of the timing is also kept, in the karaoke's `history/` folder: `00001.json` is the timing as it was before the first save, and every save adds the next, each `{"at": time, "timing": document}`. It is deleted only with its karaoke. It holds the song's lyrics, so copies taken off the server stay out of git.
+
 ## The timing document and the review list
 
 `timing.json` holds every word's `start`/`end` (seconds), the detected `pauses`, display `section`s, a `review` list and a `changes` log (who changed what: `llm` or `user`). Words are flagged for review when:
