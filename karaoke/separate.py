@@ -27,7 +27,7 @@ import numpy as np
 import soundfile as sf
 
 from . import cancel
-from .models import DEMUCS_MODEL, EVERY_MODEL, MODELS, SPLIT, roformer_dir
+from .models import DEMUCS_MODEL, EVERY_MODEL, MODELS, RETIRED, SPLIT, current, roformer_dir
 
 DEFAULT = "htdemucs"
 ORIGIN = "origin.json"  # in a cache entry: where its tracks were made
@@ -74,7 +74,7 @@ def audio_hash(path: Path) -> str:
 
 def model_name(model: str) -> str:
     """What a karaoke's details call the model."""
-    return EVERY_MODEL[model].name
+    return RETIRED[model][0] if model in RETIRED else EVERY_MODEL[model].name
 
 
 def cache_key(song_wav: Path, model: str = DEFAULT) -> str:
@@ -85,7 +85,7 @@ def cache_key(song_wav: Path, model: str = DEFAULT) -> str:
 
 def model_of_key(key: str) -> str:
     """The short name of the model that made the cache entry of this name."""
-    prefix = key.rsplit("-", 1)[0]
+    prefix = current(key.rsplit("-", 1)[0])
     return prefix if prefix in MODELS and MODELS[prefix].roformer else DEFAULT
 
 
@@ -241,5 +241,5 @@ def _roformer(song_wav: Path, model: str, report=None) -> tuple[np.ndarray, np.n
     finally:
         hook.remove()
     vocals = stems.pop("vocals")
-    (instrumental,) = stems.values()  # called "other" by Kim, "Instrumental" by Duality
+    (instrumental,) = stems.values()  # called "other" by Kim and Resurrection
     return vocals, instrumental, engine.sample_rate

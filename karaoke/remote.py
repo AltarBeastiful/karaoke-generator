@@ -1,4 +1,4 @@
-"""Running Kim and Duality on Modal, when it is set up.
+"""Running Kim and Resurrection on Modal, when it is set up.
 
 `OnModal` is a separator (see `separate`) that sends the song to the deployed function and, when
 that fails for any reason, has the separator of this computer do the work and says why.

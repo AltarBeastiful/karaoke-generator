@@ -26,6 +26,7 @@ The numbers are those of the 2026-12-25 review; 1 to 4 are done and 5 is deferre
 - [Sing-along player](sing-along-player/spec.md) on a real phone: how the shifted audio sounds, smooth playback, lyrics in time, full screen and the screen staying on.
 - [Backing vocals](backing-vocals/spec.md): deploy (the Modal function needs the new model), split a few songs and judge the sound and the time it takes there. One sample split is in `~/.cache/karaoke-bench/backing-listen/`.
 - [AI review on the server](karaoke-library/issues/01-ai-review-on-server.md): the hand check is still unticked.
+- High quality is now Resurrection ([why, and the word timing it cost](better-separation/spec.md)): deploy, time one song on Modal, and check word timing on a real song.
 - Decide: if a Modal call fails, should the server separate with Fast instead of High quality on its own processor?
 
 ## Earlier features

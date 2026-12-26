@@ -27,8 +27,19 @@ class Model(NamedTuple):
 MODELS = {  # by short name
     "htdemucs": Model(DEMUCS_MODEL),
     "kim": Model("Kim Mel-Band RoFormer", "vocals_mel_band_roformer.ckpt"),
-    "duality": Model("InstVoc Duality v2", "melband_roformer_instvox_duality_v2.ckpt"),
+    "resurrection": Model("BS-RoFormer Instrumental Resurrection",
+                          "bs_roformer_instrumental_resurrection_unwa.ckpt"),
 }
+# no longer offered, but still what made the tracks of older karaoke: what each was called, and what
+# separates those now
+RETIRED = {"duality": ("InstVoc Duality v2", "resurrection")}
+
+
+def current(model: str) -> str:
+    """The model to separate with for `model`: itself, or what took its place."""
+    return RETIRED[model][1] if model in RETIRED else model
+
+
 # the karaoke model, which tells the lead vocals from the backing: run on the vocals, never chosen for a karaoke
 SPLIT = "split"
 EVERY_MODEL = {**MODELS, SPLIT: Model("BS-RoFormer Karaoke (frazer & becruily)", "bs_roformer_karaoke_frazer_becruily.ckpt")}

@@ -138,7 +138,7 @@ def compare(before: dict[str, dict], after: dict[str, dict]) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["fetch", "prepare", "score"])
-    ap.add_argument("--model", default="duality", help="separation model (default: duality)")
+    ap.add_argument("--model", default="resurrection", help="separation model (default: resurrection)")
     ap.add_argument("--json", type=Path, help="also write the scores here")
     ap.add_argument("--against", type=Path, help="compare with the scores written here earlier")
     a = ap.parse_args()

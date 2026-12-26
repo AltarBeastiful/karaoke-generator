@@ -80,7 +80,7 @@ def separation(client, job):
     return client.get(f"/jobs/{job['id']}/details").json()["making"]["steps"][0]
 
 
-@pytest.mark.parametrize("model", ["kim", "duality"])
+@pytest.mark.parametrize("model", ["kim", "resurrection"])
 def test_the_better_models_run_on_modal(client, model):
     j = made(client, model=model)
     assert j["status"] == "done", j["error"]
@@ -187,7 +187,7 @@ def test_separating_again_says_where_the_new_tracks_were_made(client):
         assert done["status"] == "done", done["error"]
         return done, separation(client, done)
 
-    done, step = again("duality")
+    done, step = again("resurrection")
     assert done["separation_fallback"] is None  # the earlier message no longer describes the tracks
     assert step["where"] == "modal" and "fallback" not in step
 
@@ -252,19 +252,19 @@ def test_without_modal_the_better_models_cannot_be_chosen(tmp_path, monkeypatch)
     for name in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "KARAOKE_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     with TestClient(create_app(tmp_path)) as c:
-        for model in ("kim", "duality"):
+        for model in ("kim", "resurrection"):
             r = c.post("/jobs", files={"audio": ("song.mp3", b"x")},
                        data={"lyrics": "la la", "rights_confirmed": "true", "model": model})
             assert r.status_code == 400 and "Modal" in r.json()["detail"]
         assert c.get("/jobs").json() == []
         form = c.get("/new").text
-        for model in ("kim", "duality"):
+        for model in ("kim", "resurrection"):
             assert f'value="{model}" disabled' in form
         assert 'value="htdemucs" checked' in form
         assert "const BETTER = false;" in c.get("/list").text
 
 
 def test_with_modal_a_new_karaoke_is_high_quality_unless_told_otherwise(client):
-    assert 'value="duality" checked' in client.get("/new").text
+    assert 'value="resurrection" checked' in client.get("/new").text
     j = made(client)
-    assert j["options"]["model"] == "duality" and client.remote.asked == ["duality"]
+    assert j["options"]["model"] == "resurrection" and client.remote.asked == ["resurrection"]

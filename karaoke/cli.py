@@ -85,7 +85,7 @@ def main(argv=None) -> int:
     m.add_argument("--guide", type=float, default=0.0, help="guide vocal level, e.g. 0.12")
     m.add_argument("--resolution", default="1080p", choices=["1080p", "720p"])
     m.add_argument("--model", default=separate.DEFAULT, choices=separate.MODELS,
-                   help="separation model: htdemucs is fast, kim and duality are better and much slower")
+                   help="separation model: htdemucs is fast, kim and resurrection are better and much slower")
     m.add_argument("--background", help="optional background image")
     m.add_argument("--llm-review", action="store_true", help="let KARAOKE_LLM_CMD review lyrics split and flagged timings")
     m.add_argument("--no-break-bar", action="store_true", help="no break bar during a long intro or break")

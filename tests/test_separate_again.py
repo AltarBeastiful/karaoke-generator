@@ -16,7 +16,7 @@ from karaoke.api import create_app
 from .test_api import submit, wait
 from .test_models import RATE, StandIn, stub_the_rest
 
-LEVEL = {"htdemucs": 0.1, "kim": 0.2, "duality": 0.3}
+LEVEL = {"htdemucs": 0.1, "kim": 0.2, "resurrection": 0.3}
 
 
 class Loud(StandIn):
@@ -151,7 +151,7 @@ def test_refused_while_queued_or_running_and_for_an_unknown_model_or_karaoke(cli
     assert again(client, "nothere", "kim").status_code == 404
     client.separator.gate.clear()
     assert again(client, job_id, "kim").status_code == 202
-    assert again(client, job_id, "duality").status_code == 409
+    assert again(client, job_id, "resurrection").status_code == 409
     other = submit(client).json()["id"]
     assert again(client, other, "kim").status_code == 409  # queued, behind the first
 
@@ -197,7 +197,7 @@ def entries(client):
 def test_deleting_frees_the_tracks_of_the_models_it_had_before(client):
     job_id = made(client)
     redone(client, job_id, "kim")
-    redone(client, job_id, "duality")
+    redone(client, job_id, "resurrection")
     assert client.delete(f"/jobs/{job_id}").status_code == 204
     assert entries(client) == []
 
@@ -207,10 +207,10 @@ def test_deleting_keeps_the_earlier_tracks_another_karaoke_uses(client):
     redone(client, job_id, "kim")
     assert client.delete(f"/jobs/{job_id}").status_code == 204
     assert entries(client) == ["htdemucs"]
-    redone(client, other, "duality")
+    redone(client, other, "resurrection")
     third = made(client)  # takes the entry `other` has moved away from
     assert client.delete(f"/jobs/{third}").status_code == 204
-    assert entries(client) == ["duality", "htdemucs"]  # `other` can still go back to it
+    assert entries(client) == ["htdemucs", "resurrection"]  # `other` can still go back to it
 
 
 def test_the_key_is_kept_through_separating_again_even_one_saved_while_it_runs(client):
@@ -218,7 +218,7 @@ def test_the_key_is_kept_through_separating_again_even_one_saved_while_it_runs(c
     assert client.put(f"/jobs/{job_id}/key", json={"key": 2}).status_code == 204
     assert redone(client, job_id, "kim")["key"] == 2
     client.separator.gate.clear()
-    assert again(client, job_id, "duality").status_code == 202
+    assert again(client, job_id, "resurrection").status_code == 202
     assert client.put(f"/jobs/{job_id}/key", json={"key": -4}).status_code == 204
     client.separator.gate.set()
     j = wait(client, job_id)

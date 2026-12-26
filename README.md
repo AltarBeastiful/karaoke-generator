@@ -34,7 +34,7 @@ karaoke fetch-models              # optional: download the models now (~4 GB)
 karaoke make song.mp3 lyrics.txt -o out --title "My Song" --artist "Me" --guide 0.12
 # -> out/karaoke.mp4, out/karaoke.ass, out/timing.json, out/instrumental.wav, out/vocals.wav
 # add --no-break-bar to leave out the break bar (on by default)
-# add --model kim or --model duality for a better, much slower separation
+# add --model kim or --model resurrection for a better, much slower separation
 
 # edit out/timing.json by hand, then re-render without re-running the models
 karaoke render out
@@ -54,10 +54,10 @@ Each new karaoke is separated with the model chosen on the form (**Separation**)
 | Form | `model` | |
 |---|---|---|
 | Fast | `htdemucs` | Demucs |
-| High quality | `duality` | unwa's Mel-Band RoFormer InstVoc Duality v2 |
+| High quality | `resurrection` | unwa's BS-RoFormer Instrumental Resurrection |
 | Alternative | `kim` | Kim Mel-Band RoFormer |
 
-The RoFormer models sound better and take many times longer on a processor: on the 2-core server, Kim took 29 minutes for a song of just under 4 minutes. The percentage shown with the step counts the chunks of the song done, on the server as on Modal. On Modal, for a song of that length, High quality took about 100 s and Alternative about 65 s.
+The RoFormer models sound better and take many times longer on a processor: on the 2-core server, Kim took 29 minutes for a song of just under 4 minutes. The percentage shown with the step counts the chunks of the song done, on the server as on Modal. On Modal, for a song of that length, Alternative took about 65 s; High quality has not been timed there since it moved to Resurrection.
 
 On the server, High quality and Alternative can be chosen only when Modal is set up. High quality is then the default, on the form and in the API; without Modal it is Fast. The command line offers all three, on its own computer, with Fast as the default. With `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` set, the server runs the two RoFormer models on a GPU at [Modal](https://modal.com) instead (setup: [deploy/README.md](deploy/README.md#modal)); `htdemucs` stays on the server. When a call to Modal fails for any reason, the server's processor does the work, and the list and the karaoke's details say why. Cancelling the karaoke cancels the call. The command line always uses the computer it runs on.
 
@@ -77,7 +77,7 @@ The image includes the Claude Code CLI for the optional AI review. To let it use
 | Method | Path | |
 |---|---|---|
 | `POST` | `/lyrics/search` | multipart form, all optional: `title`, `artist`, and either `audio` (file) or what was read from it: `tag_artist`, `tag_title`, `filename`, `duration` (seconds). The upload form reads these in the browser, so searching does not upload the song. Returns the `artist` and `title` searched for (yours, else from the file's tags, else from its `Artist - Title` name), `guessed` and up to 8 `matches` with their `lyrics`: those under that artist and title first, then by closeness to the audio's duration. A match is `exact` when the names agree and the duration is within 5 s; the upload form fills in only an exact one and otherwise lists them to pick from, and a picked match also gives its artist if you typed none. When neither is yours and no tag says which part of an `Artist - Title` text is which, both orders are looked up, the one with more results wins (the written one on a tie), `guessed` is `true` and the form offers to swap the two. Only the artist and title are sent to LRCLIB |
-| `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `model` (`duality`, `htdemucs` or `kim`; `duality` by default, `htdemucs` when Modal is not set up, and then the only one accepted), `background` (image file). Returns `202` with the job. |
+| `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `model` (`resurrection`, `htdemucs` or `kim`; `resurrection` by default, `htdemucs` when Modal is not set up, and then the only one accepted), `background` (image file). Returns `202` with the job. |
 | `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`/`cancelled`), `stage`, `fraction` (of the current step, where it can be measured), `started` and `elapsed` while running, `position` in the queue, `cancelling`, `cancelled_at` (when it was last cancelled), `error`, `review` (flagged words), `changes`, `review_skipped` (why the AI review could not run, else `null`), `fixing` (the last `align` job was **Fix marked**), `files`, `player` |
 | `POST` | `/jobs/{id}/cancel` | stops a queued or running job (`409` for any other). A new karaoke ends as `cancelled`; a re-render, rebuild or separating again puts back the outcome it had, and saved timing edits stay. A step that reports rarely takes a moment to stop, with `cancelling` true meanwhile |
 | `GET` | `/jobs/{id}/timing` | the timing document |
@@ -126,7 +126,7 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_LLM_TIMEOUT` | `600` | seconds |
 | `KARAOKE_DEMUCS_MODEL` | `htdemucs` | the Demucs model the `htdemucs` choice runs: any Demucs model name |
 | `AUDIO_SEPARATOR_MODEL_DIR` | `~/.cache/audio-separator` | where the RoFormer models are kept |
-| `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | unset | a [Modal](deploy/README.md#modal) token: with both set, `kim` and `duality` run there |
+| `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | unset | a [Modal](deploy/README.md#modal) token: with both set, `kim` and `resurrection` run there |
 | `KARAOKE_YOUTUBE_CLIENT_ID`, `KARAOKE_YOUTUBE_CLIENT_SECRET` | unset | a Google OAuth client (type "Web application") of a project with the YouTube Data API on: with both set, the list offers **Connect YouTube**. The channel's refresh token is kept in `youtube.json` in the data folder, readable by the app's user only |
 | `KARAOKE_VERSION` | the checkout's git commit | the app version shown in a karaoke's details; set when the Docker image is built (`--build-arg KARAOKE_VERSION=...`) |
 
@@ -134,7 +134,7 @@ Stems are cached by model and a hash of the decoded audio, so re-timing or re-st
 
 ### Storage
 
-Everything in the data folder counts towards a limit of 40 GB (`KARAOKE_STORAGE_GB`), and the list shows how much of it is used. Vocals and instrumental, and the lead and backing vocals of a split karaoke, are kept while there is room. When there is not, they are cleared: those made by `htdemucs` first, then those of Kim and Duality, the least recently used first within each. Those of queued and running karaoke are left alone. Opening the player of a cleared karaoke makes them again with the same model. Videos, uploaded songs and timing are never removed automatically; once they alone reach the limit, new uploads are refused until you delete a karaoke. A failed karaoke with no video is still removed after 7 days.
+Everything in the data folder counts towards a limit of 40 GB (`KARAOKE_STORAGE_GB`), and the list shows how much of it is used. Vocals and instrumental, and the lead and backing vocals of a split karaoke, are kept while there is room. When there is not, they are cleared: those made by `htdemucs` first, then those of the better models, the least recently used first within each. Those of queued and running karaoke are left alone. Opening the player of a cleared karaoke makes them again with the same model. Videos, uploaded songs and timing are never removed automatically; once they alone reach the limit, new uploads are refused until you delete a karaoke. A failed karaoke with no video is still removed after 7 days.
 
 Each full run also writes `making.json` beside the timing document: the app version and, per step, its duration and model, and for the separation where it ran. Re-rendering leaves it alone; separating again and remaking cleared tracks replace the separation step.
 

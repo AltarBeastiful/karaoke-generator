@@ -2275,7 +2275,7 @@ def test_submitting_lands_on_the_list_with_the_song_in_the_queue(serve, page, tm
     assert list(app.store.dir(made["id"]).glob("background_upload.png"))
 
 
-@pytest.mark.parametrize("choice,model", [(None, "duality"), ("Alternative", "kim"), ("Fast", "htdemucs")])
+@pytest.mark.parametrize("choice,model", [(None, "resurrection"), ("Alternative", "kim"), ("Fast", "htdemucs")])
 def test_the_form_offers_three_models_with_high_quality_selected(serve, page, choice, model):
     app = serve()
     page.goto(app.url + "/new")

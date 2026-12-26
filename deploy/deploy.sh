@@ -38,7 +38,7 @@ docker compose -f deploy/compose.yaml exec -T caddy caddy reload --config /etc/c
 if grep -q '^MODAL_TOKEN_ID=.' ~/karaoke-generator.env; then
   echo "== publishing the Modal function"
   docker compose -f deploy/compose.yaml exec -T app modal deploy -m karaoke.modal_app </dev/null ||
-    echo "WARNING: not published; until it is, Kim and Duality fall back to this server" >&2
+    echo "WARNING: not published; until it is, Kim and Resurrection fall back to this server" >&2
 fi
 docker image prune -f >/dev/null
 REMOTE

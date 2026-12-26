@@ -250,7 +250,7 @@ class JobStore:
                 else separate.model_of_key(path.name)
             # karaoke saved before "used" existed count from their last change
             last = max((j.get("used", j.get("updated", 0)) for j in holders), default=None)
-            return separate.MODELS[model].roformer, path.stat().st_mtime if last is None else last
+            return separate.MODELS[separate.current(model)].roformer, path.stat().st_mtime if last is None else last
 
         for path, holders in sorted(((p, h) for p, h in tracks.items() if p.exists()), key=order):
             if any(j["status"] in ACTIVE for j in holders):

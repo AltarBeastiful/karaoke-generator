@@ -34,7 +34,7 @@ NEEDS_MODAL = "High quality and Alternative need Modal, which is not set up on t
 
 
 def list_html(better: bool, youtube: bool) -> str:
-    """The list; `better`: whether Kim and Duality can be chosen; `youtube`: whether uploading there is set up."""
+    """The list; `better`: whether Kim and Resurrection can be chosen; `youtube`: whether uploading there is set up."""
     return (_LIST_HTML.replace("__BETTER__", "true" if better else "false")
             .replace("__YOUTUBE__", "true" if youtube else "false"))
 
@@ -43,7 +43,7 @@ def form_html(better: bool) -> str:
     """The form for a new karaoke; `better` as in `list_html`."""
     note = "" if better else NEEDS_MODAL
     html = _FORM_HTML.replace("__NOBETTER__", "" if better else "disabled").replace("__MODELNOTE__", note)
-    preferred = 'value="duality"' if better else 'value="htdemucs"'
+    preferred = 'value="resurrection"' if better else 'value="htdemucs"'
     stock = "".join(f'<label><input class="vh" type="radio" name="stock_background" value="{name}">'
                     f'<img src="stock-backgrounds/{name}.jpg" alt="" loading="lazy">{media.STOCK_NAMES[name]}</label>'
                     for name in media.stock_backgrounds())

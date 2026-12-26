@@ -71,12 +71,12 @@ def test_tracks_are_kept_for_as_long_as_there_is_room(tmp_path, monkeypatch):
 def test_the_current_models_tracks_go_first_then_the_least_recently_used(tmp_path, monkeypatch):
     with open_app(tmp_path, monkeypatch) as c:
         kim_old = made(c, "a", model="kim")
-        duality = made(c, "b", model="duality")
+        resurrection = made(c, "b", model="resurrection")
         plain_new = made(c, "c", model="htdemucs")
         plain_old = made(c, "d", model="htdemucs")
-        for job, days in ((kim_old, 40), (duality, 30), (plain_new, 1), (plain_old, 2)):
+        for job, days in ((kim_old, 40), (resurrection, 30), (plain_new, 1), (plain_old, 2)):
             aged(c, job, days)
-        jobs = plain_old, plain_new, kim_old, duality
+        jobs = plain_old, plain_new, kim_old, resurrection
         for room, expected in ((0.007, [False, True, True, True]), (0.005, [False, False, True, True]),
                                (0.003, [False, False, False, True]), (0.001, [False] * 4)):
             limit(c, room)

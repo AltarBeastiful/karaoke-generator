@@ -162,3 +162,17 @@ Storage
 - This does not say which timing is right: nobody checked the words by ear. The alignment's mean confidence was the same (0.264) with all three vocals.
 - Separating again keeps the existing timing, so this matters for new karaoke only.
 
+
+## 2026-12-26: High quality moved from Duality to BS-RoFormer Instrumental Resurrection
+
+The owner listened to Duality, Resurrection and becruily's deux on six songs and chose Resurrection: it keeps the backing vocals a little better, with good levels. Duality is retired; karaoke made with it keep their tracks, and are remade with Resurrection if those are cleared or separated again. This replaces the Duality parts above.
+
+Word starts against hand-timed words, Duality → Resurrection vocals (same aligner, on the owner's computer). Resurrection's vocals are the song minus its instrumental.
+
+| Song | Within 0.3 s | More than 1 s off |
+|---|---|---|
+| Cortez, Feel (pop) | 98.3% → 98.9% | 3 → 2 of 355 |
+| Avercage, Embers (rock) | 84.7% → 82.5% | 17 → 25 of 189 |
+| The Rinn, Voices (metal) | 98.5% → 94.1% | 0 → 7 of 203 |
+
+Not measured: all 20 benchmark songs, and the time Resurrection takes on Modal. On the computer's processor it was slower than Duality (33 against 27 minutes for a 5 minute song).

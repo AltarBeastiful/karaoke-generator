@@ -15,7 +15,7 @@ def test_make_break_bar_flag(tmp_path, monkeypatch, flags, expected):
     assert json.loads((out / "options.json").read_text())["break_bar"] is expected
 
 
-@pytest.mark.parametrize("flags,expected", [([], "htdemucs"), (["--model", "duality"], "duality")])
+@pytest.mark.parametrize("flags,expected", [([], "htdemucs"), (["--model", "resurrection"], "resurrection")])
 def test_make_model_flag(tmp_path, monkeypatch, flags, expected):
     monkeypatch.setattr(pipeline, "run", lambda *a, **k: {"review": [], "changes": []})
     (tmp_path / "song.mp3").write_bytes(b"ID3fake")

@@ -114,9 +114,9 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
 
     if function := modal_function or remote.from_env():
         separator = remote.OnModal(function, separator or separate.run_model)
-    # Kim and Duality are offered only with Modal: on a processor they take far too long.
+    # Kim and Resurrection are offered only with Modal: on a processor they take far too long.
     better = bool(function) if better is None else better
-    preferred = "duality" if better else separate.DEFAULT  # of a new karaoke
+    preferred = "resurrection" if better else separate.DEFAULT  # of a new karaoke
 
     def offered(model: str) -> None:
         if not better and separate.MODELS[model].roformer:
@@ -673,7 +673,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
 
     @app.post("/jobs/{job_id}/split", status_code=202, dependencies=[Depends(auth)])
     def post_split(job_id: str, request: Request):
-        if not better:  # as for Kim and Duality: on a processor it takes far too long
+        if not better:  # as for Kim and Resurrection: on a processor it takes far too long
             raise HTTPException(400, "Splitting the backing vocals needs Modal, which is not set up on this server")
         with store.lock:  # nothing else may be queued in between
             if job_or_404(job_id)["status"] in ACTIVE:

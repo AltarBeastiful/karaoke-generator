@@ -55,7 +55,10 @@ class Options:
     @classmethod
     def from_dict(cls, d: dict) -> "Options":
         names = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in d.items() if k in names}).check()
+        kept = {k: v for k, v in d.items() if k in names}
+        if "model" in kept:  # saved by an older version, with a model since retired
+            kept["model"] = separate.current(kept["model"])
+        return cls(**kept).check()
 
     @classmethod
     def load(cls, job_dir: Path) -> "Options":

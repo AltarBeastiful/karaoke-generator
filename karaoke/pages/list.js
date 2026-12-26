@@ -198,7 +198,7 @@ function cancelButton(to, j) {
   };
 }
 
-const MODELS = {htdemucs: 'Fast', duality: 'High quality', kim: 'Alternative'};  // as the form for a new one names them
+const MODELS = {htdemucs: 'Fast', resurrection: 'High quality', kim: 'Alternative'};  // as the form for a new one names them
 const BETTER = __BETTER__;  // whether the server offers the last two: see api.py
 function separateControl(to, j) {
   const group = add(to, 'div', '', 'again');
