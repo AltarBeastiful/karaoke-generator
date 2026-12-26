@@ -119,7 +119,8 @@ class App:
         if not (d / "vocals.wav").exists():  # cleared tracks are made again first
             self._run(job_id, d, progress)
         (d / "karaoke.mp4").write_bytes(b"mp4")
-        self.store.update(job_id, video_key=self.store.get(job_id).get("key", 0))
+        job = self.store.get(job_id)
+        self.store.update(job_id, video_key=job.get("key", 0), video_backing=job.get("backing", False))
 
     def start(self):
         self.thread.start()

@@ -34,7 +34,7 @@ Once given, the browser keeps it in a cookie for a year. Changing the key asks e
 ## Resources
 
 - One song at a time, memory capped at 9 GB, songs up to 12 minutes (the app's default).
-- The image carries the separation models, about 2.6 GB of them for Kim and Duality. On these two cores
+- The image carries the separation models, about 2.8 GB of them for Kim, Duality and the backing-vocal split. On these two cores
   Kim takes about 7 times the song's length and needs 3.3 GB; songs behind it wait in the queue.
 - The app re-queues an interrupted job on restart, so a job that crashes it every time loops.
   Delete the job to stop it.

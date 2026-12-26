@@ -19,6 +19,7 @@ const CORRECTION = 'karaoke.correction';  // where the browser keeps the value s
 const WAVE = 'karaoke.wave';  // and whether the sound wave is hidden
 const HIDDEN_ROWS = 'karaoke.hidden-rows';  // and which versions the timeline is not to show
 const VOCALS = 'karaoke.vocals';  // and how loud the vocals are in the sing-along player, 0 to 100, for every song
+const BACKING = 'karaoke.backing';  // and the backing vocals, where they are apart from the lead: VOCALS is then the lead's
 const KEYS = 6;     // the key goes this many semitones down or up from the original
 // the earlier versions a re-time's result is compared with, in the order their rows go down the timeline
 const EARLIER = {mine: 'Mine', saved: 'Saved'};
@@ -61,16 +62,18 @@ function audioPlayer(au) {
   };
 }
 
-// The sing-along player's sound: the instrumental and the vocals, each with its own loudness. Two audio
-// elements cannot be kept in step, so both tracks are decoded whole and started on the one clock of Web Audio.
-// It has the interface of audioPlayer() but for load(), which takes the two tracks. Its rate is always 1.
-// A pitch shifter on the two together gives it `key`, in semitones from the original song.
+// The sing-along player's sound: the instrumental and the vocals (or the lead and the backing vocals), each with
+// its own loudness. Two audio elements cannot be kept in step, so the tracks are decoded whole and started on the one clock of Web Audio.
+// It has the interface of audioPlayer() but for load(), which takes the tracks. Its rate is always 1.
+// A pitch shifter on them together gives it `key`, in semitones from the original song.
 function trackPlayer() {
   const context = new AudioContext();
   // sources -> mix -> pitch shifter -> output -> speakers; the vocals go through their own gain first. `output`
   // is what is heard.
   const mix = context.createGain(), vocalGain = context.createGain(), output = context.createGain();
+  const backingGain = context.createGain();
   vocalGain.connect(mix);
+  backingGain.connect(mix);
   mix.connect(output);
   output.connect(context.destination);
   // on an iPhone, Web Audio is otherwise silenced by the ringer switch
@@ -122,17 +125,17 @@ function trackPlayer() {
     sources = [];
   }
 
-  // start both at one moment, from the same place
+  // start all at one moment, from the same place
   function start() {
     startedAt = context.currentTime + 0.02;
     sources = buffers.map((buffer, i) => {
       const source = context.createBufferSource();
       source.buffer = buffer;
-      source.connect(i ? vocalGain : mix);
+      source.connect([mix, vocalGain, backingGain][i]);
       source.start(startedAt, Math.min(offset, buffer.duration));
       return source;
     });
-    sources[buffers[0].duration < duration() ? 1 : 0].onended = () => {  // the longer one: the song is over
+    sources[buffers.findIndex(b => b.duration === duration())].onended = () => {  // the longer one: the song is over
       stopSources();
       offset = duration();
       playing = false;
@@ -194,7 +197,7 @@ function trackPlayer() {
       emit('pause');
     },
     on: (event, listener) => listeners[event].push(listener),
-    // fetch the two tracks, keeping the place in the song and whether it is playing
+    // fetch the tracks, keeping the place in the song and whether it is playing
     load(...tracks) {
       if (tracks.join() === urls.join()) return;
       stopSources();
@@ -205,6 +208,7 @@ function trackPlayer() {
     },
     get top() { return $('sing').getBoundingClientRect().top; },
     set vocalVolume(volume) { vocalGain.gain.value = volume; },  // 0 to 1
+    set backingVolume(volume) { backingGain.gain.value = volume; },
     get key() { return key; },
     set key(semitones) {
       key = semitones;
@@ -272,6 +276,9 @@ let correction = 0.1;  // reaction time: a tap counts as this much earlier, in t
 let saving = false, rendering = false, renderFailed = false;
 // the key as the server has it, and the one the video is in
 let savedKey = C.key, videoKey = C.videoKey;
+// the same of whether the backing vocals are in the video, and whether they are apart from the lead at all
+let backing = C.backing, savedBacking = C.backing, videoBacking = C.videoBacking;
+let split = C.split, splitting = false;
 let retiming = null;  // the run under way, or the last one: one of RUNS
 let aligning = false; // words are being aligned again, or the marked ones fixed: nothing is edited until the result is in
 let serverLines = [];     // the lines of the server's document, which the preview shows while these differ
@@ -1879,7 +1886,8 @@ async function refreshScreen() {
   const r = await fetch(location.href, {cache: 'no-store'});
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const fresh = config(new DOMParser().parseFromString(await r.text(), 'text/html'));
-  Object.assign(C, {lines: fresh.lines, bars: fresh.bars, audio: fresh.audio, tracks: fresh.tracks, mix: fresh.mix});
+  Object.assign(C, {lines: fresh.lines, bars: fresh.bars, audio: fresh.audio, tracks: fresh.tracks,
+    splitTracks: fresh.splitTracks, mix: fresh.mix});
 }
 
 // next to Save, in the panel and in the preview
@@ -1968,11 +1976,12 @@ async function followRender(refused, before, forKey = false) {
       if (job.status !== 'queued' && job.status !== 'running') break;
       waited = true;
       const task = percent(job) + (job.action === 'separate' ? 'Separating again…'
-        : job.action === 'upload' ? 'Uploading to YouTube…' : 'Rendering the new video…');
+        : job.action === 'upload' ? 'Uploading to YouTube…' : job.action === 'split' ? 'Splitting the backing vocals…'
+        : 'Rendering the new video…');
       tabTitle(task);
       // the status may be saying something else, as why a save was turned down: only progress is written over
       const said = $('status').textContent;
-      if (!said || /(Rendering the new video|Separating again|Uploading to YouTube)…$/.test(said)) say(task);
+      if (!said || /(Rendering the new video|Separating again|Uploading to YouTube|Splitting the backing vocals)…$/.test(said)) say(task);
       before ??= job;
     } catch (e) {
       if (e.status && e.status < 500) {
@@ -1984,10 +1993,16 @@ async function followRender(refused, before, forKey = false) {
   }
   rendering = false;
   videoKey = job.video_key ?? videoKey;
+  videoBacking = job.video_backing ?? videoBacking;
+  if (job.split && !split) {
+    split = true;
+    showSplit();
+    sound();
+  }
   // cancelling puts back the outcome there was before, so the status alone does not tell
   const uploaded = before?.action === 'upload';
   // by aligning or uploading started elsewhere: there was no render
-  const noRender = uploaded || before?.action === 'align';
+  const noRender = uploaded || before?.action === 'align' || before?.action === 'split';
   const cancelled = job.status === 'cancelled' || !!before && !noRender && job.cancelled_at !== before.cancelled_at;
   const undone = cancelled || job.status !== 'done';
   // Only a video that lacks the saved timings is something to save again: one asked for in another key is not.
@@ -2010,7 +2025,7 @@ async function followRender(refused, before, forKey = false) {
     say('Render failed: ' + job.error + '. Your changes are kept: save to try again.');
   } else if (refused) {
     say('Your changes are still not saved: you can save them now.');
-  } else if (uploaded) {
+  } else if (uploaded || before?.action === 'split') {
     say('');
   } else {
     const link = Object.assign(document.createElement('a'), {href: C.video, textContent: 'Download video'});
@@ -2285,7 +2300,7 @@ function preview(t) {
 function sound() {
   const editing = document.body.classList.contains('edit');
   if (editing) editPlayer.load(vocals ? C.mix : C.audio);
-  else singPlayer.load(...C.tracks);
+  else singPlayer.load(...(split ? C.splitTracks : C.tracks));
   player.use(editing ? editPlayer : singPlayer);
   player.rate = editing ? speed : 1;
   $('vocals').setAttribute('aria-pressed', vocals);
@@ -2398,6 +2413,16 @@ function setVocals(percent) {
 }
 try { $('vocal-volume').value = localStorage.getItem(VOCALS) ?? 0; } catch (e) {}  // storage may be turned off
 setVocals(+$('vocal-volume').value);
+function setBacking(percent) {
+  singPlayer.backingVolume = percent / 100;
+  $('backing-percent').textContent = percent + '%';
+}
+try { $('backing-volume').value = localStorage.getItem(BACKING) ?? 100; } catch (e) {}
+setBacking(+$('backing-volume').value);
+$('backing-volume').oninput = () => {
+  setBacking(+$('backing-volume').value);
+  try { localStorage.setItem(BACKING, $('backing-volume').value); } catch (e) {}
+};
 $('vocal-volume').oninput = () => {
   setVocals(+$('vocal-volume').value);
   try { localStorage.setItem(VOCALS, $('vocal-volume').value); } catch (e) {}
@@ -2412,10 +2437,22 @@ function showKey() {
   $('key-up').disabled = key >= KEYS || !singPlayer.shifts;
   showMakeVideo();
 }
-// offered while the karaoke's key is not the video's
+// offered while the karaoke is not to sound as its video does
 function showMakeVideo() {
-  $('make-video').hidden = singPlayer.key === videoKey;
-  $('make-video').disabled = saving || aligning || rendering;
+  const sameKey = singPlayer.key === videoKey;
+  $('make-video').hidden = sameKey && backing === videoBacking;
+  $('make-video').textContent = !sameKey ? 'Make video in this key'
+    : `Make video ${backing ? 'with' : 'without'} backing vocals`;
+  $('make-video').disabled = $('split').disabled = saving || aligning || rendering || splitting;
+}
+// one slider for the vocals until they are split, then one each
+function showSplit() {
+  $('split').hidden = split;
+  $('backing-label').hidden = $('video-backing').hidden = !split;
+  $('vocals-name').textContent = split ? 'Lead' : 'Vocals';
+  $('video-backing-box').checked = backing;
+  document.body.classList.toggle('split', split);
+  showMakeVideo();
 }
 // one request at a time, so that an earlier press never arrives after a later one
 function saveKey() {
@@ -2423,20 +2460,63 @@ function saveKey() {
 }
 async function sendKey() {
   $('told').textContent = '';
-  while (singPlayer.key !== savedKey) {
-    const key = singPlayer.key;
+  while (singPlayer.key !== savedKey || backing !== savedBacking) {
+    const key = singPlayer.key, on = backing, keyNow = key !== savedKey;
     try {
-      const r = await fetch(C.keyUrl, {method: 'PUT', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({key}), keepalive: true});  // sent even if the page is closed at once
+      const r = await fetch(keyNow ? C.keyUrl : C.backingUrl, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(keyNow ? {key} : {on}), keepalive: true});  // sent even if the page is closed at once
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      savedKey = key;
+      if (keyNow) savedKey = key;
+      else savedBacking = on;
     } catch (e) {
       console.error(e);
-      $('told').textContent = 'The key could not be saved. Press − or + to try again.';
+      $('told').textContent = keyNow ? 'The key could not be saved. Press − or + to try again.'
+        : 'The setting could not be saved. Tick the box again to retry.';
       break;
     }
   }
 }
+$('video-backing-box').onchange = () => {
+  backing = $('video-backing-box').checked;
+  showMakeVideo();
+  saveKey();
+};
+// Have the server tell the backing vocals apart from the lead, and play them apart once it has.
+async function splitVocals() {
+  splitting = true;  // one press is enough
+  showMakeVideo();
+  let job;
+  try {
+    job = await getJSON(C.splitUrl, {method: 'POST'});
+  } catch (e) {
+    $('told').textContent = 'The backing vocals could not be split: ' + e.message;
+    splitting = false;
+    showMakeVideo();
+    return;
+  }
+  await followSplit(job);
+}
+async function followSplit(job) {
+  splitting = true;
+  showMakeVideo();
+  while (job.status === 'queued' || job.status === 'running') {
+    $('told').textContent = job.status === 'queued' ? `Waiting to split, number ${job.position} in the queue…`
+      : percent(job) + 'Splitting the backing vocals…';
+    await new Promise(done => setTimeout(done, 1000));
+    try {
+      job = await getJSON(C.job);
+    } catch (e) {
+      if (e.status && e.status < 500) job = {status: 'failed', split_error: e.message};
+    }
+  }
+  splitting = false;
+  split = job.split ?? split;
+  $('told').textContent = split ? '' : job.split_error ? 'The backing vocals could not be split: ' + job.split_error
+    : 'Splitting was cancelled.';
+  showSplit();
+  if (split && !document.body.classList.contains('edit')) sound();
+}
+$('split').onclick = splitVocals;
 function setKey(semitones) {
   singPlayer.key = semitones;
   showKey();
@@ -2448,7 +2528,7 @@ async function makeVideo() {
   show();
   await saveKey();
   let job;
-  if (singPlayer.key === savedKey) {
+  if (singPlayer.key === savedKey && backing === savedBacking) {
     try {
       job = await getJSON(C.renderUrl, {method: 'POST'});
     } catch (e) {
@@ -2465,6 +2545,7 @@ $('key-up').onclick = () => setKey(singPlayer.key + 1);
 $('key-reset').onclick = () => setKey(0);
 singPlayer.key = C.key;
 showKey();
+showSplit();
 singPlayer.shifting.then(() => {
   showKey();
   if (!singPlayer.shifts) $('key').title = 'The key cannot be changed in this browser, or without HTTPS';
@@ -2588,12 +2669,12 @@ docked.onchange = arrange;
 arrange();
 
 // with one of these focused in the sing-along player, Enter and Space are left to it
-const PRESSABLE = ['toggle', 'preview-save', 'preview-discard', 'make-video', 'full-screen'];
+const PRESSABLE = ['toggle', 'preview-save', 'preview-discard', 'split', 'make-video', 'video-backing-box', 'full-screen'];
 const pressable = target => PRESSABLE.includes(target.id) || !!target.closest?.('#info, #key');
 
-// a button pressed with the mouse or a finger does not keep the focus, so Space goes back to playing and pausing
+// what is pressed with the mouse or a finger does not take the focus, so Space goes on playing and pausing
 for (const bar of [$('sing'), $('under')]) {
-  bar.addEventListener('click', e => { if (e.detail) e.target.closest('button')?.blur(); });
+  bar.addEventListener('mousedown', e => { if (e.target.closest('button, #video-backing')) e.preventDefault(); });
 }
 
 // capture, so the keys work and do not also seek when the audio control has focus
@@ -2604,7 +2685,7 @@ addEventListener('keydown', e => {
     if (!doc || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === ' ' && !pressable(e.target)) {
       if (!e.repeat) playPause();
-    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.id !== 'vocal-volume') {
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.type !== 'range') {
       skip(e.key === 'ArrowLeft' ? -SKIP : SKIP);
     // with nothing to check, Enter is left to what has the focus
     } else if (e.key === 'Enter' && !pressable(e.target) && words.some(toCheck)) {
@@ -2713,7 +2794,7 @@ async function rebuilt() {
     }
     // separating again brings back tracks that were cleared, too, and so does making the video
     const bringing = job && (job.action === 'rebuild' ||
-      (job.action === 'separate' || job.action === 'render') && !job.files['instrumental.wav']);
+      ['separate', 'render', 'split'].includes(job.action) && !job.files['instrumental.wav']);
     if (job && !bringing) break;
     if (job?.status === 'done') break;
     // a separation that fails leaves them cleared: the reload that "Try again" does rebuilds them
@@ -2754,6 +2835,10 @@ rebuilt().then(async ready => {
     let job = await getJSON(C.job);
     if (job.action === 'align' && (job.status === 'queued' || job.status === 'running')) {
       await followAlign(job, true);
+      job = await getJSON(C.job);
+    }
+    if (job.action === 'split' && (job.status === 'queued' || job.status === 'running')) {
+      await followSplit(job);
       job = await getJSON(C.job);
     }
     if (job.status !== 'done') followRender(false, job);

@@ -163,9 +163,10 @@ async function refused(r, what) {
   await load();
   if (!r.ok && r.status !== 404) $('msg').textContent = 'Could not ' + what + ': ' + (await r.json()).detail;
 }
-// for a karaoke whose key is not the video's
+// for a karaoke that is not to sound as its video does
 function videoButton(to, j) {
-  const b = button(to, j, 'make-video', 'Make video in this key');
+  const b = button(to, j, 'make-video', j.key !== j.video_key ? 'Make video in this key'
+    : 'Make video ' + (j.backing ? 'with' : 'without') + ' backing vocals');
   b.onclick = async () => {
     b.disabled = true;
     await refused(await fetch('jobs/' + j.id + '/render', {method: 'POST', headers: headers()}), 'make the video');
@@ -189,6 +190,7 @@ function cancelButton(to, j) {
     } catch { /* go by what is shown */ }
     const loses = j.action === 'run' ? 'The work done so far is thrown away.'
       : j.action === 'upload' ? 'The karaoke stays as it was, and so does what is already on YouTube.'
+      : j.action === 'split' ? 'The karaoke stays as it was.'
       : 'The earlier video and your saved timing stay.';
     if (status === 'running' && !confirm('Cancel "' + nameOf(j) + '"? ' + loses)) return;
     b.disabled = true;
@@ -249,6 +251,7 @@ const PHASES = {
   'fixing words': ['Fixing marked words', 'Marked words fixed'],
   rendering: ['Rendering', 'Rendered'],
   uploading: ['Uploading', 'Uploaded'],
+  splitting: ['Splitting backing vocals', 'Backing vocals split'],
 };
 function phases(j) {
   // a video asked for after the tracks were cleared makes them again first
@@ -262,12 +265,15 @@ function phases(j) {
   if (j.action === 'align' && j.fixing) return ['fixing words'];
   if (j.action === 'align') return j.options.llm_review ? ['aligning', 'reviewing timing'] : ['aligning'];
   if (j.action === 'rebuild') return ['decoding', 'separating'];
+  if (j.action === 'split') return ['decoding', 'separating'].includes(j.stage)
+    ? ['decoding', 'separating', 'splitting'] : ['splitting'];
   if (j.action === 'separate') return ['decoding', 'separating', 'rendering'];
-  return Object.keys(PHASES).filter(p => p !== 'fixing words' && p !== 'uploading' &&
+  return Object.keys(PHASES).filter(p => p !== 'fixing words' && p !== 'uploading' && p !== 'splitting' &&
     (j.options.llm_review || !p.startsWith('reviewing')));
 }
 const KIND = {render: 'new video', rebuild: 'rebuilding audio', separate: 'separating again', align: 'aligning again',
-  upload: 'uploading to YouTube'};
+  upload: 'uploading to YouTube',
+  split: 'splitting the backing vocals'};
 function kind(j) {
   if (j.action === 'align' && j.fixing) return 'fixing marked words';
   // the version an upload is on; one still waiting has not started on any
@@ -418,12 +424,13 @@ function finished(ul, j) {
   if (j.status === 'failed') add(title, 'div', 'Failed: ' + j.error, 'sm bad');
   if (j.status === 'cancelled') add(title, 'div', 'Cancelled', 'sm muted');
   if (j.upload_error) add(title, 'div', 'Upload to YouTube failed: ' + j.upload_error, 'sm bad');
+  if (j.split_error) add(title, 'div', 'Splitting the backing vocals failed: ' + j.split_error, 'sm bad');
   if (j.review_skipped) add(title, 'div', 'AI review skipped: ' + j.review_skipped, 'sm flag');
   if (j.separation_fallback) add(title, 'div', 'Modal not used: ' + j.separation_fallback, 'sm flag');
   uploadedLinks(title, j);
   const acts = add(row, 'div', '', 'acts');
   links(acts, j);
-  if (j.player && j.key !== j.video_key) videoButton(acts, j);
+  if (j.player && (j.key !== j.video_key || j.backing !== j.video_backing)) videoButton(acts, j);
   if (connected && j.files['karaoke.mp4'])
     button(acts, j, 'upload', 'Upload to YouTube').onclick = () => openUpload(j);
   if (j.status === 'cancelled') deleteButton(acts, j);

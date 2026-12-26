@@ -18,7 +18,7 @@ __CSS__</style></head><body>
 <div id="stage"><div class="l"></div><div class="l"></div><div class="l"></div><div class="l"></div>
  <div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div>
  <div id="bar"><div id="fill"></div></div></div>
-<div id="under"><button id="make-video" hidden>Make video in this key</button><span id="told" role="status"></span></div>
+<div id="under"><button id="split" hidden>Split backing vocals</button><label id="video-backing" hidden><input type="checkbox" id="video-backing-box"> Backing vocals in the video</label><button id="make-video" hidden>Make video in this key</button><span id="told" role="status"></span></div>
 <main id="editor">
  <aside id="tools">
   <div id="view">
@@ -166,7 +166,8 @@ __CSS__</style></head><body>
  <input id="seek" type="range" min="0" step="any" value="0" aria-label="Position in the song">
  <span id="sing-time">0:00</span>
  <span id="sing-sound">
-  <label>Vocals <input id="vocal-volume" type="range" min="0" max="100" step="5" value="0"> <output id="vocal-percent">0%</output></label>
+  <label><span id="vocals-name">Vocals</span> <input id="vocal-volume" type="range" min="0" max="100" step="5" value="0"> <output id="vocal-percent">0%</output></label>
+  <label id="backing-label" hidden>Backing <input id="backing-volume" type="range" min="0" max="100" step="5" value="100"> <output id="backing-percent">100%</output></label>
   <span id="key" role="group" aria-label="Key">
    <button id="key-down" aria-label="Key down" title="A semitone lower" disabled>−</button>
    <button id="key-reset" title="Back to the original key" disabled>Key 0</button>
