@@ -29,7 +29,10 @@ MODELS = {  # by short name
     "kim": Model("Kim Mel-Band RoFormer", "vocals_mel_band_roformer.ckpt"),
     "duality": Model("InstVoc Duality v2", "melband_roformer_instvox_duality_v2.ckpt"),
 }
-ROFORMER_FILES = tuple(m.file for m in MODELS.values() if m.roformer)
+# the karaoke model, which tells the lead vocals from the backing: run on the vocals, never chosen for a karaoke
+SPLIT = "split"
+EVERY_MODEL = {**MODELS, SPLIT: Model("BS-RoFormer Karaoke (frazer & becruily)", "bs_roformer_karaoke_frazer_becruily.ckpt")}
+ROFORMER_FILES = tuple(m.file for m in EVERY_MODEL.values() if m.roformer)
 
 
 def roformer_dir() -> Path:

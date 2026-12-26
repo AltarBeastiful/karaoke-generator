@@ -20,7 +20,7 @@ from typing import Callable, ContextManager
 
 from . import media, record, separate, subtitles, timing
 from . import lyrics as lyr
-from .jobs import MADE, NEW, STEM_KEY, STEMS, note_stem_key
+from .jobs import CACHED, MADE, NEW, SPLIT_STEMS, STEM_KEY, STEMS, Sound, note_stem_key
 
 MAX_SECONDS = float(os.environ.get("KARAOKE_MAX_SECONDS", str(12 * 60)))
 
@@ -128,14 +128,33 @@ def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = _silent,
     return duration, made
 
 
+def split_vocals(folder: Path, cache_dir: Path, progress: Progress = _silent,
+                 separator: separate.Separator | None = None) -> dict:
+    """Put lead.wav and backing.wav beside the vocals in `folder`, from the cache when possible.
+
+    Returns where they were made, and why not on Modal if it was tried; nothing when they were there."""
+    named = folder / STEM_KEY
+    entry = cache_dir / named.read_text() if named.exists() else None
+    home = entry if entry and entry.is_dir() else folder
+    made = {}
+    progress("splitting")
+    if not all((home / name).exists() for name in SPLIT_STEMS):
+        made = separate.split(folder / "vocals.wav", home, lambda f: progress("splitting", f), separator)
+    if home != folder:
+        os.utime(home)
+        for name in SPLIT_STEMS:
+            _link(home / name, folder / name)
+    return dict(made)
+
+
 def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
         lock: ContextManager | None = None, separator: separate.Separator | None = None,
-        key: Callable[[], int] = lambda: 0, made_in: Callable[[int], None] = lambda semitones: None,
+        sound: Callable[[], Sound] = Sound, made_in: Callable[[Sound], None] = lambda sound: None,
         **modal) -> dict:
     """Run the whole pipeline in job_dir (which holds input.*, lyrics.txt, options.json).
 
-    `key` is asked, when the video is about to be rendered, how many semitones to shift it; `made_in` is told
-    that number once the video is there.
+    `sound` is asked, when the video is about to be rendered, how it is to sound; `made_in` is told that once
+    the video is there.
     """
     import soundfile as sf
 
@@ -183,20 +202,20 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
     making.timed()
 
     with making.step("render"):
-        semitones = render_in_key(job_dir, doc, opts, progress, key)
-    made_in(semitones)
+        as_made = render_as_asked(job_dir, doc, opts, progress, sound)
+    made_in(as_made)
     return doc
 
 
 def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progress = _silent,
                    lock: ContextManager | None = None, separator: separate.Separator | None = None,
-                   switched: Callable[[Options, int], None] = lambda opts, semitones: None,
-                   key: Callable[[], int] = lambda: 0, **modal) -> dict:
+                   switched: Callable[[Options, Sound], None] = lambda opts, sound: None,
+                   sound: Callable[[], Sound] = Sound, split: bool = False, **modal) -> dict:
     """New tracks by another model, and the video again with them. The timing is not touched.
 
     Both are made in a folder of their own and take the place of the earlier ones together, at the end:
-    a failure or a cancel leaves the karaoke as it was. `switched` is told, under `lock`, the new options and the
-    key the new video is in, which `key` is asked for as for `run`.
+    a failure or a cancel leaves the karaoke as it was. `switched` is told, under `lock`, the new options and how
+    the new video sounds, which `sound` is asked for as for `run`. A karaoke that was `split` is split again.
     Returns the new separation step. `modal` is `tried` and `fell_back`, as for `separate_song`.
     """
     opts = replace(Options.load(job_dir), model=model).check()
@@ -208,11 +227,13 @@ def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progres
         with record.step("separate", separate.model_name(model)) as step:
             _, made = separate_song(job_dir, cache_dir, progress, lock, separator, model=model, out=new, **modal)
         step.update(made)
+        if split:
+            split_vocals(new, cache_dir, progress, separator)
         for image in job_dir.glob("background_*"):  # uploaded or stock
             _link(image, new / image.name)
-        semitones = render_in_key(new, doc, opts, progress, key)
+        as_made = render_as_asked(new, doc, opts, progress, sound)
         with lock or nullcontext():
-            for name in (*STEMS, STEM_KEY, "background.png", "karaoke.ass", "karaoke.mp4"):
+            for name in (*CACHED, STEM_KEY, "background.png", "karaoke.ass", "karaoke.mp4"):
                 if (new / name).exists():
                     (new / name).replace(job_dir / name)
             for name in MADE:
@@ -220,24 +241,24 @@ def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progres
             (new / "options.json").write_text(json.dumps(opts.to_dict(), indent=1))
             (new / "options.json").replace(job_dir / "options.json")
             record.replace(job_dir, step)
-            switched(opts, semitones)
+            switched(opts, as_made)
     finally:
         shutil.rmtree(new, ignore_errors=True)
     return step
 
 
 def render_copy(job_dir: Path, out: Path, guide_vocal: float, progress: Progress = _silent,
-                semitones: int = 0) -> Path:
-    """The karaoke's video again, in the folder `out`, with the vocals at `guide_vocal` and in the key
-    `semitones` from the original. Needs the tracks.
+                sound: Sound = Sound()) -> Path:
+    """The karaoke's video again, in the folder `out`, with the vocals at `guide_vocal` and sounding as `sound`
+    says. Needs the tracks.
 
     Returns the video. None of the karaoke's own files are touched; the caller removes `out`.
     """
     doc = json.loads((job_dir / "timing.json").read_text(encoding="utf-8"))
     out.mkdir()
-    for f in (*(job_dir / name for name in STEMS), *job_dir.glob("background_*")):
+    for f in (*(job_dir / name for name in (CACHED if sound.backing else STEMS)), *job_dir.glob("background_*")):
         _link(f, out / f.name)
-    render(out, doc, replace(Options.load(job_dir), guide_vocal=guide_vocal), progress, semitones)
+    render(out, doc, replace(Options.load(job_dir), guide_vocal=guide_vocal), progress, sound)
     return out / "karaoke.mp4"
 
 
@@ -404,17 +425,17 @@ def write_json(path: Path, content: dict) -> None:
     tmp.replace(path)
 
 
-def render_in_key(job_dir: Path, doc: dict, opts: Options | None = None, progress: Progress = _silent,
-                  key: Callable[[], int] = lambda: 0) -> int:
-    """`render` in the key `key` gives when asked, now. Returns it: the one the video is in, whatever is
+def render_as_asked(job_dir: Path, doc: dict, opts: Options | None = None, progress: Progress = _silent,
+                    sound: Callable[[], Sound] = Sound) -> Sound:
+    """`render` sounding as `sound` says when asked, now. Returns that: how the video sounds, whatever is
     saved by the time it is done."""
-    semitones = key()
-    render(job_dir, doc, opts, progress, semitones)
-    return semitones
+    asked = sound()
+    render(job_dir, doc, opts, progress, asked)
+    return asked
 
 
 def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Progress = _silent,
-           semitones: int = 0) -> None:
+           sound: Sound = Sound()) -> None:
     """Subtitles + background + video from a timing document. No AI; safe to repeat after edits."""
     if opts is None:
         opts = Options.load(job_dir)
@@ -429,10 +450,13 @@ def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Prog
     style = subtitles.Style(font=opts.font, highlight=opts.highlight, text=opts.text_color)
     (job_dir / "karaoke.ass").write_text(subtitles.build_ass(doc, style, break_bar=opts.break_bar), encoding="utf-8")
     tmp = job_dir / "karaoke.tmp.mp4"
+    # with the backing vocals sung in the video, the guide vocal is the lead alone
+    guide, backing = ("lead.wav", "backing.wav") if sound.backing else ("vocals.wav", None)
     try:
-        media.render_video(job_dir, "background.png", "karaoke.ass", "instrumental.wav", "vocals.wav",
+        media.render_video(job_dir, "background.png", "karaoke.ass", "instrumental.wav", guide,
                            tmp.name, float(doc["duration"]), guide_vocal=opts.guide_vocal,
-                           report=lambda f: progress("rendering", f), semitones=semitones)
+                           report=lambda f: progress("rendering", f), semitones=sound.semitones,
+                           backing=backing)
         progress("rendering", 1.0)  # the last chance to cancel before the earlier video is replaced
         tmp.replace(job_dir / "karaoke.mp4")
     finally:  # nothing half-written is left behind by a cancel or a failure

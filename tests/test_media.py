@@ -202,3 +202,22 @@ def test_key_0_renders_as_before(tmp_path):
     before, _ = _sound_of_a_video(tmp_path, guide_vocal=1.0)
     after, _ = _sound_of_a_video(tmp_path, guide_vocal=1.0, semitones=0)
     assert np.array_equal(before, after)
+
+
+@needs_ffmpeg
+def test_the_backing_vocals_are_sung_at_full_level_beside_a_quiet_lead_guide(tmp_path):
+    sr, t = 44100, np.arange(6 * 44100) / 44100
+    for name, hz in (("instrumental.wav", 440), ("lead.wav", 1000), ("backing.wav", 2000)):
+        sf.write(tmp_path / name, np.stack([0.2 * np.sin(2 * np.pi * hz * t)] * 2, axis=1), sr)
+    media.make_background(tmp_path / "bg.png", (320, 180))
+    (tmp_path / "k.ass").write_text(subtitles.build_ass(make_doc()))
+
+    def levels(**kwargs):
+        media.render_video(tmp_path, "bg.png", "k.ass", "instrumental.wav", "lead.wav", "out.mp4", 6.0,
+                           preset="ultrafast", **kwargs)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(tmp_path / "out.mp4"), str(tmp_path / "out.wav")],
+                       check=True)
+        return _levels(sf.read(tmp_path / "out.wav")[0][:, 0], sr, 440, 1000, 2000)
+
+    assert levels(backing="backing.wav") == pytest.approx([0.2, 0.0, 0.2], abs=0.02)
+    assert levels(backing="backing.wav", guide_vocal=0.5) == pytest.approx([0.2, 0.1, 0.2], abs=0.02)

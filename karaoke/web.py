@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import media, subtitles, timing
+from .jobs import Sound
 
 PLAYER = Path(__file__).with_name("player")
 
@@ -67,22 +68,28 @@ def _screen_css() -> str:
     return f"{lines} #bar{{width:{width:.3f}%;height:{height:.3f}%}}"
 
 
-def player_html(job_id: str, screen: dict, key: str = "", model: str = "", semitones: int = 0,
-                video_key: int = 0) -> str:
-    """The sing-along player's page for a job; `screen` is what the video shows and when (subtitles.screen), and `semitones`
-    the key the karaoke is sung in; `video_key` is the one its video is in."""
+def player_html(job_id: str, screen: dict, key: str = "", model: str = "", sound: Sound = Sound(),
+                video: Sound = Sound(), split: bool = False) -> str:
+    """The sing-along player's page for a job; `screen` is what the video shows and when (subtitles.screen), `sound`
+    how the karaoke is to sound, `video` how its video does, and `split` whether it has its backing vocals apart."""
     q = ("?key=" + quote(key, safe="")) if key else ""
     # the tracks' address names their model: a browser must not play another model's from its cache
     tracks = f"?v={model}" + ("&" + q[1:] if q else "")
+    def compressed(*names):
+        return [f"../{job_id}/files/{name}.mp3{tracks}" for name in ("instrumental", *names)]
+
     cfg = json.dumps({"timing": f"../{job_id}/timing{q}", "audio": f"../{job_id}/files/instrumental.wav{tracks}",
                       # what the sing-along player loads: compressed, to start soon on mobile data
-                      "tracks": [f"../{job_id}/files/{name}{tracks}" for name in ("instrumental.mp3", "vocals.mp3")],
+                      # before the backing vocals are told apart from the lead, and after
+                      "tracks": compressed("vocals"), "splitTracks": compressed("lead", "backing"), "split": split,
                       "mix": f"../{job_id}/files/mix.wav{tracks}", "job": f"../{job_id}{q}",
                       "video": f"../{job_id}/files/karaoke.mp4{q}", "wave": f"../{job_id}/wave{q}",
                       "align": f"../{job_id}/align{q}", "marks": f"../{job_id}/marks{q}",
                       "cancel": f"../{job_id}/cancel{q}", "gap": timing.MIN_GAP,
-                      "key": semitones, "keyUrl": f"../{job_id}/key{q}",
-                      "videoKey": video_key, "renderUrl": f"../{job_id}/render{q}", **screen})
+                      "key": sound.semitones, "keyUrl": f"../{job_id}/key{q}",
+                      "backing": sound.backing, "backingUrl": f"../{job_id}/backing{q}",
+                      "videoKey": video.semitones, "videoBacking": video.backing,
+                      "renderUrl": f"../{job_id}/render{q}", "splitUrl": f"../{job_id}/split{q}", **screen})
     # "</" would end the script element the settings are in
     cfg = cfg.replace("</", "<\\/")
     html, css, js = (PLAYER.joinpath(f"player.{ext}").read_text(encoding="utf-8") for ext in ("html", "css", "js"))

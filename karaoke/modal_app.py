@@ -61,7 +61,8 @@ def run(audio: bytes, model: str, board: str | None = None) -> dict:
         samples, sr = sf.read(io.BytesIO(audio), dtype="int16", always_2d=True)
         sf.write(song, samples, sr, subtype="PCM_16")
         vocals, instrumental, rate = separate.run_model(song, model, board and _writer(board))
-    vocals, instrumental = separate.rescaled(vocals, instrumental)  # FLAC would clip it
+    if model != separate.SPLIT:  # what is left of the vocals is told by their lead: turned down, it would not be
+        vocals, instrumental = separate.rescaled(vocals, instrumental)  # FLAC would clip it
     out = {}
     for name, track in (("vocals", vocals), ("instrumental", instrumental)):
         packed = io.BytesIO()

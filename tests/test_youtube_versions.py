@@ -33,6 +33,9 @@ class Levels(StandIn):
         super().__call__(song_wav, model, report)
         if self.fail:
             raise RuntimeError(self.fail)
+        if model == "split":  # the karaoke model: half of the vocals it is given is the lead
+            vocals, rate = sf.read(song_wav, dtype="float32", always_2d=True)
+            return vocals / 2, vocals / 2, rate
         return tuple(np.full((RATE, 2), level, dtype="float32") for level in (0.5, 0.1)) + (RATE,)
 
 
@@ -50,7 +53,7 @@ class Render:
             raise RuntimeError("render boom")
         level = sf.read(d / instrumental)[0][0, 0] + guide_vocal * sf.read(d / vocals)[0][0, 0]
         (d / out).write_text(json.dumps({"level": round(float(level), 2), "size": (d / background).read_text(),
-                                         "semitones": semitones, "lyrics": (d / ass).read_text(encoding="utf-8")}))
+                                         "semitones": semitones, "backing": k.get("backing"), "lyrics": (d / ass).read_text(encoding="utf-8")}))
 
 
 @pytest.fixture

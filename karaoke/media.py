@@ -156,20 +156,28 @@ def render_video(
     fps: int = 30,
     report=None,
     semitones: int = 0,
+    backing: str | None = None,
 ) -> None:
-    """Burn the subtitles onto the background over the instrumental (plus an optional quiet guide vocal),
-    the two shifted by `semitones` to sing in another key, at the same tempo.
+    """Burn the subtitles onto the background over the instrumental (plus the `backing` vocals, and an optional
+    quiet guide vocal), all shifted by `semitones` to sing in another key, at the same tempo.
     File names are relative to workdir so the subtitle path needs no escaping.
 
     `report` is called while ffmpeg runs, with the fraction of the video it has written."""
     cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loop", "1", "-framerate", str(fps), "-i", background,
            "-i", instrumental]
     sound, filters = "1:a", []
+    over = [(backing, 1.0)] if backing else []  # what is sung over the instrumental, and how loud
     if guide_vocal > 0:
-        cmd += ["-i", vocals]
-        filters += [f"[2:a]volume={guide_vocal:.3f}[g];[1:a][g]amix=inputs=2:normalize=0:duration=first"]
+        over.append((vocals, guide_vocal))
+    if over:
+        turned = []
+        for n, (name, volume) in enumerate(over, 2):
+            cmd += ["-i", name]
+            turned.append(f"[{n}:a]volume={volume:.3f}[g{n}];")
+        inputs = "[1:a]" + "".join(f"[g{n}]" for n in range(2, 2 + len(over)))
+        filters += ["".join(turned) + f"{inputs}amix=inputs={1 + len(over)}:normalize=0:duration=first"]
         sound = "[a]"
-    if semitones:  # on the two together, so that they stay in step
+    if semitones:  # on all together, so that they stay in step
         shift = f"rubberband=pitch={2 ** (semitones / 12):.6f}:pitchq=quality:channels=together"
         filters = [f"{filters[0]},{shift}" if filters else f"[1:a]{shift}"]
         sound = "[a]"

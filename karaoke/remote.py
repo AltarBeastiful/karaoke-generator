@@ -69,7 +69,7 @@ class OnModal:
         self.function, self.local = function, local
 
     def __call__(self, song_wav: Path, model: str, report=None):
-        if not separate.MODELS[model].roformer:
+        if not separate.EVERY_MODEL[model].roformer:
             return self.local(song_wav, model, report)
         try:
             return separate.Separated(*self._there(song_wav, model, report), {"where": "modal"})

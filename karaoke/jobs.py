@@ -27,8 +27,12 @@ ACTIVE = ("queued", "running")
 DAY = 24 * 3600
 DECODED = "song.wav"  # the decoded copy of the upload, only needed while processing
 STEMS = ("instrumental.wav", "vocals.wav")  # cached: cleared when space runs out, rebuilt when needed
+SPLIT_STEMS = ("lead.wav", "backing.wav")  # the vocals told apart, when asked for: cached like the stems
+CACHED = (*STEMS, *SPLIT_STEMS)
 MIX = "mix.wav"  # the two stems as one track, for the editor: made on demand, cleared with them
-COMPRESSED = {"instrumental.mp3": STEMS[0], "vocals.mp3": STEMS[1]}  # smaller copies, for the sing-along player
+# smaller copies, for the sing-along player
+COMPRESSED = {"instrumental.mp3": STEMS[0], "vocals.mp3": STEMS[1],
+              "lead.mp3": SPLIT_STEMS[0], "backing.mp3": SPLIT_STEMS[1]}
 MADE = (MIX, *COMPRESSED)  # all that is made from the stems: not kept when they are cleared or replaced
 STEM_KEY = "stems.key"  # names the shared cache entry the karaoke's stems came from
 STEM_KEYS = "stems.used"  # every entry it has had tracks from, one to a line: see note_stem_key
@@ -40,8 +44,9 @@ REBUILD = "rebuild"  # bringing the stems back,
 SEPARATE = "separate"  # and new stems by another model, with the video again,
 ALIGN = "align"  # and the words timed again, as a proposal that leaves the karaoke as it was
 UPLOAD = "upload"  # and the video sent to YouTube
+SPLIT = "split"  # and the backing vocals told apart from the lead
 # these leave the karaoke as it was however they end, and keep why they failed under their own name
-KEEPS = {ALIGN: "align_error", UPLOAD: "upload_error"}
+KEEPS = {ALIGN: "align_error", UPLOAD: "upload_error", SPLIT: "split_error"}
 AHEAD = (RENDER, ALIGN, UPLOAD)  # these take a minute, and a person is waiting: ahead of what has not started
 
 # fn(job_id, job_dir, progress), where progress(stage, fraction=None) raises if the job is cancelled
@@ -59,14 +64,26 @@ def _outcome(job: dict) -> dict:
     return {k: job.get(k) for k in ("status", "action", "error")}
 
 
-def key_of(job: dict) -> int:
-    """The key the karaoke is sung in, as job.json keeps it."""
-    return job.get("key", 0)
+class Sound(NamedTuple):
+    """How a karaoke's video sounds, apart from how loud the guide vocal is."""
+
+    semitones: int = 0  # the key, from the original song
+    backing: bool = False  # whether the backing vocals are sung in it
 
 
-def video_key_of(job: dict) -> int:
-    """The key the karaoke's video is in. Videos made before there were keys are in the original."""
-    return job.get("video_key", 0)
+def sound_of(job: dict) -> Sound:
+    """How the karaoke's video is to sound, as job.json keeps it."""
+    return Sound(job.get("key", 0), job.get("backing", False))
+
+
+def video_sound_of(job: dict) -> Sound:
+    """How the karaoke's video sounds. Videos made before either could be chosen have neither."""
+    return Sound(job.get("video_key", 0), job.get("video_backing", False))
+
+
+def missing_tracks(job: dict, d: Path) -> bool:
+    """Whether any track the karaoke had is not there: cleared to make room."""
+    return not all((d / name).exists() for name in (CACHED if job.get("split") else STEMS))
 
 
 def stem_keys(job_dir: Path) -> set[str]:
@@ -185,7 +202,7 @@ class JobStore:
             job = self.get(job_id)
             job["used"] = time.time()
             self.save(job)  # not update(): the karaoke itself has not changed
-            cleared = not all((self.dir(job_id) / n).exists() for n in STEMS)
+            cleared = missing_tracks(job, self.dir(job_id))
             if cleared and job["status"] not in ACTIVE:
                 self.submit(job_id, REBUILD, rebuild)
 
@@ -242,7 +259,7 @@ class JobStore:
             if self._running and path.parent == self.cache_dir and path.stat().st_mtime >= self._running.since:
                 continue
             for job in holders:
-                for name in (*STEMS, *MADE):
+                for name in (*CACHED, *MADE):
                     (self.dir(job["id"]) / name).unlink(missing_ok=True)
             if path.parent == self.cache_dir:
                 shutil.rmtree(path, ignore_errors=True)
@@ -256,7 +273,7 @@ class JobStore:
 
     def full(self) -> bool:
         """Whether what can never be cleared has reached the limit on its own."""
-        return sum(size for name, size in self._stored() if name not in (*STEMS, *MADE, DECODED)) >= self.max_bytes
+        return sum(size for name, size in self._stored() if name not in (*CACHED, *MADE, DECODED)) >= self.max_bytes
 
     def _stored(self):
         """(name, size) of every file under the data folder, those linked twice counted once."""

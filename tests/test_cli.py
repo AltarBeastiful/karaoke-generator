@@ -35,7 +35,7 @@ def test_render_of_a_server_job_folder_is_in_the_saved_key_and_records_it(tmp_pa
     (tmp_path / "timing.json").write_text(json.dumps(doc))
     (tmp_path / "job.json").write_text(json.dumps({"id": "abc", "key": 3, "video_key": 0}))
     asked = []
-    monkeypatch.setattr(pipeline, "render", lambda d, doc, opts=None, progress=None, semitones=0: asked.append(semitones))
+    monkeypatch.setattr(pipeline, "render", lambda d, doc, opts=None, progress=None, sound=None: asked.append(sound.semitones))
     cli.main(["render", str(tmp_path)])
     assert asked == [3]
     assert json.loads((tmp_path / "job.json").read_text())["video_key"] == 3

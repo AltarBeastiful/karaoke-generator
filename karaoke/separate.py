@@ -27,7 +27,7 @@ import numpy as np
 import soundfile as sf
 
 from . import cancel
-from .models import DEMUCS_MODEL, MODELS, roformer_dir
+from .models import DEMUCS_MODEL, EVERY_MODEL, MODELS, SPLIT, roformer_dir
 
 DEFAULT = "htdemucs"
 ORIGIN = "origin.json"  # in a cache entry: where its tracks were made
@@ -74,7 +74,7 @@ def audio_hash(path: Path) -> str:
 
 def model_name(model: str) -> str:
     """What a karaoke's details call the model."""
-    return MODELS[model].name
+    return EVERY_MODEL[model].name
 
 
 def cache_key(song_wav: Path, model: str = DEFAULT) -> str:
@@ -143,10 +143,28 @@ def separate(song_wav: Path, cache_dir: Path, model: str = DEFAULT, report=None,
     return inst, voc
 
 
+def split(vocals_wav: Path, folder: Path, report=None, separator: Separator | None = None) -> Origin:
+    """Write lead.wav and backing.wav in `folder`: the lead vocals the karaoke model finds in the vocals, and
+    the vocals without them, so that the two together are the vocals again. Returns where they were made."""
+    vocals, rate = sf.read(vocals_wav, dtype="float32", always_2d=True)
+    made = Separated(*(separator or run_model)(vocals_wav, SPLIT, report))
+    lead = np.zeros_like(vocals)
+    n = min(len(lead), len(made.vocals))
+    lead[:n] = made.vocals[:n]
+    for name, track in (("lead.wav", lead), ("backing.wav", vocals - lead)):
+        tmp = folder / f".{name}.tmp"
+        try:
+            sf.write(tmp, np.clip(track, -1.0, 1.0), rate, subtype="PCM_16", format="WAV")
+            tmp.replace(folder / name)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return made.origin
+
+
 # ------------------------------------------------------------------ the models
 def run_model(song_wav: Path, model: str, report=None) -> tuple[np.ndarray, np.ndarray, int]:
     """The separator that runs the models on this computer."""
-    return (_roformer if MODELS[model].roformer else _demucs)(song_wav, model, report)
+    return (_roformer if EVERY_MODEL[model].roformer else _demucs)(song_wav, model, report)
 
 
 def _demucs(song_wav: Path, _model_name: str, report=None) -> tuple[np.ndarray, np.ndarray, int]:
@@ -212,7 +230,7 @@ def _roformer(song_wav: Path, model: str, report=None) -> tuple[np.ndarray, np.n
     audio, sr = sf.read(song_wav, dtype="float32", always_2d=True)
     engine = _audio_separator()
     try:
-        engine.load_model(MODELS[model].file)
+        engine.load_model(EVERY_MODEL[model].file)
     except SystemExit as e:  # how it gives up on a damaged model file: it would end the queue's thread
         raise RuntimeError(f"could not load the {model_name(model)} model") from e
     cancel.check()

@@ -45,9 +45,10 @@ def cmd_render(a) -> int:
     pipeline.write_timing(out, doc)
     kept = out / "job.json"  # in a server's job folder, where the saved key is
     read = lambda: json.loads(kept.read_text()) if kept.exists() else {}
-    semitones = pipeline.render_in_key(out, doc, key=lambda: jobs.key_of(read()))
+    sound = pipeline.render_as_asked(out, doc, sound=lambda: jobs.sound_of(read()))
     if kept.exists():
-        pipeline.write_json(kept, {**read(), "video_key": semitones, "updated": time.time()})
+        pipeline.write_json(kept, {**read(), "video_key": sound.semitones, "video_backing": sound.backing,
+                                   "updated": time.time()})
     print(out / "karaoke.mp4")
     return 0
 

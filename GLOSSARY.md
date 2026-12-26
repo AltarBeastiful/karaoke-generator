@@ -82,6 +82,13 @@ _Avoid_: Karaoke track (that is the whole karaoke), backing track
 All the singing taken out of the song, lead and backing together.
 _Avoid_: Voice, lead vocal (backing vocals are part of it)
 
+**Lead vocals**:
+The main singing: what the singer of the karaoke takes over.
+
+**Backing vocals**:
+The vocals without the lead vocals: harmonies, choirs and answers.
+_Avoid_: Choir, backing track (that is not singing alone)
+
 **Sing-along player**:
 The browser page where a finished karaoke is sung: lyrics on screen over the instrumental, with the vocals as loud as the singer chooses.
 _Avoid_: Preview (its old name)
