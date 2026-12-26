@@ -157,3 +157,12 @@ def test_without_audio_worklets_the_song_still_plays_in_its_own_key(serve, page)
         expect(control).to_be_disabled()
     play(page)
     assert heard(page, BACKING) == pytest.approx([0.3], abs=0.02)
+
+
+def test_enter_presses_the_focused_key_button(serve, page):
+    preview(page, serve())  # the song has words to check, which Enter otherwise goes to
+    loaded(page)
+    button(page, "Key up").focus()
+    page.keyboard.press("Enter")
+    expect(offset(page)).to_have_text("Key +1")
+    expect(page.locator("#sing")).to_be_visible()  # still in the player

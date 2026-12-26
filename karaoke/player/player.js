@@ -2239,6 +2239,7 @@ $('toggle').onclick = () => {
   const editing = document.body.classList.toggle('edit');
   $('toggle').textContent = editing ? '← Back to preview' : 'Edit timing';  // where it goes
   sungLine = -1;
+  if (editing) leaveFullScreen();  // it is the player's: the editor has no button to leave it
   arrange();
   sound();
   wantWave();
@@ -2279,6 +2280,19 @@ $('correction').oninput = () => {
   try { localStorage.setItem(CORRECTION, correction); } catch (e) {}
 };
 $('play').onclick = $('sing-play').onclick = playPause;
+// The whole page goes full screen, so that the lyrics come with all the controls. Where the browser cannot (an
+// iPhone's), the button stays hidden.
+const fullScreen = $('full-screen');
+fullScreen.hidden = !document.fullscreenEnabled;
+const leaveFullScreen = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+fullScreen.onclick = () => {
+  if (document.fullscreenElement) leaveFullScreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+};
+document.addEventListener('fullscreenchange', () => {
+  fullScreen.title = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+  fullScreen.setAttribute('aria-label', fullScreen.title);
+});
 $('seek').oninput = () => {
   follow = true;
   player.time = +$('seek').value;
@@ -2337,11 +2351,28 @@ singPlayer.shifting.then(() => {
   showKey();
   if (!singPlayer.shifts) $('key').title = 'The key cannot be changed in this browser, or without HTTPS';
 });
+// The screen is kept on while the song plays, where the browser can do that. A browser takes the lock back from
+// a page that is hidden, so it is asked for again when the page is back.
+let wakeLock = null;  // the request for it, from asking until it is given up
+function keepAwake() {
+  const wanted = !player.paused && !document.hidden;
+  if (wanted && !wakeLock) {
+    const asked = wakeLock = navigator.wakeLock?.request('screen').then(lock => {
+      lock.addEventListener('release', () => { if (wakeLock === asked) wakeLock = null; });
+      return lock;
+    }).catch(() => { wakeLock = null; });  // refused, as on a low battery: the next play asks again
+  } else if (!wanted && wakeLock) {
+    wakeLock.then(lock => lock?.release());  // it may not have been granted yet
+    wakeLock = null;
+  }
+}
+document.addEventListener('visibilitychange', keepAwake);
 // "emptied": putting another track in the player stops it without a "pause"
 for (const event of ['play', 'pause', 'emptied']) {
   player.on(event, () => {
     $('play').firstElementChild.textContent = $('sing-play').textContent = player.paused ? 'Play' : 'Pause';
     showMarkButton();
+    keepAwake();
   });
 }
 // a tap counts from the press: waiting for the release would make it late
@@ -2447,7 +2478,7 @@ addEventListener('keydown', e => {
     } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.id !== 'vocal-volume') {
       skip(e.key === 'ArrowLeft' ? -SKIP : SKIP);
     // with nothing to check, Enter is left to what has the focus
-    } else if (e.key === 'Enter' && !pressable(e.target) && words.some(toCheck)) {
+    } else if (e.key === 'Enter' && !pressable(e.target) && e.target.id !== 'full-screen' && !e.target.closest?.('#key') && words.some(toCheck)) {
       if (!e.repeat) nextToCheck();
     } else {
       return;
