@@ -86,6 +86,13 @@ def mix(a: Path, b: Path, out: Path) -> None:
     tmp.replace(out)
 
 
+def compress(src: Path, out: Path) -> None:
+    """An MP3 copy of a track. Every browser decodes it, and its header says how much silence the encoder put
+    before the sound and after it, so that decoding gives the track's own length and timing."""
+    _run(["ffmpeg", "-hide_banner", "-nostdin", "-y", "-i", str(src), "-c:a", "libmp3lame", "-b:a", "128k",
+          "-f", "mp3", str(out)])
+
+
 def outline(path: Path) -> list[float]:
     """The loudest sample of every 10 ms of a WAV file, from 0 to 1: its sound wave's outline."""
     import soundfile as sf

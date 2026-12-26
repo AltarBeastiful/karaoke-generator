@@ -12,7 +12,8 @@ PUT    /jobs/{id}/marks         which words a person marked or unmarked; changes
 POST   /jobs/{id}/align         the editor's document (+ new lyrics) -> queued to be aligned again around its pins
 GET    /jobs/{id}/align         the timing document that proposes; nothing stored has changed
 POST   /jobs/{id}/separate      new tracks by another model, then a re-render; the timing is kept
-GET    /jobs/{id}/files/{name}  karaoke.mp4, karaoke.ass, timing.json, instrumental.wav, vocals.wav, mix.wav, lyrics_used.txt
+GET    /jobs/{id}/files/{name}  karaoke.mp4, karaoke.ass, timing.json, instrumental.wav, vocals.wav, mix.wav, lyrics_used.txt,
+                                instrumental.mp3, vocals.mp3
 GET    /jobs/{id}/wave          the vocals' sound wave: one peak loudness value per 10 ms
 GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from timing.json;
                                 rebuilds vocals and instrumental first if they were cleared
@@ -56,7 +57,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from . import align, details, finder, media, pipeline, record, remote, review, separate, subtitles, timing, web, youtube as yt
-from .jobs import ACTIVE, ALIGN, FOR_UPLOAD, MIX, REBUILD, RENDER, RUN, SEPARATE, STEMS, UPLOAD, JobStore
+from .jobs import ACTIVE, ALIGN, COMPRESSED, FOR_UPLOAD, MIX, REBUILD, RENDER, RUN, SEPARATE, STEMS, UPLOAD, JobStore
 from .lyrics import LyricsError, parse
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif"}
@@ -68,6 +69,7 @@ FILES = {
     "instrumental.wav": "audio/wav",
     "vocals.wav": "audio/wav",
     MIX: "audio/wav",
+    **dict.fromkeys(COMPRESSED, "audio/mpeg"),
     "lyrics_used.txt": "text/plain; charset=utf-8",
 }
 MAX_UPLOAD = int(float(os.environ.get("KARAOKE_MAX_UPLOAD_MB", "80")) * 1024 * 1024)
@@ -727,6 +729,37 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         called = re.sub(r'[\x00-\x1f<>:"/\\|?*]+', " ", called)
         return (" ".join(called.split()).strip(". ")[:150] or "karaoke") + ".mp4"
 
+    encoding = {name: threading.Lock() for name in COMPRESSED}  # one maker of each at a time
+
+    def compress_track(job_id: str, name: str) -> None:
+        """Make the compressed copy of a track, if it is not there and the track is."""
+        out, src = store.dir(job_id) / name, store.dir(job_id) / COMPRESSED[name]
+
+        def track():
+            try:
+                stat = src.stat()
+            except FileNotFoundError:
+                return None
+            return stat.st_ino, stat.st_mtime_ns
+
+        with encoding[name]:
+            was = track()
+            if out.exists() or was is None:
+                return
+            tmp = out.with_name(name + ".tmp")
+            try:
+                # encoding takes seconds: not under the store's lock, so the track may be cleared or
+                # replaced meanwhile, and the copy of what is gone must not be kept
+                media.compress(src, tmp)
+                with store.lock:
+                    if track() == was:
+                        tmp.replace(out)
+            except media.MediaError:
+                if track() == was:
+                    raise
+            finally:
+                tmp.unlink(missing_ok=True)
+
     @app.get("/jobs/{job_id}/files/{name}", dependencies=[Depends(auth)])
     def get_file(job_id: str, name: str):
         job_or_404(job_id)
@@ -738,6 +771,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                 stems = [store.dir(job_id) / n for n in STEMS]
                 if not p.exists() and all(s.exists() for s in stems):
                     media.mix(*stems, p)
+        elif name in COMPRESSED:
+            compress_track(job_id, name)
         if not p.exists():
             raise HTTPException(404, "file not ready")
         called = download_name(store.get(job_id)) if name == "karaoke.mp4" else name
