@@ -116,7 +116,7 @@ def stored(client, job_id):
 
 def nothing_left(client, job_id):
     d = client.app.state.store.dir(job_id)
-    return not [p for p in d.iterdir() if p.is_dir()]
+    return not [p for p in d.iterdir() if p.is_dir() and p.name != "history"]
 
 
 @pytest.mark.parametrize("guide_vocal", ["0", "0.3"])

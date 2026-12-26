@@ -117,30 +117,45 @@ function settle() {
 }
 // Put an edit, just made, on the undo history: its words with their fields as they were before it.
 // A word it has moved or pinned by hand has been dealt with and loses its mark, which undo gives back, unless
-// `clears` is false. One only pushed out of the way keeps it.
-function remember(changes, clears = true) {
+// `clears` is false. One only pushed out of the way keeps it. `byHand` is the words a person placed with it, as
+// against those it pushed aside. `apart`: its words have not changed together (see entries).
+function remember(changes, {clears = true, byHand, apart} = {}) {
   const dealtWith = changes.filter(([w, before]) => clears && w.marked && (isPinned(w) && !before.checked
     || w.data.start !== before.start && !w.data.flags?.includes('pushed'))).map(([w]) => w);
   for (const w of dealtWith) w.marked = false;
-  history.push(Object.assign(changes.map(([w, before]) => [w, before, !differs(w, {...w.data, ...before})]),
-                             {unmarked: dealtWith}));
-}
-// Note on the edit just remembered the words a person placed with it, as against those it pushed aside: per word,
-// each of its times that the edit set.
-function placedByHand(placed) {
-  const action = history.at(-1);
-  action.byHand = new Map(action.filter(([w]) => placed.includes(w)).map(([w, before]) => [w, {
+  const action = Object.assign(changes.map(([w, before]) => [w, before, !differs(w, {...w.data, ...before})]),
+                               {unmarked: dealtWith, apart});
+  // per word placed, each of its times that the edit set
+  if (byHand) action.byHand = new Map(changes.filter(([w]) => byHand.includes(w)).map(([w, before]) => [w, {
     start: w.data.start !== before.start ? w.data.start : undefined,
     end: 'end' in before && w.data.end !== before.end ? w.data.end : undefined}]));
+  history.push(action);
 }
-// What Pin changed pins: the words not pinned that are still where a person put them, and not as saved there. A
-// re-time or a switch of version that has moved a word since leaves it out. An end set by hand does not count on a
-// word pushed since, whose start is made up.
-const toPin = () => words.filter(w => !isPinned(w) && history.some(action => {
-  const at = action.byHand?.get(w);
-  return at && (at.start === w.data.start && at.start !== w.saved?.start
-    || at.end === w.data.end && at.end !== savedEnd(w) && !w.data.flags?.includes('pushed'));
-}));
+// The times of `w` that are still where a person put them, and not as saved there: {start, end}, either of them
+// absent, or nothing. A re-time or a switch of version that has moved a word since leaves it out. An end set by
+// hand does not count on a word pushed since, whose start is made up.
+function timesByHand(w) {
+  const times = {};
+  for (const action of history) {
+    const at = action.byHand?.get(w);
+    if (!at) continue;
+    if (at.start === w.data.start && at.start !== w.saved?.start) times.start = at.start;
+    if (at.end === w.data.end && at.end !== savedEnd(w) && !w.data.flags?.includes('pushed')) times.end = at.end;
+  }
+  if (Object.keys(times).length) return times;
+}
+// what Pin changed pins: the words not pinned that have such a time
+const movedByHand = () => words.filter(w => !isPinned(w) && timesByHand(w));
+// A page reloaded during a re-time has lost its history, but the result holds what was sent: the moves by hand
+// among it are kept aside, each with the word's place in the document sent.
+const byHandKey = () => 'karaoke.by-hand.' + C.job;
+function keepByHand() {
+  const moved = movedByHand().map(w => [w.i, timesByHand(w)]);
+  try { sessionStorage.setItem(byHandKey(), JSON.stringify(moved)); } catch (e) {}  // storage may be turned off
+}
+function keptByHand() {
+  try { return new Map(JSON.parse(sessionStorage.getItem(byHandKey()))); } catch (e) { return new Map(); }
+}
 // undo: put back a word's fields as they were before an edit
 function restore(w, fields) {
   Object.assign(w.data, fields);
@@ -387,6 +402,7 @@ function takeAligned(result, reloaded) {
     saved: w.saved ? {...w.saved, end: savedEnd(w)} : null}]));
   const onServer = new Map(known.filter(w => w.serverAt !== undefined).map(w => [w.serverAt, w]));
   const entries = result.lines.flatMap(l => l.words);
+  const sentAs = entries.map(data => data.was);  // places in the document sent
   // each word's earlier self, if the page has it: first the words that were sent, then those removed before
   const found = entries.map(data => reloaded ? undefined : sent[data.was]);
   const taken = new Set(found);
@@ -433,6 +449,10 @@ function takeAligned(result, reloaded) {
     return false;
   }
   history.push(Object.assign(changed, {was, versions, unmarked: cleared}));
+  if (reloaded) {
+    const kept = keptByHand();
+    history.at(-1).byHand = new Map(words.flatMap((w, i) => kept.has(sentAs[i]) ? [[w, kept.get(sentAs[i])]] : []));
+  }
   layOut();
   return true;
 }
@@ -552,7 +572,7 @@ function revert(back) {
   const regained = back.filter(w => !w.marked && history.some(action => action.unmarked?.includes(w)));
   const changes = back.map(w => [w, editableWithEnd(w)]);
   back.forEach(putBack);
-  remember(changes, false);
+  remember(changes, {clears: false});
   for (const w of regained) w.marked = true;
   history.at(-1).newlyMarked = regained;
   show();
@@ -654,7 +674,7 @@ function showWaiting(n) {
     [['tap', 'tap-line', 'move-here', 'pin', 'line-earlier', 'line-later',
       'start-earlier', 'start-later', 'end-earlier', 'end-later'], word],
     [['mark-word'], aligning && !!(selected || !au.paused)],
-    [['pin-changed'], aligning && !!toPin().length],
+    [['pin-changed'], aligning && !!movedByHand().length],
   ]) {
     for (const id of ids) if (waits) waiting.add(id);
   }
@@ -754,7 +774,7 @@ function show() {
   const pinned = !!selected && isPinned(selected);
   $('pin').firstElementChild.textContent = pinned ? 'Unpin' : 'Pin';
   $('pin').disabled = aligning || !selected;
-  $('pin-changed').disabled = aligning || !toPin().length;
+  $('pin-changed').disabled = aligning || !movedByHand().length;
   showMarkButton();
   $('next').disabled = !left;
   $('undo').disabled = aligning || !history.length || undoWaits();
@@ -951,23 +971,32 @@ function drawPlayhead(t) {
   $('follow').classList.toggle('shown', !au.paused && !follow && $('playhead').hidden);
 }
 
-// while the song plays, turn the page as the playhead reaches the end of it, or is somewhere else
-function followPlayhead() {
+// Turn the view's page if the playhead is at the end of it, or is somewhere else. True if the view moved.
+function turnPage() {
   const t = au.currentTime;
-  if (!following() || drag || fingers.size || !document.body.classList.contains('edit')) return;
-  if (t >= viewFrom && t <= viewFrom + 0.95 * zoom) return;
+  if (t >= viewFrom && t <= viewFrom + 0.95 * zoom) return false;
   const from = inSong(t - 0.2 * zoom);
-  if (from === viewFrom) return;
+  if (from === viewFrom) return false;
   viewFrom = from;
-  drawTimeline();
+  return true;
+}
+
+// while the song plays, keep the playhead in view
+function followPlayhead() {
+  if (!following() || drag || fingers.size || !document.body.classList.contains('edit')) return;
+  if (turnPage()) drawTimeline();
+}
+
+// the view goes with the playhead again, and with that of an edit's replay no longer about to start
+function resumeFollow() {
+  follow = true;
+  held = false;
 }
 
 // Bring the playhead, and the line being sung, into view and follow them again. The song is left as it is.
 function followAgain() {
-  follow = true;
-  held = false;
-  const t = au.currentTime;
-  if (t < viewFrom || t > viewFrom + zoom) viewFrom = inSong(t - 0.2 * zoom);
+  resumeFollow();
+  turnPage();
   drawTimeline();
   sungLine = -1;
   scrollToSung();
@@ -1020,16 +1049,14 @@ const wordAt = t => words.find(w => w.data.start <= t && t < shownEnd(w));
 // play on from moment t of the song
 function playFrom(t) {
   au.currentTime = Math.max(0, Math.min(t, doc.duration));
-  follow = true;
-  held = false;
+  resumeFollow();
   au.play().catch(() => {});
 }
 
 // put the playhead at the moment at `x`, playing on or staying paused, and select `w` if that is on its block; the view stays where it is
 function seekAt(x, w) {
   au.currentTime = Math.max(0, Math.min(timeAt(x), doc.duration));
-  follow = true;
-  held = false;
+  resumeFollow();
   if (!w) return;
   pick = null;
   if (w !== selected) anchor = 'start';
@@ -1169,8 +1196,7 @@ function dropWord(cancelled) {
   drag = null;
   if (cancelled) undoChanges(changes);
   else if (changes.length) {
-    remember(changes);
-    placedByHand(group);
+    remember(changes, {byHand: group});
     replay(false);
   }
   show();
@@ -1271,8 +1297,7 @@ function drop(cancelled, x) {
   drag = null;
   if (cancelled) group.forEach((o, k) => restore(o, before[k]));
   else if (value !== from) {
-    remember(group.map((o, k) => [o, before[k]]));
-    placedByHand(group);
+    remember(group.map((o, k) => [o, before[k]]), {byHand: group});
     replay(false);
   } else if (!moved) {
     seekAt(x);
@@ -1332,12 +1357,11 @@ function pin() {
 }
 
 function pinChanged() {
-  const pinning = toPin();
+  const pinning = movedByHand();
   if (!pinning.length || aligning || drag) return;
   const changes = pinning.map(w => [w, editable(w)]);
   pinning.forEach(markChecked);
-  remember(changes);
-  history.at(-1).apart = true;  // one step to undo, but the words have not changed together: see entries
+  remember(changes, {apart: true});  // one step to undo
   show();
 }
 
@@ -1462,8 +1486,7 @@ function nudge(group, direction, step) {
     w.data.start = ms(w.data.start + delta);
   }
   unflag(group[0]);
-  remember(changes);
-  placedByHand(group);
+  remember(changes, {byHand: group});
   anchor = 'start';
   follow = false;  // on the word, which the replay is about to leave behind
   show();
@@ -1479,8 +1502,7 @@ function nudgeEnd(direction, step) {
   const before = editableWithEnd(w);
   Object.assign(w.data, {end, end_set: true});
   unflag(w);
-  remember([[w, before]]);
-  placedByHand([w]);
+  remember([[w, before]], {byHand: [w]});
   anchor = 'end';
   follow = false;
   show();
@@ -1522,8 +1544,7 @@ const tapped = () => au.currentTime - correction * au.playbackRate;
 function tap() {
   if (!selected || au.paused || aligning) return;
   const w = selected;
-  remember(startAt(w, tapped()));
-  placedByHand([w]);
+  remember(startAt(w, tapped()), {byHand: [w]});
   selected = words[w.i + 1] || w;
   show();
 }
@@ -1532,8 +1553,7 @@ function tap() {
 function tapLine() {
   if (!selected || au.paused || aligning) return;
   const line = lines[selected.line];
-  remember(startAt(line[0], tapped()));
-  placedByHand([line[0]]);
+  remember(startAt(line[0], tapped()), {byHand: [line[0]]});
   selected = (lines[selected.line + 1] || line)[0];
   show();
 }
@@ -1541,8 +1561,7 @@ function tapLine() {
 // Send the selected word to the playhead, as found by ear: it is taken as it is, with no reaction correction.
 function moveHere() {
   if (!selected || drag || aligning) return;
-  remember(startAt(selected, au.currentTime));
-  placedByHand([selected]);
+  remember(startAt(selected, au.currentTime), {byHand: [selected]});
   anchor = 'start';
   follow = false;
   show();
@@ -1831,6 +1850,7 @@ async function retime(asked, run) {
     await writing;  // a mark on its way is then stored, not a change to send along
     await pullServerEnds();  // an end of ours the server has since replaced must not pass for set by hand
     marksIntoDoc();
+    keepByHand();
     job = await getJSON(C.align, {method: 'POST', headers: {'Content-Type': 'application/json'},
                                   body: JSON.stringify({timing: doc, ...asked})});
   } catch (e) {

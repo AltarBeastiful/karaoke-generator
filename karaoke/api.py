@@ -567,7 +567,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                 words[i]["marked"] = True
             for i, _ in unmark:
                 words[i].pop("marked", None)
+            # marks leave its time: the video is no further behind, and the timing history goes by it
+            made = (d / "timing.json").stat()
             pipeline.write_timing(d, doc)
+            os.utime(d / "timing.json", ns=(made.st_atime_ns, made.st_mtime_ns))
         return []
 
     @app.put("/jobs/{job_id}/marks", status_code=204, dependencies=[Depends(auth)])

@@ -1,6 +1,11 @@
 """The timing history, seen through the API and the karaoke's folder."""
 import json
+import os
 import shutil
+
+import pytest
+
+from karaoke import pipeline
 
 from . import test_align_again as again
 from . import test_separate_again as separately
@@ -115,3 +120,47 @@ def test_the_history_counts_towards_storage(client):
 
     assert size > 0
     assert used - client.get("/storage").json()["used"] == size
+
+
+def test_marks_leave_the_time_of_the_timing_to_be_kept(client):
+    job_id, original = finished_job(client)
+    stored = client.app.state.store.dir(job_id) / "timing.json"
+    os.utime(stored, (1000, 1000))
+    text = original["lines"][0]["words"][0]["text"]
+    assert client.put(f"/jobs/{job_id}/marks", json={"mark": [[0, text]]}).status_code == 204
+
+    save(client, job_id, moved(original))
+
+    assert history(client, job_id)[0]["at"] == 1000
+
+
+def fail_writing(monkeypatch, *names):
+    """Make writing the files of these names fail, as on a full disk."""
+    write = pipeline.write_json
+
+    def failing(path, content):
+        if path.name in names:
+            raise OSError("No space left on device")
+        write(path, content)
+
+    monkeypatch.setattr(pipeline, "write_json", failing)
+
+
+def test_a_save_stands_when_its_history_entry_cannot_be_written(client, monkeypatch):
+    job_id, original = finished_job(client)
+    fail_writing(monkeypatch, "00002.json")
+
+    saved = save(client, job_id, moved(original))  # accepted, and rendered
+
+    assert client.get(f"/jobs/{job_id}/timing").json() == saved
+    assert [entry["timing"] for entry in history(client, job_id)] == [original]
+
+
+def test_a_save_that_fails_leaves_nothing_in_the_history(client, monkeypatch):
+    job_id, original = finished_job(client)
+    fail_writing(monkeypatch, "timing.json")
+
+    with pytest.raises(OSError):
+        client.put(f"/jobs/{job_id}/timing", json=moved(original))
+
+    assert history(client, job_id) == []

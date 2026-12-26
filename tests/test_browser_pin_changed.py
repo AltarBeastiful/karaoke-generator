@@ -5,6 +5,8 @@ from .test_browser import (  # noqa: F401  (the fixtures)
     browser, button, drag, drag_block, edit, expect, nudge, page, phone, pins, press, save, serve, total, unsaved, word,
 )
 from .test_browser_align import align_again, align_button, status
+from .test_browser_fix import fix_button, mark, reload_while_it_runs
+from .test_fix_marked import ai  # noqa: F401  (the fixture)
 
 PINNED = re.compile(r"\bpinned\b")
 
@@ -115,3 +117,19 @@ def test_on_a_phone_it_is_with_align_again_and_not_at_the_bottom(serve, phone):
         help_button = phone.get_by_role("button", name="How to fix a song").bounding_box()
         assert help_button["x"] + help_button["width"] <= width
     expect(phone.locator("#actions").get_by_role("button", name="Pin changed")).to_have_count(0)
+
+
+def test_a_page_reloaded_during_a_re_time_still_knows_what_was_moved_by_hand(serve, page, ai):
+    edit(page, serve())
+    nudge(page, "friend", "Control+ArrowRight", 1)  # by hand, not saved, and left alone by the fix
+    page.evaluate("au.pause()")
+    mark(page, "there")
+    ai.fixes([1, 4.7])
+    ai.hold()
+    reload_while_it_runs(page, fix_button(page))
+    page.reload()
+    button(page, "Edit timing").click()
+    ai.release()
+    expect(status(page)).to_contain_text("Fixed 1 marked word")
+    pin_changed(page).click()
+    expect(pinned(page)).to_have_text(["there", "friend"])  # "there" is pinned by the fix

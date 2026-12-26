@@ -106,8 +106,7 @@ def test_the_button_covers_nothing_and_nothing_moves_when_it_appears(serve, brow
     seek(page, 25.0)
     play(page)
     before = places(page)
-    wheel_by = 100000
-    page.locator("#track").dispatch_event("wheel", {"deltaY": wheel_by})
+    page.locator("#track").dispatch_event("wheel", {"deltaY": 100000})
     expect(follow_button(page)).to_be_visible()
     assert places(page) == before
     mine = box(follow_button(page))
