@@ -1,8 +1,9 @@
 """Making the video in the saved key, from the player and the list, in a real browser."""
+import pytest
 from playwright.sync_api import expect
 
 from .test_browser import (  # noqa: F401  (the fixtures)
-    box, browser, button, page, phone, preview, serve,
+    box, browser, button, flagged_doc, page, phone, preview, serve,
 )
 from .test_browser_key import saves, up
 from .test_browser_sing import loaded
@@ -61,6 +62,71 @@ def test_a_video_that_could_not_be_made_is_offered_again(serve, page):
     make(page).click()
     expect(page.locator("#preview-status")).to_contain_text("The video could not be made: RuntimeError: no room")
     expect(make(page)).to_be_enabled()
+
+
+def nothing_to_save(page):
+    expect(page.locator("#preview-save")).to_be_hidden()
+    expect(page.locator("#preview-discard")).to_be_hidden()
+    expect(page.locator("#preview-status")).not_to_contain_text("Your changes are kept")
+
+
+def test_a_video_that_could_not_be_made_leaves_nothing_to_save(serve, page):
+    app = serve()
+    preview(page, app)
+    loaded(page)
+    up(page)
+    saves(page, app, 1)
+    app.render_error = "no room"
+    make(page).click()
+    expect(page.locator("#preview-status")).to_contain_text("The video could not be made: RuntimeError: no room")
+    nothing_to_save(page)
+    page.reload()
+    loaded(page)
+    expect(page.locator("#preview-status")).to_contain_text("The video could not be made: RuntimeError: no room")
+    expect(make(page)).to_be_enabled()
+    nothing_to_save(page)
+
+
+def test_a_cancelled_video_started_from_the_list_leaves_nothing_to_save(serve, page):
+    app = serve()
+    app.http.put(f"/jobs/{app.job}/key", json={"key": 2})
+    app.gate.clear()
+    assert app.http.post(f"/jobs/{app.job}/render").status_code == 202
+    preview(page, app)
+    expect(page.locator("#preview-status")).to_contain_text("Rendering the new video")
+    assert app.http.post(f"/jobs/{app.job}/cancel").status_code == 200
+    expect(page.locator("#preview-status")).to_contain_text("Making the video was cancelled.")
+    nothing_to_save(page)
+
+
+def test_the_player_waits_for_tracks_a_video_being_made_brings_back(serve, page):
+    app = serve()
+    for name in ("instrumental.wav", "vocals.wav"):
+        (app.store.dir(app.job) / name).unlink()
+    app.gate.clear()
+    assert app.http.post(f"/jobs/{app.job}/render").status_code == 202
+    page.goto(app.player)
+    expect(page.locator("#info")).to_contain_text("Rebuilding the audio of this karaoke.")
+    expect(button(page, "Edit timing")).to_be_disabled()
+    app.gate.set()
+    loaded(page)
+
+
+@pytest.mark.parametrize("name", ["Key up", "Key down", "Key 2", "Full screen", "Make video in this key"])
+@pytest.mark.parametrize("press", ["Space", "Enter"])
+def test_space_and_enter_press_a_focused_button_of_the_player(serve, page, name, press):
+    app = serve(flagged_doc())  # with words to check, which Enter otherwise goes to
+    app.http.put(f"/jobs/{app.job}/key", json={"key": 2})
+    preview(page, app)
+    loaded(page)
+    control = page.locator("#key-reset") if name == "Key 2" else button(page, name)
+    page.evaluate("""() => { window.pressed = [];
+        addEventListener('click', e => pressed.push(e.target.closest('button').id), true); }""")
+    control.focus()
+    page.keyboard.press(press)
+    assert page.evaluate("pressed") == [{"Key up": "key-up", "Key down": "key-down", "Key 2": "key-reset",
+                                          "Full screen": "full-screen", "Make video in this key": "make-video"}[name]]
+    assert page.evaluate("singPlayer.paused && !document.body.classList.contains('edit')")
 
 
 def test_the_editor_does_not_offer_the_video_and_a_reload_of_the_player_does(serve, page):

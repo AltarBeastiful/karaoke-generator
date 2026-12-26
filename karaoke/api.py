@@ -17,7 +17,7 @@ POST   /jobs/{id}/separate      new tracks by another model, then a re-render; t
 GET    /jobs/{id}/files/{name}  karaoke.mp4, karaoke.ass, timing.json, instrumental.wav, vocals.wav, mix.wav, lyrics_used.txt,
                                 instrumental.mp3, vocals.mp3
 GET    /jobs/{id}/wave          the vocals' sound wave: one peak loudness value per 10 ms
-GET    /jobs/{id}/player        browser preview: instrumental + live lyrics from timing.json;
+GET    /jobs/{id}/player        sing-along player: lyrics over the tracks, and Edit timing;
                                 rebuilds vocals and instrumental first if they were cleared
 DELETE /jobs/{id}
 GET    /youtube                 whether uploading to YouTube is set up, and whether a channel is connected
@@ -60,7 +60,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from . import align, details, finder, media, pipeline, record, remote, review, separate, subtitles, timing, web, youtube as yt
-from .jobs import ACTIVE, ALIGN, COMPRESSED, FOR_UPLOAD, MIX, REBUILD, RENDER, RUN, SEPARATE, STEMS, UPLOAD, JobStore
+from .jobs import (ACTIVE, ALIGN, COMPRESSED, FOR_UPLOAD, MIX, REBUILD, RENDER, RUN, SEPARATE, STEMS, UPLOAD, JobStore,
+                   key_of, video_key_of)
 from .lyrics import LyricsError, parse
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif"}
@@ -130,9 +131,9 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         """The tracks are now those of this separation step: say why they are not from Modal, if so."""
         store.update(job_id, separation_fallback=step.get("fallback"))
 
-    def saved_key(job_id) -> int:
+    def key_to_render_in(job_id) -> int:
         """The key a video made now is in."""
-        return store.get(job_id).get("key", 0)
+        return key_of(store.get(job_id))
 
     def made_in(job_id, semitones: int) -> None:
         """Keep which key the karaoke's video is in: the saved one may have changed since it was rendered."""
@@ -140,7 +141,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
 
     def default_run(job_id, d, progress):
         doc = pipeline.run(d, store.cache_dir, progress, lock=store.lock, separator=separator,
-                           key=partial(saved_key, job_id), made_in=partial(made_in, job_id), **about_modal(job_id))
+                           key=partial(key_to_render_in, job_id), made_in=partial(made_in, job_id), **about_modal(job_id))
         store.update(job_id, review=doc["review"], changes=doc["changes"],
                      review_skipped=review.skipped(doc["changes"]))
         steps = (record.load(d) or {}).get("steps", [])
@@ -150,9 +151,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         if not all((d / stem).exists() for stem in STEMS):  # asked for after they were cleared
             default_rebuild(job_id, d, progress)
         doc = json.loads((d / "timing.json").read_text(encoding="utf-8"))
-        semitones = saved_key(job_id)
-        pipeline.render(d, doc, progress=progress, semitones=semitones)
-        made_in(job_id, semitones)
+        made_in(job_id, pipeline.render_in_key(d, doc, progress=progress, key=partial(key_to_render_in, job_id)))
 
     def default_rebuild(job_id, d, progress):
         step = pipeline.rebuild(d, store.cache_dir, progress, lock=store.lock, separator=separator,
@@ -164,7 +163,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                                        lock=store.lock, separator=separator,
                                        switched=lambda opts, semitones: store.update(
                                            job_id, options=opts.to_dict(), video_key=semitones),
-                                       key=partial(saved_key, job_id),
+                                       key=partial(key_to_render_in, job_id),
                                        **about_modal(job_id))
         note_fallback(job_id, made)
 
@@ -188,10 +187,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         """The video to upload as this version: the karaoke's own if it sounds like it, in the key `semitones`,
         and shows the timing as saved, or else one rendered for the upload, after making cleared tracks again."""
         guide_vocal = VERSIONS[name].guide_vocal
-        # a timing saved after the video was made: its re-render failed or was cancelled
-        behind = (d / "timing.json").stat().st_mtime > (d / "karaoke.mp4").stat().st_mtime
-        same_key = store.get(job_id).get("video_key", 0) == semitones
-        if not behind and same_key and pipeline.Options.load(d).guide_vocal == guide_vocal:
+        same_key = video_key_of(store.get(job_id)) == semitones
+        if not video_behind(d) and same_key and pipeline.Options.load(d).guide_vocal == guide_vocal:
             return d / "karaoke.mp4"
         if not all((d / stem).exists() for stem in STEMS):
             actions[REBUILD](job_id, d, progress)
@@ -202,7 +199,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             raise yt.UploadError(yt.NOT_SET_UP)
         made = (d / "karaoke.mp4").stat().st_mtime  # which making of the video this is
         asked = store.get(job_id)["upload_request"]
-        semitones = saved_key(job_id)  # one key for every version, whatever is pressed meanwhile
+        semitones = key_to_render_in(job_id)  # one key for every version, whatever is pressed meanwhile
         while asked["versions"]:
             version, *rest = asked["versions"]
             shutil.rmtree(d / FOR_UPLOAD, ignore_errors=True)  # left by a server that stopped
@@ -283,6 +280,12 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         except KeyError:
             raise HTTPException(404, "no such karaoke") from None
 
+    def video_behind(d: Path) -> bool:
+        """Whether there are timings the video does not show: saved after it was made, as when the re-render
+        of a save failed or was cancelled, or never made into one."""
+        doc, video = d / "timing.json", d / "karaoke.mp4"
+        return doc.exists() and (not video.exists() or doc.stat().st_mtime > video.stat().st_mtime)
+
     def public(job: dict, request: Request) -> dict:
         d = store.dir(job["id"])
         base = str(request.base_url).rstrip("/") + f"/jobs/{job['id']}"
@@ -308,8 +311,9 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         out["cancelling"] = bool(job.get("cancelling"))
         # jobs saved before an option existed report its default
         out["options"] = {**pipeline.Options().to_dict(), **(job.get("options") or {})}
-        out["key"] = job.get("key", 0)
-        out["video_key"] = job.get("video_key", 0)  # videos made before there were keys are in the original
+        out["key"] = key_of(job)
+        out["video_key"] = video_key_of(job)
+        out["video_behind"] = video_behind(d)
         out["files"] = {n: f"{base}/files/{n}" for n in FILES if (d / n).exists()}
         out["player"] = f"{base}/player" if (d / "timing.json").exists() else None
         return out
@@ -538,7 +542,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         d = store.dir(job_id)
         if not (d / "timing.json").exists() or not (d / "instrumental.wav").exists():
             raise HTTPException(409, "this karaoke has no timing to edit (did it fail before aligning, "
-                                     "or was its audio cleared? Opening the preview rebuilds it)")
+                                     "or was its audio cleared? Opening the sing-along player rebuilds it)")
         old = json.loads((d / "timing.json").read_text(encoding="utf-8"))
         try:
             realigned = isinstance(doc, dict) and bool(doc.pop("realigned", False))
@@ -665,7 +669,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         with store.lock:  # refused as a save would be
             d, _, doc = editable_timing(job_id, body.get("timing"))
             if not (d / "vocals.wav").exists():
-                raise HTTPException(409, "the vocals were cleared: opening the preview rebuilds them")
+                raise HTTPException(409, "the vocals were cleared: opening the sing-along player rebuilds them")
             if marked is not None:
                 count = len(timing.flat_words(doc["lines"]))
                 if not (isinstance(marked, list) and marked
@@ -838,7 +842,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         p = store.dir(job_id) / "vocals.wav"
         if not p.exists():
             raise HTTPException(404, "the vocals are not there: not separated yet, or cleared "
-                                     "(opening the preview rebuilds them)")
+                                     "(opening the sing-along player rebuilds them)")
         return {"peaks": media.outline(p)}
 
     @app.get("/jobs/{job_id}/player", response_class=HTMLResponse, dependencies=[Depends(auth)])
@@ -852,8 +856,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         opts = pipeline.Options.load(d)
         key = request.query_params.get("key", "")
         style = subtitles.Style(font=opts.font, highlight=opts.highlight, text=opts.text_color)
-        return web.player_html(job_id, subtitles.screen(doc, style, opts.break_bar), key, opts.model, job.get("key", 0),
-                               job.get("video_key", 0))
+        return web.player_html(job_id, subtitles.screen(doc, style, opts.break_bar), key, opts.model, key_of(job),
+                               video_key_of(job))
 
     @app.post("/jobs/{job_id}/cancel", dependencies=[Depends(auth)])
     def cancel_job(job_id: str, request: Request):

@@ -182,8 +182,7 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
     making.timed()
 
     with making.step("render"):
-        semitones = key()
-        render(job_dir, doc, opts, progress, semitones)
+        semitones = render_in_key(job_dir, doc, opts, progress, key)
     made_in(semitones)
     return doc
 
@@ -210,8 +209,7 @@ def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progres
         step.update(made)
         for image in job_dir.glob("background_*"):  # uploaded or stock
             _link(image, new / image.name)
-        semitones = key()
-        render(new, doc, opts, progress, semitones)
+        semitones = render_in_key(new, doc, opts, progress, key)
         with lock or nullcontext():
             for name in (*STEMS, STEM_KEY, "background.png", "karaoke.ass", "karaoke.mp4"):
                 if (new / name).exists():
@@ -376,6 +374,15 @@ def write_json(path: Path, content: dict) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(content, indent=1, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
+
+
+def render_in_key(job_dir: Path, doc: dict, opts: Options | None = None, progress: Progress = _silent,
+                  key: Callable[[], int] = lambda: 0) -> int:
+    """`render` in the key `key` gives when asked, now. Returns it: the one the video is in, whatever is
+    saved by the time it is done."""
+    semitones = key()
+    render(job_dir, doc, opts, progress, semitones)
+    return semitones
 
 
 def render(job_dir: Path, doc: dict, opts: Options | None = None, progress: Progress = _silent,

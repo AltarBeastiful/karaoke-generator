@@ -116,6 +116,9 @@ class App:
         self._hold(self.gate, progress)
         if self.render_error:
             raise RuntimeError(self.render_error)
+        if not (d / "vocals.wav").exists():  # cleared tracks are made again first
+            self._run(job_id, d, progress)
+        (d / "karaoke.mp4").write_bytes(b"mp4")
         self.store.update(job_id, video_key=self.store.get(job_id).get("key", 0))
 
     def start(self):

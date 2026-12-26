@@ -59,6 +59,16 @@ def _outcome(job: dict) -> dict:
     return {k: job.get(k) for k in ("status", "action", "error")}
 
 
+def key_of(job: dict) -> int:
+    """The key the karaoke is sung in, as job.json keeps it."""
+    return job.get("key", 0)
+
+
+def video_key_of(job: dict) -> int:
+    """The key the karaoke's video is in. Videos made before there were keys are in the original."""
+    return job.get("video_key", 0)
+
+
 def stem_keys(job_dir: Path) -> set[str]:
     """The cache entries the karaoke has had tracks from, or is being given them from."""
     keys = set()

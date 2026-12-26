@@ -1,4 +1,4 @@
-// The preview page: the video's picture with its lyrics, run-up bars and break bar, and an edit mode that
+// The player page: the video's picture with its lyrics, run-up bars and break bar, and an edit mode that
 // lists every line and moves word starts and ends.
 // the page carries its settings as JSON: URLs, what is on screen when (lines, their run-up bars, break bars),
 // the run-up bar's figures, fades, the gap between words
@@ -61,7 +61,7 @@ function audioPlayer(au) {
   };
 }
 
-// The sing-along player, of the preview: the instrumental and the vocals, each with its own loudness. Two audio
+// The sing-along player's sound: the instrumental and the vocals, each with its own loudness. Two audio
 // elements cannot be kept in step, so both tracks are decoded whole and started on the one clock of Web Audio.
 // It has the interface of audioPlayer() but for load(), which takes the two tracks. Its rate is always 1.
 // A pitch shifter on the two together gives it `key`, in semitones from the original song.
@@ -113,7 +113,7 @@ function trackPlayer() {
   const duration = () => buffers ? Math.max(...buffers.map(b => b.duration)) : 0;
   const position = () => sources.length ? Math.min(offset + Math.max(0, context.currentTime - startedAt), duration()) : offset;
 
-  function silence() {
+  function stopSources() {
     offset = position();
     for (const source of sources) {
       source.onended = null;
@@ -133,7 +133,7 @@ function trackPlayer() {
       return source;
     });
     sources[buffers[0].duration < duration() ? 1 : 0].onended = () => {  // the longer one: the song is over
-      silence();
+      stopSources();
       offset = duration();
       playing = false;
       emit('pause');
@@ -169,7 +169,7 @@ function trackPlayer() {
     get heard() { return sources.length ? Math.max(offset, position() - latency) : offset; },
     set time(t) {
       const sounding = sources.length;
-      silence();
+      stopSources();
       offset = Math.max(0, buffers ? Math.min(t, duration()) : t);
       if (sounding) start();
     },
@@ -189,7 +189,7 @@ function trackPlayer() {
     },
     pause() {
       if (!playing) return;
-      silence();
+      stopSources();
       playing = false;
       emit('pause');
     },
@@ -197,14 +197,14 @@ function trackPlayer() {
     // fetch the two tracks, keeping the place in the song and whether it is playing
     load(...tracks) {
       if (tracks.join() === urls.join()) return;
-      silence();
+      stopSources();
       urls = tracks;
       buffers = null;
       emit('emptied');
       fetchTracks();
     },
     get top() { return $('sing').getBoundingClientRect().top; },
-    set vocals(volume) { vocalGain.gain.value = volume; },  // 0 to 1
+    set vocalVolume(volume) { vocalGain.gain.value = volume; },  // 0 to 1
     get key() { return key; },
     set key(semitones) {
       key = semitones;
@@ -221,7 +221,7 @@ function trackPlayer() {
 // Edit mode plays with the only audio element: two, one per stem, cannot be kept in step, and putting them back
 // is heard as stutter. So it plays the two already mixed, and changes track to drop the vocals.
 const editPlayer = audioPlayer($('au'));
-const singPlayer = trackPlayer();  // the preview's
+const singPlayer = trackPlayer();  // the sing-along player's
 
 // The one in use, which the rest of the page talks to.
 let current = singPlayer;
@@ -267,7 +267,7 @@ let writing = Promise.resolve();  // the requests that store them, one at a time
 let saveSent = writing;           // done once the last save that changed the words' places had arrived
 let setWhileSaving = null;        // while a save is on its way: the marks set by hand since it was asked for
 let inRender = [];    // those the render under way was saved with, to take back if it fails
-let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental at full speed
+let vocals = true, speed = 1;  // edit mode's sound; the sing-along player has its own, at full speed
 let correction = 0.1;  // reaction time: a tap counts as this much earlier, in the listener's seconds
 let saving = false, rendering = false, renderFailed = false;
 // the key as the server has it, and the one the video is in
@@ -1904,17 +1904,20 @@ async function followRender(refused, before, forKey = false) {
   // by aligning or uploading started elsewhere: there was no render
   const noRender = uploaded || before?.action === 'align';
   const cancelled = job.status === 'cancelled' || !!before && !noRender && job.cancelled_at !== before.cancelled_at;
-  renderFailed = cancelled || job.status !== 'done';
+  const undone = cancelled || job.status !== 'done';
+  // Only a video that lacks the saved timings is something to save again: one asked for in another key is not.
+  // (A job that could not be asked about says nothing of its video: offer the save.)
+  renderFailed = undone && (job.video_behind ?? true);
   if (cancelled || !waited || uploaded) tabTitle();
-  else tabDone(renderFailed ? '✗ Render failed' : '✓ Video ready');
+  else tabDone(undone ? '✗ Render failed' : '✓ Video ready');
   const again = job.action === 'separate';  // new tracks, not just a new video
-  if (again && !renderFailed) {
+  if (again && !undone) {
     forgetWave();
     await refreshScreen().then(sound).catch(() => { stale = true; });
   }
-  if (again && renderFailed) {
+  if (again && undone) {
     say(cancelled ? 'Separating again was cancelled.' : 'Separating again failed: ' + job.error);
-  } else if (forKey && renderFailed) {  // nothing is waiting to be saved: it is asked for again where it was
+  } else if (undone && (forKey || !renderFailed)) {  // nothing is waiting to be saved: it is asked for again
     say(cancelled ? 'Making the video was cancelled.' : 'The video could not be made: ' + job.error);
   } else if (cancelled) {
     say('The render was cancelled. Your changes are kept: save to render them.');
@@ -2304,7 +2307,7 @@ $('seek').oninput = () => {
   player.time = +$('seek').value;
 };
 function setVocals(percent) {
-  singPlayer.vocals = percent / 100;
+  singPlayer.vocalVolume = percent / 100;
   $('vocal-percent').textContent = percent + '%';
 }
 try { $('vocal-volume').value = localStorage.getItem(VOCALS) ?? 0; } catch (e) {}  // storage may be turned off
@@ -2493,13 +2496,14 @@ function arrange() {
 docked.onchange = arrange;
 arrange();
 
-// with one of these focused in the preview, Enter and Space are left to it
-const pressable = target => ['toggle', 'preview-save', 'preview-discard'].includes(target.id) || !!target.closest?.('#info');
+// with one of these focused in the sing-along player, Enter and Space are left to it
+const PRESSABLE = ['toggle', 'preview-save', 'preview-discard', 'make-video', 'full-screen'];
+const pressable = target => PRESSABLE.includes(target.id) || !!target.closest?.('#info, #key');
 
 // capture, so the keys work and do not also seek when the audio control has focus
 addEventListener('keydown', e => {
   const marking = (e.key === 'w' || e.key === 'W') && !e.ctrlKey && !e.metaKey && !e.altKey;
-  if (!document.body.classList.contains('edit')) {  // the preview has these keys
+  if (!document.body.classList.contains('edit')) {  // the sing-along player has these keys
     if (marking && !e.repeat) markWord();
     if (!doc || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === ' ' && !pressable(e.target)) {
@@ -2507,7 +2511,7 @@ addEventListener('keydown', e => {
     } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.id !== 'vocal-volume') {
       skip(e.key === 'ArrowLeft' ? -SKIP : SKIP);
     // with nothing to check, Enter is left to what has the focus
-    } else if (e.key === 'Enter' && !pressable(e.target) && e.target.id !== 'full-screen' && !e.target.closest?.('#key') && words.some(toCheck)) {
+    } else if (e.key === 'Enter' && !pressable(e.target) && words.some(toCheck)) {
       if (!e.repeat) nextToCheck();
     } else {
       return;
@@ -2609,8 +2613,9 @@ async function rebuilt() {
       location.reload();
       return false;
     }
-    // separating again brings back tracks that were cleared, too
-    const bringing = job && (job.action === 'rebuild' || job.action === 'separate' && !job.files['instrumental.wav']);
+    // separating again brings back tracks that were cleared, too, and so does making the video
+    const bringing = job && (job.action === 'rebuild' ||
+      (job.action === 'separate' || job.action === 'render') && !job.files['instrumental.wav']);
     if (job && !bringing) break;
     if (job?.status === 'done') break;
     // a separation that fails leaves them cleared: the reload that "Try again" does rebuilds them

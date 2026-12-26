@@ -1,4 +1,4 @@
-"""The small HTML pages: the list of karaoke, the form for a new one, and an instant browser preview that can
+"""The small HTML pages: the list of karaoke, the form for a new one, and the sing-along player, which can
 also edit word timing (their HTML, CSS and script are in pages/ and player/; no build step)."""
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def _screen_css() -> str:
 
 def player_html(job_id: str, screen: dict, key: str = "", model: str = "", semitones: int = 0,
                 video_key: int = 0) -> str:
-    """The preview page of a job; `screen` is what the video shows and when (subtitles.screen), and `semitones`
+    """The sing-along player's page for a job; `screen` is what the video shows and when (subtitles.screen), and `semitones`
     the key the karaoke is sung in; `video_key` is the one its video is in."""
     q = ("?key=" + quote(key, safe="")) if key else ""
     # the tracks' address names their model: a browser must not play another model's from its cache
