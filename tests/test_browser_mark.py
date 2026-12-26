@@ -23,6 +23,7 @@ def playing_at(page, t):
             singPlayer.play();
             Object.defineProperty(singPlayer, 'paused', {configurable: true, get: () => false});
             Object.defineProperty(singPlayer, 'time', {configurable: true, get: () => t, set() {}});
+            Object.defineProperty(singPlayer, 'heard', {configurable: true, get: () => t});  // what is marked by
         }""", t)
         return
     page.wait_for_function("document.querySelector('#au').readyState > 0")
