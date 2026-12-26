@@ -111,3 +111,21 @@ Timing history:
 
 - Timing documents hold the song's lyrics: copies taken off the server stay out of git.
 - Saving ends "unsaved", so Pin changed cannot help with edits saved before it exists.
+
+## Follow-up: reviewing a realign (ticket 06)
+
+Added after the owner aligned a hand-fixed song again with no pins. All 23 hand-set ends were replaced and 5 moved starts moved back, with nothing saying so. 316 of the 322 starts reported as moved had shifted by 0.05 s or less, which buried the real changes. These points replace what is said above wherever they differ.
+
+35. As an editor, I want Align again to tell me first how many words I edited by hand are not pinned, saved or not, so that I do not lose work without knowing.
+36. As an editor, I want to choose **Pin them and align** (the default), **Align anyway** or **Cancel**, so that I can still see what aligning does without pins.
+37. As an editor, I want **Pin my edits**, the new name of Pin changed, to pin every word I ever moved by hand, saved or not.
+38. As an editor, I want a start or an end that a realign moves by 0.05 s or less to keep its previous time, so that only real differences are changes.
+39. As an editor, I want previous and next change to go through changed ends as well as starts, biggest first, saying how much each moved (as in "end +0.42 s"), so that I check what matters.
+
+Decisions:
+
+- A saved hand edit is known from the stored timing: an end set by hand carries "end_set", and the change record of each save lists the words a person gave another start. No new data is needed for edits saved already.
+- Words only pushed aside, or only moved by a re-time or a version switch, are still not hand edits.
+- With no unpinned hand edit, Align again runs at once, as now.
+- The 0.05 s rule is for Align again. A time kept this way must still leave the words in order.
+- The server's tests for aligning again cover the 0.05 s rule; the browser tests cover the warning, Pin my edits and the stepping.
