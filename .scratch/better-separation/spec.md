@@ -176,3 +176,11 @@ Word starts against hand-timed words, Duality → Resurrection vocals (same alig
 | The Rinn, Voices (metal) | 98.5% → 94.1% | 0 → 7 of 203 |
 
 Not measured: all 20 benchmark songs, and the time Resurrection takes on Modal. On the computer's processor it was slower than Duality (33 against 27 minutes for a 5 minute song).
+
+## Bringing Duality back
+
+Kept close on purpose (owner, 2026-12-26): it does better than Resurrection on some parts. Add it beside Resurrection rather than reverting 50efe3e, which would also remove Resurrection from karaoke made with it since:
+
+1. `karaoke/models.py`: put `"duality": Model("InstVoc Duality v2", "melband_roformer_instvox_duality_v2.ckpt")` back in `MODELS`, and take "duality" out of `RETIRED`.
+2. Put it back where 50efe3e took it out: `git show 50efe3e -- karaoke/pages karaoke/web.py karaoke/api.py README.md`.
+3. Deploy, so that the Modal function has the model (about 1.7 GB).
