@@ -33,18 +33,17 @@ __CSS__</style></head><body>
    <div class="buttons">
     <button id="tap" aria-keyshortcuts="S" disabled>Start word now <kbd aria-hidden="true">S</kbd></button>
     <button id="tap-line" aria-keyshortcuts="L" disabled>Start line now <kbd aria-hidden="true">L</kbd></button>
-    <button id="move-here" disabled>Move here</button>
+    <button id="move-here" title="Start the selected word at the playhead, exactly: no tap correction" disabled>Move word here</button>
     <button id="line-earlier" aria-keyshortcuts="Shift+ArrowLeft" disabled>Line earlier <kbd aria-hidden="true">Shift ←</kbd></button>
     <button id="line-later" aria-keyshortcuts="Shift+ArrowRight" disabled>Line later <kbd aria-hidden="true">Shift →</kbd></button>
    </div>
-   <label>Tap correction <input id="correction" type="number" min="0" step="0.05"> s</label>
   </section>
   <div id="sound"></div>
   <section id="checks" aria-labelledby="h-check">
    <h2 id="h-check">To check</h2>
    <span id="flags"></span>
    <div class="buttons">
-    <button id="mark-word" aria-keyshortcuts="W" disabled><span>Mark</span></button>
+    <button id="mark-word" aria-keyshortcuts="W" disabled><span>Mark</span> <kbd aria-hidden="true">W</kbd></button>
     <button id="next" aria-keyshortcuts="Enter" disabled>Next to check</button>
     <button id="pin" aria-keyshortcuts="P" disabled><span>Pin</span> <kbd aria-hidden="true">P</kbd></button>
     <button id="pin-changed" title="Pin every word you have moved by hand, saved or not" disabled>Pin my edits</button>
@@ -58,7 +57,7 @@ __CSS__</style></head><body>
      <li><b>A passage far off</b> (more than half a second): select its first word, press <b>S</b> as you hear it start, then <b>Align again</b>.</li>
      <li><b>Mark every word that is still off</b>, and only those: play the song and press <b>W</b> or <b>Mark</b> as you hear one, without stopping (paused, they mark or unmark the selected word). A word you do not mark never moves; a word you mark is moved even if it was right, so Shift-click a stretch only when all of it is off. Marks are kept with the karaoke: you can listen now and fix later.</li>
      <li>Press <b>Fix marked</b> and listen. Mark what is still off and press it <b>once more</b>. A third time seldom helps.</li>
-     <li><b>Still off, or not moved:</b> press <b>Enter</b> or <b>Next to check</b> to go through the marked and flagged words, and place each yourself with <b>Move here</b> or <b>S</b>.</li>
+     <li><b>Still off, or not moved:</b> press <b>Enter</b> or <b>Next to check</b> to go through the marked and flagged words, and place each yourself with <b>Move word here</b> or <b>S</b>.</li>
     </ol>
     <p>Dragging or nudging does not pin a word, so Align again may move it back. A line made worse can be switched back with the button on its left. Save when it sounds right.</p>
     <button popovertarget="fix-help" popovertargetaction="hide">Close</button>
@@ -93,15 +92,15 @@ __CSS__</style></head><body>
     data-rate="0.75" aria-pressed="false" title="Play at three quarters of the speed">75%</button><button data-rate="1" aria-pressed="true" title="Play at full speed">100%</button></span>
    <div class="edge" data-edge="start" role="group" aria-label="Start">
     <span class="name" aria-hidden="true">Start</span>
-    <button id="start-earlier" aria-label="Start earlier" title="Start the word 50 ms earlier (10 ms with Alt)" aria-keyshortcuts="Control+ArrowLeft Meta+ArrowLeft" disabled>◀</button>
+    <button id="start-earlier" aria-label="Start earlier" title="Start the word 50 ms earlier: Ctrl ← (10 ms with Alt)" aria-keyshortcuts="Control+ArrowLeft Meta+ArrowLeft" disabled>◀</button>
     <output id="start">–</output>
-    <button id="start-later" aria-label="Start later" title="Start the word 50 ms later (10 ms with Alt)" aria-keyshortcuts="Control+ArrowRight Meta+ArrowRight" disabled>▶</button>
+    <button id="start-later" aria-label="Start later" title="Start the word 50 ms later: Ctrl → (10 ms with Alt)" aria-keyshortcuts="Control+ArrowRight Meta+ArrowRight" disabled>▶</button>
    </div>
    <div class="edge" data-edge="end" role="group" aria-label="End">
     <span class="name" aria-hidden="true">End</span>
-    <button id="end-earlier" aria-label="End earlier" title="End the word 50 ms earlier (10 ms with Alt)" aria-keyshortcuts="Control+ArrowDown Meta+ArrowDown" disabled>◀</button>
+    <button id="end-earlier" aria-label="End earlier" title="End the word 50 ms earlier: Ctrl Shift ← (10 ms with Alt)" aria-keyshortcuts="Control+Shift+ArrowLeft Meta+Shift+ArrowLeft" disabled>◀</button>
     <output id="end">–</output>
-    <button id="end-later" aria-label="End later" title="End the word 50 ms later (10 ms with Alt)" aria-keyshortcuts="Control+ArrowUp Meta+ArrowUp" disabled>▶</button>
+    <button id="end-later" aria-label="End later" title="End the word 50 ms later: Ctrl Shift → (10 ms with Alt)" aria-keyshortcuts="Control+Shift+ArrowRight Meta+Shift+ArrowRight" disabled>▶</button>
    </div>
    <button id="follow" aria-label="Follow" aria-keyshortcuts="F" title="Follow the playhead (F)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 3v18M3 12h10M9 7l5 5-5 5"/></svg></button>
    <button id="zoom-out" aria-label="Zoom out">−</button>
@@ -129,7 +128,7 @@ __CSS__</style></head><body>
   <dt><kbd>← →</kbd></dt><dd>Go back or forward 2 s in the song</dd>
   <dt><kbd>Ctrl ← →</kbd></dt><dd>Start the selected word 50 ms earlier or later</dd>
   <dt><kbd>Shift ← →</kbd></dt><dd>Move its whole line 50 ms earlier or later</dd>
-  <dt><kbd>Ctrl ↑ ↓</kbd></dt><dd>End the selected word 50 ms later or earlier</dd>
+  <dt><kbd>Ctrl Shift ← →</kbd></dt><dd>End the selected word 50 ms earlier or later</dd>
   <dt><kbd>Alt</kbd></dt><dd>Held with an arrow or a ◀ ▶ button, makes the step 10 ms</dd>
   <dt><kbd>F</kbd></dt><dd>Bring the timeline and the lyrics to the playhead and follow it again</dd>
   <dt><kbd>P</kbd></dt><dd>Pin the selected word, so that aligning again keeps it, or unpin it</dd>
@@ -153,6 +152,8 @@ __CSS__</style></head><body>
  <p>After aligning again or fixing marked words, the timeline shows where the words were.</p>
  <label><input type="checkbox" data-row="mine"> Show the Mine row: just before that</label>
  <label><input type="checkbox" data-row="saved"> Show the Saved row: as last saved</label>
+ <label>Tap correction <input id="correction" type="number" min="0" step="0.05" aria-describedby="correction-help"> s</label>
+ <p id="correction-help">A tap with S or L counts this much earlier, to make up for your reaction time.</p>
  <form method="dialog"><button>Close</button></form>
 </dialog>
 <dialog id="lyrics" aria-labelledby="h-lyrics">

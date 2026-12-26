@@ -31,7 +31,7 @@ def test_marked_words_move_are_pinned_and_compared_and_the_rest_stay_marked(serv
     fix_button(page).click()
 
     expect(status(page)).to_contain_text("Fixed 1 of 2 marked words")
-    expect(status(page)).to_contain_text("use Move here on it, then Align again")
+    expect(status(page)).to_contain_text("use Move word here on it, then Align again")
     shows(page, "there", 4.70)
     shows(page, "friend", 5.50)
     expect(button(page, "Unpin")).to_have_count(0)
@@ -113,7 +113,7 @@ def test_when_no_marked_word_moves_nothing_changes(serve, page, ai):
     fix_button(page).click()
 
     expect(status(page)).to_contain_text("No marked word moved")
-    expect(status(page)).to_contain_text("Move here")
+    expect(status(page)).to_contain_text("Move word here")
     expect(marked(page)).to_have_text(["there"])
     expect(total(page)).to_have_text("No unsaved changes")
     expect(button(page, "Undo")).to_be_disabled()

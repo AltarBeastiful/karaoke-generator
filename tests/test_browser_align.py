@@ -64,7 +64,7 @@ def test_saving_the_result_stores_it_with_hand_set_ends_of_pinned_words(serve, p
     app = serve()
     edit(page, app)
     word(page, "there").click()
-    press(page, "Control+ArrowDown", 2)  # its end, set by hand and not saved
+    press(page, "Control+Shift+ArrowLeft", 2)  # its end, set by hand and not saved
     press(page, "p")
     align_again(page)
     save(page)
@@ -112,7 +112,7 @@ def test_editing_is_locked_while_it_runs_and_playback_is_not(serve, page):
     press(page, "l")
     press(page, "Control+ArrowRight")
     press(page, "Shift+ArrowRight")
-    press(page, "Control+ArrowUp")
+    press(page, "Control+Shift+ArrowRight")
     expect(selected(page)).to_have_text("there: 4.50 s")
     expect(page.locator("#end")).to_have_text("4.90")
     expect(button(page, "Replay line")).to_be_enabled()
@@ -149,14 +149,14 @@ def test_no_word_is_moved_far_while_it_runs(serve, page):
     app.aligner.gate.clear()
     align_button(page).click()
     expect(status(page)).to_contain_text("50 % Aligning…")
-    expect(button(page, "Move here")).to_be_disabled()
+    expect(button(page, "Move word here")).to_be_disabled()
     seek(page, 6.0)
     drag_block(page, "there", 1.0)  # it scrolls the timeline, as a drag on the background does
     expect(selected(page)).to_have_text("there: 4.50 s")
     expect(total(page)).to_have_text("No unsaved changes")
     app.aligner.gate.set()
     expect(status(page)).to_contain_text("Aligned again")
-    expect(button(page, "Move here")).to_be_enabled()
+    expect(button(page, "Move word here")).to_be_enabled()
 
 
 def test_cancel_gives_the_editor_back_as_it_was(serve, page):

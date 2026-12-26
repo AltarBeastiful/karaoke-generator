@@ -126,7 +126,7 @@ def test_unchanged_words_keep_pin_and_end(serve, page):
     edit(page, app)
     word(page, "there").click()
     press(page, "Control+ArrowRight")
-    press(page, "Control+ArrowDown")  # its end, set by hand
+    press(page, "Control+Shift+ArrowLeft")  # its end, set by hand
     press(page, "p")  # pinned at 4.55
     apply(page, "hello there", "well hello there")
     assert app.aligner.asked[-1][1] == {2: 4.55}
@@ -277,7 +277,7 @@ def test_a_revert_that_would_take_a_word_just_added_is_disabled(serve, page):
     page.on("pageerror", lambda e: errors.append(str(e)))
     aligned(serve, page)
     word(page, "friend").click()
-    press(page, "Control+ArrowDown", 5)
+    press(page, "Control+Shift+ArrowLeft", 5)
     press(page, "p")
     word(page, "sing").click()
     press(page, "Control+ArrowLeft", 18)
@@ -285,7 +285,7 @@ def test_a_revert_that_would_take_a_word_just_added_is_disabled(serve, page):
     save(page)
     word(page, "sing").click()
     press(page, "Control+ArrowRight", 10)
-    press(page, "Control+ArrowDown", 8)
+    press(page, "Control+Shift+ArrowLeft", 8)
     apply(page, "sing along", "oh sing along")
     assert not errors
     neighbour = page.locator("#changes li").filter(has_text="Too close to the new lyrics")

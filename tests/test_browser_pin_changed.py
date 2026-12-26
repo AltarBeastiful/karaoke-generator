@@ -82,7 +82,7 @@ def test_it_is_off_while_words_are_re_timed(serve, page):
 def test_a_word_it_pins_loses_its_mark(serve, page):
     edit(page, serve())
     word(page, "there").click()
-    press(page, "Control+ArrowDown")  # an end set by hand leaves no mark behind by itself
+    press(page, "Control+Shift+ArrowLeft")  # an end set by hand leaves no mark behind by itself
     page.evaluate("au.pause()")
     press(page, "w")
     expect(word(page, "there")).to_have_attribute("aria-description", "marked, unsaved change")

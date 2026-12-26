@@ -2238,7 +2238,7 @@ function takeFix(result, reloaded) {
   }
   for (const w of moved) w.marked = false;
   const n = unfixed.length;
-  const left = `use Move here on ${n > 1 ? 'each' : 'it'}, then Align again`;
+  const left = `use Move word here on ${n > 1 ? 'each' : 'it'}, then Align again`;
   const plural = k => `${k} marked word${k > 1 ? 's' : ''}`;
   if (!fixed) say(`No marked word moved: ${left}. Nothing was changed.`);
   else if (!n) say(`Fixed ${plural(fixed)}. Check the result, then save.`);
@@ -2774,8 +2774,6 @@ addEventListener('keydown', e => {
     e.preventDefault();
     return;
   }
-  // in the correction field the arrows and Ctrl+Z edit its text
-  if (e.target === $('correction') && e.key !== ' ' && e.key !== 'Enter') return;
   // with Ctrl or ⌘ the arrows change the selected word's times, as they do with Alt or Shift
   const command = e.ctrlKey || e.metaKey;
   if (command && e.key.toLowerCase() === 'z' && !e.shiftKey) {
@@ -2785,10 +2783,9 @@ addEventListener('keydown', e => {
   } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     const by = e.key === 'ArrowLeft' ? -1 : 1;
     if (!command && !e.altKey && !e.shiftKey) skip(by * SKIP);
-    else if (selected) nudge(e.shiftKey ? lines[selected.line] : [selected], by, step(e));
-  } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-    if (!selected || !command && !e.altKey) return;  // the arrows alone scroll the list
-    nudgeEnd(e.key === 'ArrowUp' ? 1 : -1, step(e));
+    else if (!selected) return;
+    else if (command && e.shiftKey) nudgeEnd(by, step(e));
+    else nudge(e.shiftKey ? lines[selected.line] : [selected], by, step(e));
   } else if (e.key === ' ') {
     if (!e.repeat) playPause();  // a held key is one press
   } else if (e.key === 's' || e.key === 'S') {

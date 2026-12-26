@@ -160,7 +160,7 @@ The aligner is a speech model applied to singing. On the test song every word wa
 
 The **?** beside **Alignment** on the page says the same:
 
-1. A passage far off (more than half a second): place its first word with **S** or **Move here**, then **Align again**.
+1. A passage far off (more than half a second): place its first word with **S** or **Move word here**, then **Align again**.
 2. Mark every word that is still off, and only those: play the song and press `W` or **Mark** as you hear one, without stopping. A word you do not mark never moves; a word you mark is moved even if it was right.
 3. Press **Fix marked**, listen, mark what is still off and press it once more. A third time seldom helps.
 4. A word still off, or that did not move: place it yourself.
