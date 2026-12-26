@@ -125,6 +125,22 @@ function remember(changes, clears = true) {
   history.push(Object.assign(changes.map(([w, before]) => [w, before, !differs(w, {...w.data, ...before})]),
                              {unmarked: dealtWith}));
 }
+// Note on the edit just remembered the words a person placed with it, as against those it pushed aside: per word,
+// each of its times that the edit set.
+function placedByHand(placed) {
+  const action = history.at(-1);
+  action.byHand = new Map(action.filter(([w]) => placed.includes(w)).map(([w, before]) => [w, {
+    start: w.data.start !== before.start ? w.data.start : undefined,
+    end: 'end' in before && w.data.end !== before.end ? w.data.end : undefined}]));
+}
+// What Pin changed pins: the words not pinned that are still where a person put them, and not as saved there. A
+// re-time or a switch of version that has moved a word since leaves it out. An end set by hand does not count on a
+// word pushed since, whose start is made up.
+const toPin = () => words.filter(w => !isPinned(w) && history.some(action => {
+  const at = action.byHand?.get(w);
+  return at && (at.start === w.data.start && at.start !== w.saved?.start
+    || at.end === w.data.end && at.end !== savedEnd(w) && !w.data.flags?.includes('pushed'));
+}));
 // undo: put back a word's fields as they were before an edit
 function restore(w, fields) {
   Object.assign(w.data, fields);
@@ -448,7 +464,7 @@ function entries() {
   }
   const acted = action => action.map(([w]) => w).filter(w => !(action.switched && switches.get(w).home.has(w)));
   history.forEach((action, k) => {
-    if (action.was && !changedLyrics(action)) return;
+    if (action.apart || action.was && !changedLyrics(action)) return;
     const [first, ...rest] = acted(action).filter(w => entryOf.has(w) && k >= (since.get(w) ?? 0));
     for (const w of rest) {
       const entry = entryOf.get(first), other = entryOf.get(w);
@@ -612,6 +628,7 @@ const NOTHING = {
   ...Object.fromEntries(['tap', 'tap-line', 'move-here', 'mark-word', 'pin', 'line-earlier', 'line-later', 'replay',
     'start-earlier', 'start-later', 'end-earlier', 'end-later'].map(id => [id, 'Select a word first'])),
   next: 'Nothing left to check',
+  'pin-changed': 'No word moved by hand to pin',
   fix: 'Mark a word first',
   save: 'Nothing to save', 'preview-save': 'Nothing to save',
   discard: 'No unsaved changes', 'preview-discard': 'No unsaved changes',
@@ -637,6 +654,7 @@ function showWaiting(n) {
     [['tap', 'tap-line', 'move-here', 'pin', 'line-earlier', 'line-later',
       'start-earlier', 'start-later', 'end-earlier', 'end-later'], word],
     [['mark-word'], aligning && !!(selected || !au.paused)],
+    [['pin-changed'], aligning && !!toPin().length],
   ]) {
     for (const id of ids) if (waits) waiting.add(id);
   }
@@ -736,6 +754,7 @@ function show() {
   const pinned = !!selected && isPinned(selected);
   $('pin').firstElementChild.textContent = pinned ? 'Unpin' : 'Pin';
   $('pin').disabled = aligning || !selected;
+  $('pin-changed').disabled = aligning || !toPin().length;
   showMarkButton();
   $('next').disabled = !left;
   $('undo').disabled = aligning || !history.length || undoWaits();
@@ -1146,11 +1165,12 @@ function scrollDrag(now) {
 
 // the whole drag is one edit
 function dropWord(cancelled) {
-  const {changes} = drag;
+  const {changes, group} = drag;
   drag = null;
   if (cancelled) undoChanges(changes);
   else if (changes.length) {
     remember(changes);
+    placedByHand(group);
     replay(false);
   }
   show();
@@ -1252,6 +1272,7 @@ function drop(cancelled, x) {
   if (cancelled) group.forEach((o, k) => restore(o, before[k]));
   else if (value !== from) {
     remember(group.map((o, k) => [o, before[k]]));
+    placedByHand(group);
     replay(false);
   } else if (!moved) {
     seekAt(x);
@@ -1307,6 +1328,16 @@ function pin() {
   if (isPinned(selected)) selected.data.checked = undefined;
   else markChecked(selected);
   remember([[selected, before]]);
+  show();
+}
+
+function pinChanged() {
+  const pinning = toPin();
+  if (!pinning.length || aligning || drag) return;
+  const changes = pinning.map(w => [w, editable(w)]);
+  pinning.forEach(markChecked);
+  remember(changes);
+  history.at(-1).apart = true;  // one step to undo, but the words have not changed together: see entries
   show();
 }
 
@@ -1432,6 +1463,7 @@ function nudge(group, direction, step) {
   }
   unflag(group[0]);
   remember(changes);
+  placedByHand(group);
   anchor = 'start';
   follow = false;  // on the word, which the replay is about to leave behind
   show();
@@ -1448,6 +1480,7 @@ function nudgeEnd(direction, step) {
   Object.assign(w.data, {end, end_set: true});
   unflag(w);
   remember([[w, before]]);
+  placedByHand([w]);
   anchor = 'end';
   follow = false;
   show();
@@ -1490,6 +1523,7 @@ function tap() {
   if (!selected || au.paused || aligning) return;
   const w = selected;
   remember(startAt(w, tapped()));
+  placedByHand([w]);
   selected = words[w.i + 1] || w;
   show();
 }
@@ -1499,6 +1533,7 @@ function tapLine() {
   if (!selected || au.paused || aligning) return;
   const line = lines[selected.line];
   remember(startAt(line[0], tapped()));
+  placedByHand([line[0]]);
   selected = (lines[selected.line + 1] || line)[0];
   show();
 }
@@ -1507,6 +1542,7 @@ function tapLine() {
 function moveHere() {
   if (!selected || drag || aligning) return;
   remember(startAt(selected, au.currentTime));
+  placedByHand([selected]);
   anchor = 'start';
   follow = false;
   show();
@@ -2142,6 +2178,7 @@ $('prev-change').onclick = () => stepChange(-1);
 $('next-change').onclick = () => stepChange(1);
 $('replay').onclick = () => replay();
 $('pin').onclick = pin;
+$('pin-changed').onclick = pinChanged;
 $('undo').onclick = undo;
 $('save').onclick = $('preview-save').onclick = save;
 $('discard').onclick = $('preview-discard').onclick = discard;
@@ -2160,6 +2197,7 @@ const marked = id => {
   return [button, home];
 };
 const homes = DOCK.map(marked), tucked = TUCKED.map(marked);
+const pinChangedButton = marked('pin-changed');  // there too: the bottom of the screen has no room for it
 const gear = marked('settings');  // which a phone keeps with Align again: the tools have no room for it
 const helpButton = marked('fix-help-button');  // there too, as a phone shows no heading for it to be beside
 // what a re-time did: a phone puts the summary by Align again, and keeps the buttons with the count, to stay at
@@ -2170,14 +2208,14 @@ function arrange() {
   if (docked.matches) {
     $('actions').append(...homes.map(([button]) => button));
     $('sound').append(...tucked.map(([control]) => control));
-    $('aligner').querySelector('.buttons').append(gear[0], helpButton[0]);
+    $('aligner').querySelector('.buttons').append(pinChangedButton[0], gear[0], helpButton[0]);
     $('aligner').append(summary[0]);
     $('count').after(stepper[0]);
     $('tools').append($('timeline'));  // to stay at the top with them
     $('lines').before($('aligner'));  // above the lyrics and scrolling with them: the top has no room for it
   } else {
     $('unsaved').before($('aligner'));
-    for (const [control, home] of [...homes, ...tucked, gear, helpButton, summary, stepper]) home.after(control);
+    for (const [control, home] of [...homes, ...tucked, pinChangedButton, gear, helpButton, summary, stepper]) home.after(control);
     $('main').prepend($('timeline'));
   }
   if (!document.body.classList.contains('edit')) $('under').prepend($('mark-word'), $('next'));
