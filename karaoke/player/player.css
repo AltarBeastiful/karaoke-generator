@@ -277,7 +277,7 @@ max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/
   /* on a phone the aligner has no heading: its ? joins the row of the buttons */
   #aligner h2{display:none} #aligner .buttons #fix-help-button{width:32px;min-width:32px;font-size:16px}
   #aligner .buttons{display:flex;justify-content:center;gap:6px;margin-bottom:8px}
-  #aligner button{min-height:44px;min-width:44px}
+  #aligner button{min-height:44px;min-width:44px;padding:6px 2px}
   #align-hint,#summary{margin:0 0 8px;text-align:center}
   /* Previous and Next change: arrows beside the count, to cost the timeline and the lyrics no room */
   #tools #stepper{display:flex;gap:6px;margin:0 0 0 auto} #stepper button{padding:0}
@@ -298,6 +298,7 @@ max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/
   #flags .long{display:none}
   #actions button{font-size:9.5px;padding:2px 0} #actions #play{font-size:15px;border-color:#fff}
   #actions #mark-word,#actions #next{font-size:13px}
+  #aligner .buttons{gap:3px} #aligner button{padding:0;font-size:11px}  /* or a word spills over its neighbour */
  }
  /* held sideways, the preview's bar fits beside its button */
  @media (min-width:600px){ #pending{top:8px;right:130px} #as-saved{width:auto} }

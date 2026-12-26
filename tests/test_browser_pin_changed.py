@@ -109,6 +109,9 @@ def test_on_a_phone_it_is_with_align_again_and_not_at_the_bottom(serve, phone):
         pin, align = pin_changed(phone).bounding_box(), align_button(phone).bounding_box()
         assert abs(pin["y"] - align["y"]) < 1 and pin["height"] >= 44
         assert pin["x"] + pin["width"] <= width
+        spilling = phone.evaluate("""[...document.querySelectorAll('#aligner .buttons button')]
+            .filter(b => b.scrollWidth > b.clientWidth).map(b => b.textContent)""")
+        assert spilling == []  # over its neighbour, which then cannot be pressed
         help_button = phone.get_by_role("button", name="How to fix a song").bounding_box()
         assert help_button["x"] + help_button["width"] <= width
     expect(phone.locator("#actions").get_by_role("button", name="Pin changed")).to_have_count(0)
