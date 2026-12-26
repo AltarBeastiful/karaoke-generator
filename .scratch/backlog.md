@@ -8,14 +8,10 @@ Sizes are relative (S, M, L). Items without a spec need one before they are buil
 
 | # | Item | Size | Needs | Status |
 |---|---|---|---|---|
-| 2 | [Sing-along player](sing-along-player/spec.md): play in the browser with a vocal volume slider | M | nothing | ready-for-agent |
-| 3 | [Transpose](sing-along-player/spec.md): change key in that player and in the rendered video | M | 2 | ready-for-agent |
 | 4 | Backing vocals on or off (a model that splits lead from backing; try models first) | L | nothing | needs-triage |
 | 6 | Duet parts in two colours | M | nothing | needs-triage |
 
-The numbers are those of the 2026-12-25 review; 1 is done and 5 is deferred below.
-
-- **2 and 3:** one spec for both, since both change how audio is played.
+The numbers are those of the 2026-12-25 review; 1, 2 and 3 are done and 5 is deferred below.
 
 ## Deferred
 
@@ -28,6 +24,7 @@ The numbers are those of the 2026-12-25 review; 1 is done and 5 is deferred belo
 ## Waiting on the owner
 
 - Real-song checks: [Align again on a badly aligned song](editor-realign/issues/09-try-on-a-badly-aligned-song.md), [long held notes](video-style/issues/01-held-words.md), marking words while listening on a phone.
+- [Sing-along player](sing-along-player/spec.md) on a real phone: how the shifted audio sounds, smooth playback, lyrics in time, full screen and the screen staying on.
 - [AI review on the server](karaoke-library/issues/01-ai-review-on-server.md): the hand check is still unticked.
 - Decide: if a Modal call fails, should the server separate with Fast instead of High quality on its own processor?
 
@@ -35,6 +32,7 @@ The numbers are those of the 2026-12-25 review; 1 is done and 5 is deferred belo
 
 | Feature | Spec | Status |
 |---|---|---|
+| Sing-along player and key change | [sing-along-player](sing-along-player/spec.md) | resolved |
 | Break bar, smooth fill | [break-bar](break-bar/spec.md) (step 1) | resolved |
 | Beat grid and beat-synced countdown | [beat-countdown](beat-countdown/spec.md) | wontfix |
 | Break bar in musical bars | [break-bar](break-bar/spec.md) (step 2) | wontfix |

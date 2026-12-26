@@ -4,10 +4,14 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Instrumental and guide vocal are shifted and the length is unchanged
-- [ ] Key 0 renders as before
-- [ ] Any later render uses the saved key
-- [ ] An upload reuses the existing video only if its key and vocal level both match
-- [ ] Upload titles are as before
+- [x] Instrumental and guide vocal are shifted and the length is unchanged
+- [x] Key 0 renders as before
+- [x] Any later render uses the saved key
+- [x] An upload reuses the existing video only if its key and vocal level both match
+- [x] Upload titles are as before
+
+## Answer
+
+**Make video in this key** re-renders with ffmpeg's `rubberband`; the video records its key. Checked with test tones, not by ear.

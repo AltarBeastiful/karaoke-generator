@@ -400,3 +400,10 @@ def test_a_save_records_which_starts_aligning_replaced(client):
     doc = save(client, job_id, doc)
     saved = save(client, job_id, aligned(client, job_id, doc))
     assert saved["changes"][-1]["replaced"] == [1]
+
+
+def test_the_key_is_kept_through_aligning_again(client):
+    job_id, doc = made(client)
+    assert client.put(f"/jobs/{job_id}/key", json={"key": 3}).status_code == 204
+    aligned(client, job_id, doc)
+    assert client.get(f"/jobs/{job_id}").json()["key"] == 3

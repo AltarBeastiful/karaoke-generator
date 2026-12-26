@@ -4,8 +4,12 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Full screen keeps the lyrics and controls usable, and can be left
-- [ ] The screen is kept awake while playing and released when paused
-- [ ] Where the browser cannot do either, the player works as before
+- [x] Full screen keeps the lyrics and controls usable, and can be left
+- [x] The screen is kept awake while playing and released when paused
+- [x] Where the browser cannot do either, the player works as before
+
+## Answer
+
+Full screen button and screen wake lock. The wake lock is stubbed in tests; neither was tried on a phone.

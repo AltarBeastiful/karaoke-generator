@@ -40,13 +40,17 @@ class Render:
     """In place of ffmpeg. Set `fail` to the guide vocal of the render that should fail."""
 
     fail = None
+    during = None  # called while a video is being rendered
 
-    def __call__(self, d, background, ass, instrumental, vocals, out, duration, guide_vocal=0.0, report=None, **k):
+    def __call__(self, d, background, ass, instrumental, vocals, out, duration, guide_vocal=0.0, report=None,
+                 semitones=0, **k):
+        if self.during:
+            self.during()
         if self.fail == guide_vocal:
             raise RuntimeError("render boom")
         level = sf.read(d / instrumental)[0][0, 0] + guide_vocal * sf.read(d / vocals)[0][0, 0]
         (d / out).write_text(json.dumps({"level": round(float(level), 2), "size": (d / background).read_text(),
-                                         "lyrics": (d / ass).read_text(encoding="utf-8")}))
+                                         "semitones": semitones, "lyrics": (d / ass).read_text(encoding="utf-8")}))
 
 
 @pytest.fixture

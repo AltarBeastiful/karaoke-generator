@@ -4,7 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Preview and Edit timing behave as before
-- [ ] The existing browser tests pass
+- [x] Preview and Edit timing behave as before
+- [x] The existing browser tests pass
+
+## Answer
+
+The page talks to one `player` object, so the sing-along player can swap the audio element for its own.

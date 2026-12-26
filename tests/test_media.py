@@ -1,10 +1,13 @@
 import shutil
 import subprocess
 
+import numpy as np
 import pytest
 import soundfile as sf
 
 from karaoke import media, subtitles
+
+from .conftest import make_doc
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
 
@@ -159,3 +162,43 @@ def test_run_up_is_as_tall_as_karafuns_next_to_the_capitals(tmp_path, doc, rest)
     # KaraFun: an 80 px block beside 76 px capitals
     assert len(bar) / len(capital) == pytest.approx(80 / 76, abs=0.06)
     assert abs((bar.min() + bar.max()) - (capital.min() + capital.max())) <= 8  # level with them
+
+
+def _sound_of_a_video(tmp_path, **kwargs):
+    """The sound of a 6 s video of a 440 Hz instrumental and a 660 Hz guide vocal, both from 1 s on."""
+    sr = 44100
+    t = np.arange(6 * sr) / sr
+    for name, hz in (("instrumental.wav", 440), ("vocals.wav", 660)):
+        sf.write(tmp_path / name, np.stack([0.3 * np.sin(2 * np.pi * hz * t) * (t >= 1)] * 2, axis=1), sr)
+    media.make_background(tmp_path / "bg.png", (320, 180))
+    (tmp_path / "k.ass").write_text(subtitles.build_ass(make_doc()))
+    media.render_video(tmp_path, "bg.png", "k.ass", "instrumental.wav", "vocals.wav", "out.mp4", 6.0,
+                       preset="ultrafast", **kwargs)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(tmp_path / "out.mp4"), str(tmp_path / "out.wav")],
+                   check=True)
+    return sf.read(tmp_path / "out.wav")[0][:, 0], sr
+
+
+def _levels(sound, sr, *frequencies):
+    """How loud each frequency is in the sound from 2 s to 4 s."""
+    part = sound[2 * sr:4 * sr]
+    spectrum = np.abs(np.fft.rfft(part * np.hanning(len(part)))) * 4 / len(part)
+    return [spectrum[round(hz * 2) - 3:round(hz * 2) + 4].max() for hz in frequencies]
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("semitones, guide_vocal", [(2, 1.0), (-6, 1.0), (6, 0.0)])
+def test_a_video_in_another_key_has_both_tracks_shifted_and_is_as_long(tmp_path, semitones, guide_vocal):
+    sound, sr = _sound_of_a_video(tmp_path, semitones=semitones, guide_vocal=guide_vocal)
+    up = 2 ** (semitones / 12)
+    instrumental, vocals, *left = _levels(sound, sr, 440 * up, 660 * up, 440, 660)
+    assert instrumental > 0.15 and (vocals > 0.15) == bool(guide_vocal) and max(left) < 0.03
+    assert abs(media.probe_duration(tmp_path / "out.mp4") - 6.0) < 0.1
+    assert abs(np.flatnonzero(np.abs(sound) > 0.1)[0] / sr - 1.0) < 0.05  # and as early
+
+
+@needs_ffmpeg
+def test_key_0_renders_as_before(tmp_path):
+    before, _ = _sound_of_a_video(tmp_path, guide_vocal=1.0)
+    after, _ = _sound_of_a_video(tmp_path, guide_vocal=1.0, semitones=0)
+    assert np.array_equal(before, after)

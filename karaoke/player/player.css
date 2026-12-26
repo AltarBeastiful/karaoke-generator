@@ -76,10 +76,11 @@
  content:'✕' / '';font:900 11px/1 system-ui;color:#ffb020;-webkit-text-fill-color:#ffb020;pointer-events:none}
  .block.x{background:#ffb02059;border-color:#ffb020}
  /* under the video: Mark and Next to check, and what was last marked. In edit mode the buttons are elsewhere. */
- body:not(.edit){box-sizing:border-box;padding-bottom:70px}  /* clear of the audio control */
+ body:not(.edit){box-sizing:border-box;padding-bottom:70px}  /* clear of the player's controls */
  #under{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 8px;margin-top:8px}
  #under button{min-width:9em;justify-content:center;min-height:44px;font-size:16px}
  #told{font:600 14px system-ui;min-height:18px;width:100%;text-align:center}
+ #under [hidden],.edit #make-video{display:none}
  .edit #under{margin:0} .edit #told{width:auto;position:fixed;left:50%;bottom:80px;transform:translateX(-50%);z-index:3;
  pointer-events:none;background:#1a1030;border:1px solid #ffb020;border-radius:6px;padding:6px 12px;white-space:nowrap}
  .edit #told:empty{display:none}
@@ -235,6 +236,28 @@ max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/
  .l .fill{background-image:linear-gradient(90deg,var(--hi) var(--fill,0%),var(--tx) var(--fill,0%))}
  .line button[aria-pressed=true]{background:#4a3a6e;border-color:#fff}
  audio{z-index:2}
+ /* the sing-along player's controls, where edit mode has the audio control */
+ body:not(.edit) audio,.edit #sing{display:none}
+ #sing{position:fixed;bottom:12px;left:10%;width:80%;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+ #sing[inert]{opacity:.4}
+ #sing-play{min-width:5.5em;min-height:44px;font-size:16px}
+ #sing input{height:44px;margin:0;accent-color:var(--hi);cursor:pointer}
+ #seek{flex:1;min-width:0}
+ #sing-time{font:600 14px system-ui;font-variant-numeric:tabular-nums}
+ #sing label{display:flex;align-items:center;gap:8px;font:600 14px system-ui}
+ #vocal-volume{width:140px} #vocal-percent{min-width:2.8em}
+ #sing-sound{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px}
+ #key{display:flex;gap:4px} #key button{min-width:44px;min-height:44px;font-size:18px}
+ #key-reset{min-width:5.5em;font-variant-numeric:tabular-nums}
+ #key-reset:disabled{opacity:.7}  /* at the original it is read more than pressed */
+ #full-screen{width:44px;height:44px;padding:0} #full-screen svg{display:block}
+ #full-screen[hidden]{display:none}
+ /* too narrow for one row: the vocals and the key get their own */
+ @media (max-width:1099px){ #sing-sound{width:100%;justify-content:center} body:not(.edit){padding-bottom:112px} }
+ /* and then one each, with Full screen beside the vocals */
+ @media (max-width:599px){ #sing{left:8px;width:calc(100% - 16px);bottom:8px} #sing label{flex:1 1 calc(100% - 60px)} #vocal-volume{flex:1;min-width:0}
+  #key{order:1}
+  body:not(.edit){padding-bottom:160px} }
  #tools [aria-pressed=true]{border-color:var(--hi)}
  #correction{font:inherit;padding:5px 6px;width:5em} #tap,#tap-line,#mark-word{touch-action:none}
  /* a phone: the tools stay at the top, and the buttons are large and stay under the thumbs, above the audio

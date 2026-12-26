@@ -4,12 +4,16 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The list's **Preview** button reads **Sing**
-- [ ] The vocal volume starts at 0 and is remembered on the device for all songs
-- [ ] It does not change the video's guide vocal
-- [ ] Marking words while listening, and the other shortcuts of the preview, still work
-- [ ] Edit timing plays as before
-- [ ] With test tones as tracks, a browser test measures that the slider changes what is heard
-- [ ] Fits a phone
+- [x] The list's **Preview** button reads **Sing**
+- [x] The vocal volume starts at 0 and is remembered on the device for all songs
+- [x] It does not change the video's guide vocal
+- [x] Marking words while listening, and the other shortcuts of the preview, still work
+- [x] Edit timing plays as before
+- [x] With test tones as tracks, a browser test measures that the slider changes what is heard
+- [x] Fits a phone
+
+## Answer
+
+The sing-along player mixes the two tracks itself (Web Audio), with a remembered vocal volume. Tested with tones; not tried on a phone.

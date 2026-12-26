@@ -1,4 +1,4 @@
-// The preview page: the video's picture with its lyrics, run-up bars and break bar, and an edit mode that
+// The player page: the video's picture with its lyrics, run-up bars and break bar, and an edit mode that
 // lists every line and moves word starts and ends.
 // the page carries its settings as JSON: URLs, what is on screen when (lines, their run-up bars, break bars),
 // the run-up bar's figures, fades, the gap between words
@@ -18,6 +18,8 @@ const HEARD = 0.5;  // a mark made while the song plays is of the word sung this
 const CORRECTION = 'karaoke.correction';  // where the browser keeps the value set on the page
 const WAVE = 'karaoke.wave';  // and whether the sound wave is hidden
 const HIDDEN_ROWS = 'karaoke.hidden-rows';  // and which versions the timeline is not to show
+const VOCALS = 'karaoke.vocals';  // and how loud the vocals are in the sing-along player, 0 to 100, for every song
+const KEYS = 6;     // the key goes this many semitones down or up from the original
 // the earlier versions a re-time's result is compared with, in the order their rows go down the timeline
 const EARLIER = {mine: 'Mine', saved: 'Saved'};
 // and all those a line can be switched between, in the order its button goes through them
@@ -29,9 +31,224 @@ const docked = matchMedia('(max-width:700px),(pointer:coarse)');
 const DOCK = ['play', 'tap', 'tap-line', 'move-here', 'line-earlier', 'line-later', 'replay', 'pin', 'undo', 'save', 'mark-word', 'next', 'status'];
 // and those of the panel and the timeline that a phone keeps among its tools
 const TUCKED = ['vocals', 'wave-switch', 'speeds'];
-// The only player. Two, one per stem, cannot be kept in step: putting them back is heard as
-// stutter. So edit mode plays the two already mixed, and changes track to drop the vocals.
-const au = $('au');
+
+// What the lyrics, the timeline and the keys know of whatever plays the song, so that another player can take
+// its place: time (seconds, settable), heard (the time of what is coming out of the speaker, which the lyrics are
+// drawn at), paused, rate (settable), play(), pause(), on(event, listener) for
+// 'play', 'pause' and 'emptied', load(url), and top, where its control starts on the screen.
+function audioPlayer(au) {
+  au.preservesPitch = true;
+  const play = () => { au.play().catch(() => {}); };  // refused or cut short, it stays paused
+  return {
+    get time() { return au.currentTime; },
+    set time(t) { au.currentTime = t; },
+    get heard() { return au.currentTime; },
+    get paused() { return au.paused; },
+    get rate() { return au.playbackRate; },
+    set rate(r) { au.playbackRate = au.defaultPlaybackRate = r; },
+    play,
+    pause: () => au.pause(),
+    on: (event, listener) => au.addEventListener(event, listener),
+    // put the track in the player, keeping the place in the song and whether it is playing
+    load(url) {
+      if (au.getAttribute('src') === url) return;
+      const t = au.currentTime, playing = !au.paused;
+      au.src = url;
+      au.currentTime = t;
+      if (playing) play();
+    },
+    get top() { return au.getBoundingClientRect().top; },
+  };
+}
+
+// The sing-along player's sound: the instrumental and the vocals, each with its own loudness. Two audio
+// elements cannot be kept in step, so both tracks are decoded whole and started on the one clock of Web Audio.
+// It has the interface of audioPlayer() but for load(), which takes the two tracks. Its rate is always 1.
+// A pitch shifter on the two together gives it `key`, in semitones from the original song.
+function trackPlayer() {
+  const context = new AudioContext();
+  // sources -> mix -> pitch shifter -> output -> speakers; the vocals go through their own gain first. `output`
+  // is what is heard.
+  const mix = context.createGain(), vocalGain = context.createGain(), output = context.createGain();
+  vocalGain.connect(mix);
+  mix.connect(output);
+  output.connect(context.destination);
+  // on an iPhone, Web Audio is otherwise silenced by the ringer switch
+  if (navigator.audioSession) navigator.audioSession.type = 'playback';
+  let shifter = null;  // once it is in the graph
+  let latency = 0;     // and how many seconds later than without it the sound then comes out
+  let key = 0;
+  const shift = () => shifter?.schedule({active: true, semitones: key});
+  // Put the pitch shifter between mix and output, to stay there at every key, so that the lyrics are always as
+  // late as the sound. Where it cannot run (a page neither HTTPS nor localhost has no audio worklets) the song
+  // still plays, in its own key.
+  async function addShifter() {
+    const {default: SignalsmithStretch} = await import('../../signalsmith-stretch.mjs');
+    const node = await SignalsmithStretch(context, {numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2]});
+    const delay = await node.latency();
+    // silence that is always there: without an input the shifter would not let out the last of the sound
+    const silence = context.createConstantSource();
+    silence.offset.value = 0;
+    silence.connect(mix);
+    silence.start();
+    mix.disconnect(output);
+    mix.connect(node);
+    node.connect(output);
+    shifter = node;
+    latency = delay;
+    shift();
+  }
+  const shifting = addShifter().catch(e => console.error(e));
+  const listeners = {play: [], pause: [], emptied: []};
+  // later, as a media element's events are
+  const emit = event => queueMicrotask(() => listeners[event].forEach(listener => listener()));
+  let urls = [];       // the instrumental's address and the vocals'
+  let buffers = null;  // and the two decoded, once both have arrived
+  let sources = [];    // what is sounding
+  let offset = 0;      // the place in the song while nothing sounds, or where the sources were started
+  let startedAt = 0;   // and when, on the context's clock
+  let playing = false, failed = false;
+  let asked = 0;       // the load whose answer counts
+
+  const duration = () => buffers ? Math.max(...buffers.map(b => b.duration)) : 0;
+  const position = () => sources.length ? Math.min(offset + Math.max(0, context.currentTime - startedAt), duration()) : offset;
+
+  function stopSources() {
+    offset = position();
+    for (const source of sources) {
+      source.onended = null;
+      source.stop();
+    }
+    sources = [];
+  }
+
+  // start both at one moment, from the same place
+  function start() {
+    startedAt = context.currentTime + 0.02;
+    sources = buffers.map((buffer, i) => {
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(i ? vocalGain : mix);
+      source.start(startedAt, Math.min(offset, buffer.duration));
+      return source;
+    });
+    sources[buffers[0].duration < duration() ? 1 : 0].onended = () => {  // the longer one: the song is over
+      stopSources();
+      offset = duration();
+      playing = false;
+      emit('pause');
+    };
+  }
+
+  async function fetchTracks() {
+    const mine = ++asked;
+    failed = false;
+    try {
+      const decoded = await Promise.all(urls.map(async url => {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return context.decodeAudioData(await r.arrayBuffer());
+      }));
+      await shifting;  // or the song could start without it
+      if (mine !== asked) return;
+      buffers = decoded;
+      offset = Math.min(offset, duration());
+      if (playing) start();
+    } catch (e) {
+      if (mine !== asked) return;
+      console.error(e);
+      failed = true;
+      playing = false;
+      emit('pause');
+    }
+  }
+
+  return {
+    get time() { return position(); },
+    // never before where playing started: nothing earlier is to be heard
+    get heard() { return sources.length ? Math.max(offset, position() - latency) : offset; },
+    set time(t) {
+      const sounding = sources.length;
+      stopSources();
+      offset = Math.max(0, buffers ? Math.min(t, duration()) : t);
+      if (sounding) start();
+    },
+    get paused() { return !playing; },
+    get rate() { return 1; },
+    set rate(r) {},
+    play() {
+      context.resume().catch(() => {});  // it starts suspended, until asked for by a person
+      if (playing) return;
+      playing = true;
+      if (failed) fetchTracks();
+      else if (buffers) {
+        if (offset >= duration()) offset = 0;  // from the start again
+        start();
+      }
+      emit('play');
+    },
+    pause() {
+      if (!playing) return;
+      stopSources();
+      playing = false;
+      emit('pause');
+    },
+    on: (event, listener) => listeners[event].push(listener),
+    // fetch the two tracks, keeping the place in the song and whether it is playing
+    load(...tracks) {
+      if (tracks.join() === urls.join()) return;
+      stopSources();
+      urls = tracks;
+      buffers = null;
+      emit('emptied');
+      fetchTracks();
+    },
+    get top() { return $('sing').getBoundingClientRect().top; },
+    set vocalVolume(volume) { vocalGain.gain.value = volume; },  // 0 to 1
+    get key() { return key; },
+    set key(semitones) {
+      key = semitones;
+      shift();
+    },
+    shifting,  // settled when it is known whether the key can be changed
+    get shifts() { return !!shifter; },
+    get duration() { return duration(); },  // 0 until the tracks are there
+    get failed() { return failed; },
+    output,
+  };
+}
+
+// Edit mode plays with the only audio element: two, one per stem, cannot be kept in step, and putting them back
+// is heard as stutter. So it plays the two already mixed, and changes track to drop the vocals.
+const editPlayer = audioPlayer($('au'));
+const singPlayer = trackPlayer();  // the sing-along player's
+
+// The one in use, which the rest of the page talks to.
+let current = singPlayer;
+const player = {
+  get time() { return current.time; },
+  set time(t) { current.time = t; },
+  get heard() { return current.heard; },
+  get paused() { return current.paused; },
+  get rate() { return current.rate; },
+  set rate(r) { current.rate = r; },
+  play: () => current.play(),
+  pause: () => current.pause(),
+  on(event, listener) {
+    editPlayer.on(event, listener);
+    singPlayer.on(event, listener);
+  },
+  get top() { return current.top; },
+  // hand over to the other, at the same place in the song and still playing if it was
+  use(next) {
+    if (next === current) return;
+    const t = current.time, playing = !current.paused;
+    current.pause();
+    current = next;
+    next.time = t;
+    if (playing) next.play();
+  },
+};
 
 let doc;              // the timing document: edited in place and sent back whole
 let lines = [];       // per line, its words as below
@@ -50,9 +267,11 @@ let writing = Promise.resolve();  // the requests that store them, one at a time
 let saveSent = writing;           // done once the last save that changed the words' places had arrived
 let setWhileSaving = null;        // while a save is on its way: the marks set by hand since it was asked for
 let inRender = [];    // those the render under way was saved with, to take back if it fails
-let vocals = true, speed = 1;  // edit mode's sound; the preview is instrumental at full speed
+let vocals = true, speed = 1;  // edit mode's sound; the sing-along player has its own, at full speed
 let correction = 0.1;  // reaction time: a tap counts as this much earlier, in the listener's seconds
 let saving = false, rendering = false, renderFailed = false;
+// the key as the server has it, and the one the video is in
+let savedKey = C.key, videoKey = C.videoKey;
 let retiming = null;  // the run under way, or the last one: one of RUNS
 let aligning = false; // words are being aligned again, or the marked ones fixed: nothing is edited until the result is in
 let serverLines = [];     // the lines of the server's document, which the preview shows while these differ
@@ -640,6 +859,7 @@ function showChanges() {
   $('align').disabled = $('edit-lyrics').disabled = saving || aligning || rendering;
   $('fix').disabled = saving || aligning || rendering || !words.some(w => w.marked);
   showWaiting(n);
+  showMakeVideo();
   $('align-cancel').hidden = !aligning;
   $('as-saved').textContent = previewLines() === lines ? 'Lines appear and disappear as last saved.'
     : 'The preview shows the karaoke as last saved.';
@@ -818,7 +1038,7 @@ function span(element, start, end) {
 }
 
 // whether the view is being moved along with the playhead
-const following = () => follow && !au.paused;
+const following = () => follow && !player.paused;
 
 // the view's middle stays within the song
 const inSong = from => Math.max(-zoom / 2, Math.min(from, doc.duration - zoom / 2));
@@ -939,7 +1159,7 @@ function drawTimeline() {
   }));
   drawRows();
   drawWave();
-  drawPlayhead(au.currentTime);
+  drawPlayhead(player.time);
 }
 
 // Fetched once, when first shown. The server works it out, so the page reads no audio to draw it.
@@ -995,12 +1215,12 @@ function drawPlayhead(t) {
   $('playhead').hidden = at < 0 || at > 1;
   $('playhead').style.left = ms(100 * at) + '%';
   // offered only when the song has got out of view and the view is not going after it
-  $('follow').classList.toggle('shown', !au.paused && !follow && $('playhead').hidden);
+  $('follow').classList.toggle('shown', !player.paused && !follow && $('playhead').hidden);
 }
 
 // Turn the view's page if the playhead is at the end of it, or is somewhere else. True if the view moved.
 function turnPage() {
-  const t = au.currentTime;
+  const t = player.time;
   if (t >= viewFrom && t <= viewFrom + 0.95 * zoom) return false;
   const from = inSong(t - 0.2 * zoom);
   if (from === viewFrom) return false;
@@ -1075,14 +1295,14 @@ const wordAt = t => words.find(w => w.data.start <= t && t < shownEnd(w));
 
 // play on from moment t of the song
 function playFrom(t) {
-  au.currentTime = Math.max(0, Math.min(t, doc.duration));
+  player.time = Math.max(0, Math.min(t, doc.duration));
   resumeFollow();
-  au.play().catch(() => {});
+  player.play();
 }
 
 // put the playhead at the moment at `x`, playing on or staying paused, and select `w` if that is on its block; the view stays where it is
 function seekAt(x, w) {
-  au.currentTime = Math.max(0, Math.min(timeAt(x), doc.duration));
+  player.time = Math.max(0, Math.min(timeAt(x), doc.duration));
   resumeFollow();
   if (!w) return;
   pick = null;
@@ -1349,7 +1569,7 @@ const setFill = (element, part) => element.style.setProperty('--fill', ms(100 * 
 
 // words fill as they are sung, in the preview and in the list
 function highlightSung() {
-  const t = au.currentTime;
+  const t = player.heard;
   drawPlayhead(t);
   const asSaved = previewLines() !== lines;
   for (const w of words) {
@@ -1415,8 +1635,8 @@ function marksIntoDoc() {
 // Paused, the Mark button takes back the mark of the selected word; playing, it only adds one.
 function showMarkButton() {
   const button = $('mark-word');
-  button.firstElementChild.textContent = au.paused && selected?.marked ? 'Unmark' : 'Mark';
-  button.disabled = aligning || !doc || au.paused && !selected;
+  button.firstElementChild.textContent = player.paused && selected?.marked ? 'Unmark' : 'Mark';
+  button.disabled = aligning || !doc || player.paused && !selected;
 }
 
 // Mark words, or with `on` false take their marks back. This changes nothing else of them.
@@ -1487,9 +1707,9 @@ function tell(text) {
 // the selected one.
 function markWord() {
   if (aligning || !doc) return;
-  const w = au.paused ? selected : words.findLast(w => w.data.start <= au.currentTime - HEARD * au.playbackRate);
+  const w = player.paused ? selected : words.findLast(w => w.data.start <= player.heard - HEARD * player.rate);
   if (!w) return;
-  setMarked([w], !au.paused || !w.marked);
+  setMarked([w], !player.paused || !w.marked);
   tell(`${w.marked ? 'Marked' : 'Unmarked'} “${w.data.text}”`);
   show();
 }
@@ -1577,11 +1797,11 @@ function startAt(w, t, pinning = true) {
 }
 
 // The moment a tap means: the one being heard, less the reaction time.
-const tapped = () => au.currentTime - correction * au.playbackRate;
+const tapped = () => player.time - correction * player.rate;
 
 // Set the selected word's start to the moment being heard, and move on while the song plays.
 function tap() {
-  if (!selected || au.paused || aligning) return;
+  if (!selected || player.paused || aligning) return;
   const w = selected;
   remember(startAt(w, tapped()), {byHand: [w]});
   selected = words[w.i + 1] || w;
@@ -1590,7 +1810,7 @@ function tap() {
 
 // The same for the selected word's whole line: its first word starts now, and the next line's is selected.
 function tapLine() {
-  if (!selected || au.paused || aligning) return;
+  if (!selected || player.paused || aligning) return;
   const line = lines[selected.line];
   remember(startAt(line[0], tapped()), {byHand: [line[0]]});
   selected = (lines[selected.line + 1] || line)[0];
@@ -1600,7 +1820,7 @@ function tapLine() {
 // Send the selected word to the playhead, as found by ear: it is taken as it is, with no reaction correction.
 function moveHere() {
   if (!selected || drag || aligning) return;
-  remember(startAt(selected, au.currentTime), {byHand: [selected]});
+  remember(startAt(selected, player.time), {byHand: [selected]});
   anchor = 'start';
   follow = false;
   show();
@@ -1608,23 +1828,23 @@ function moveHere() {
 }
 
 function playPause() {
-  if (au.paused) au.play().catch(() => {});
-  else au.pause();
+  if (player.paused) player.play();
+  else player.pause();
 }
 
 // Go back or forward in the song; the view follows to where it lands.
 function skip(by) {
   follow = true;
-  au.currentTime = Math.max(0, Math.min(au.currentTime + by, doc.duration));
+  player.time = Math.max(0, Math.min(player.time + by, doc.duration));
 }
 
 // Play the selected word's line, to hear it in context. After an edit the view stays on the word.
 function replay(followIt = true) {
   if (!selected) return;
   follow = followIt;
-  held = !followIt && (au.paused || held);  // an earlier edit's replay may not have started yet
-  au.currentTime = Math.max(0, lines[selected.line][0].data.start - LEAD);
-  au.play().catch(() => {});
+  held = !followIt && (player.paused || held);  // an earlier edit's replay may not have started yet
+  player.time = Math.max(0, lines[selected.line][0].data.start - LEAD);
+  player.play();
 }
 
 // a save on its way is of these words: they stay until it has arrived
@@ -1700,7 +1920,7 @@ async function refreshScreen() {
   const r = await fetch(location.href, {cache: 'no-store'});
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const fresh = config(new DOMParser().parseFromString(await r.text(), 'text/html'));
-  Object.assign(C, {lines: fresh.lines, bars: fresh.bars, audio: fresh.audio, mix: fresh.mix});
+  Object.assign(C, {lines: fresh.lines, bars: fresh.bars, audio: fresh.audio, tracks: fresh.tracks, mix: fresh.mix});
 }
 
 // next to Save, in the panel and in the preview
@@ -1779,7 +1999,7 @@ function unsave(sent, before) {
 
 // Follow the job until its render is over. `refused` says a save was turned down because of it. `before` is the
 // job as last seen before that render was over, if it was.
-async function followRender(refused, before) {
+async function followRender(refused, before, forKey = false) {
   rendering = true;
   show();
   let job, waited = false;
@@ -1804,21 +2024,27 @@ async function followRender(refused, before) {
     await new Promise(done => setTimeout(done, 1000));
   }
   rendering = false;
+  videoKey = job.video_key ?? videoKey;
   // cancelling puts back the outcome there was before, so the status alone does not tell
   const uploaded = before?.action === 'upload';
   // by aligning or uploading started elsewhere: there was no render
   const noRender = uploaded || before?.action === 'align';
   const cancelled = job.status === 'cancelled' || !!before && !noRender && job.cancelled_at !== before.cancelled_at;
-  renderFailed = cancelled || job.status !== 'done';
+  const undone = cancelled || job.status !== 'done';
+  // Only a video that lacks the saved timings is something to save again: one asked for in another key is not.
+  // (A job that could not be asked about says nothing of its video: offer the save.)
+  renderFailed = undone && (job.video_behind ?? true);
   if (cancelled || !waited || uploaded) tabTitle();
-  else tabDone(renderFailed ? '✗ Render failed' : '✓ Video ready');
+  else tabDone(undone ? '✗ Render failed' : '✓ Video ready');
   const again = job.action === 'separate';  // new tracks, not just a new video
-  if (again && !renderFailed) {
+  if (again && !undone) {
     forgetWave();
     await refreshScreen().then(sound).catch(() => { stale = true; });
   }
-  if (again && renderFailed) {
+  if (again && undone) {
     say(cancelled ? 'Separating again was cancelled.' : 'Separating again failed: ' + job.error);
+  } else if (undone && (forKey || !renderFailed)) {  // nothing is waiting to be saved: it is asked for again
+    say(cancelled ? 'Making the video was cancelled.' : 'The video could not be made: ' + job.error);
   } else if (cancelled) {
     say('The render was cancelled. Your changes are kept: save to render them.');
   } else if (renderFailed) {
@@ -2123,20 +2349,13 @@ function preview(t) {
   $('fill').style.width = 100 * Math.min(1, (t - bar.start) / (bar.full - bar.start)) + '%';
 }
 
-// put the track in the player, keeping the place in the song and whether it is playing
-function load(url) {
-  if (au.getAttribute('src') === url) return;
-  const t = au.currentTime, playing = !au.paused;
-  au.src = url;
-  au.currentTime = t;
-  if (playing) au.play().catch(() => {});
-}
-
 // set the player up for the mode and the choices made in edit mode
 function sound() {
   const editing = document.body.classList.contains('edit');
-  load(editing && vocals ? C.mix : C.audio);
-  au.playbackRate = au.defaultPlaybackRate = editing ? speed : 1;
+  if (editing) editPlayer.load(vocals ? C.mix : C.audio);
+  else singPlayer.load(...C.tracks);
+  player.use(editing ? editPlayer : singPlayer);
+  player.rate = editing ? speed : 1;
   $('vocals').setAttribute('aria-pressed', vocals);
   for (const b of $('speeds').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.rate === speed);
 }
@@ -2144,21 +2363,35 @@ function sound() {
 // When the song reaches another line, bring it into view in the list, unless it is there already.
 function scrollToSung() {
   if (!document.body.classList.contains('edit')) return;
-  const i = Math.max(0, lines.findLastIndex(l => l[0].data.start <= au.currentTime));
+  const i = Math.max(0, lines.findLastIndex(l => l[0].data.start <= player.time));
   if (i === sungLine) return;
   sungLine = i;
   const row = lines[i][0].button.parentElement, r = row.getBoundingClientRect();
   // the timeline lies above the list; on a phone it is one of the tools, and the buttons are under the list
   const top = $(docked.matches ? 'tools' : 'timeline').getBoundingClientRect().bottom;
-  const floor = (docked.matches ? $('actions') : au).getBoundingClientRect().top;
+  const floor = docked.matches ? $('actions').getBoundingClientRect().top : player.top;
   if (r.top < top || r.bottom > floor) {
     row.scrollIntoView({block: 'center'});
   }
 }
 
+// m:ss
+const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+
+// the sing-along player's controls, as it is now
+function showSing() {
+  const length = singPlayer.duration || doc.duration, t = singPlayer.time, seek = $('seek');
+  const times = singPlayer.failed ? 'No audio: press Play to retry' : clock(t) + ' / ' + clock(length);
+  if ($('sing-time').textContent !== times) $('sing-time').textContent = times;
+  seek.max = length;
+  seek.value = t;
+  seek.setAttribute('aria-valuetext', clock(t));
+}
+
 function tick(now) {
+  showSing();
   scrollDrag(now);
-  preview(au.currentTime);
+  preview(player.heard);
   followPlayhead();
   highlightSung();
   scrollToSung();
@@ -2169,6 +2402,7 @@ $('toggle').onclick = () => {
   const editing = document.body.classList.toggle('edit');
   $('toggle').textContent = editing ? '← Back to preview' : 'Edit timing';  // where it goes
   sungLine = -1;
+  if (editing) leaveFullScreen();  // it is the player's: the editor has no button to leave it
   arrange();
   sound();
   wantWave();
@@ -2198,7 +2432,6 @@ $('settings').onclick = () => $('options').showModal();
 // the track's size varies with the screen, and it has none while the preview is shown
 new ResizeObserver(drawWave).observe($('track'));
 for (const b of $('speeds').querySelectorAll('button')) b.onclick = () => { speed = +b.dataset.rate; sound(); };
-au.preservesPitch = true;
 function setCorrection(value) {
   const n = parseFloat(value);
   if (n >= 0) correction = n;
@@ -2209,12 +2442,123 @@ $('correction').oninput = () => {
   setCorrection($('correction').value);
   try { localStorage.setItem(CORRECTION, correction); } catch (e) {}
 };
-$('play').onclick = playPause;
+$('play').onclick = $('sing-play').onclick = playPause;
+// The whole page goes full screen, so that the lyrics come with all the controls. Where the browser cannot (an
+// iPhone's), the button stays hidden.
+const fullScreen = $('full-screen');
+fullScreen.hidden = !document.fullscreenEnabled;
+const leaveFullScreen = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+fullScreen.onclick = () => {
+  if (document.fullscreenElement) leaveFullScreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+};
+document.addEventListener('fullscreenchange', () => {
+  fullScreen.title = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+  fullScreen.setAttribute('aria-label', fullScreen.title);
+});
+$('seek').oninput = () => {
+  follow = true;
+  player.time = +$('seek').value;
+};
+function setVocals(percent) {
+  singPlayer.vocalVolume = percent / 100;
+  $('vocal-percent').textContent = percent + '%';
+}
+try { $('vocal-volume').value = localStorage.getItem(VOCALS) ?? 0; } catch (e) {}  // storage may be turned off
+setVocals(+$('vocal-volume').value);
+$('vocal-volume').oninput = () => {
+  setVocals(+$('vocal-volume').value);
+  try { localStorage.setItem(VOCALS, $('vocal-volume').value); } catch (e) {}
+};
+// The key, kept with the karaoke: sent as it is pressed. Edit mode plays the original whatever it is.
+let keySaving = null;  // the sending of it, until it is over
+function showKey() {
+  const key = singPlayer.key;
+  $('key-reset').textContent = 'Key ' + (key > 0 ? '+' : key < 0 ? '−' : '') + Math.abs(key);
+  $('key-reset').disabled = !key || !singPlayer.shifts;
+  $('key-down').disabled = key <= -KEYS || !singPlayer.shifts;
+  $('key-up').disabled = key >= KEYS || !singPlayer.shifts;
+  showMakeVideo();
+}
+// offered while the karaoke's key is not the video's
+function showMakeVideo() {
+  $('make-video').hidden = singPlayer.key === videoKey;
+  $('make-video').disabled = saving || aligning || rendering;
+}
+// one request at a time, so that an earlier press never arrives after a later one
+function saveKey() {
+  return keySaving ??= sendKey().finally(() => keySaving = null);
+}
+async function sendKey() {
+  $('told').textContent = '';
+  while (singPlayer.key !== savedKey) {
+    const key = singPlayer.key;
+    try {
+      const r = await fetch(C.keyUrl, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({key}), keepalive: true});  // sent even if the page is closed at once
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      savedKey = key;
+    } catch (e) {
+      console.error(e);
+      $('told').textContent = 'The key could not be saved. Press − or + to try again.';
+      break;
+    }
+  }
+}
+function setKey(semitones) {
+  singPlayer.key = semitones;
+  showKey();
+  saveKey();
+}
+// The video is rendered in the key the server has, so the key is saved first.
+async function makeVideo() {
+  rendering = true;  // one press is enough
+  show();
+  await saveKey();
+  let job;
+  if (singPlayer.key === savedKey) {
+    try {
+      job = await getJSON(C.renderUrl, {method: 'POST'});
+    } catch (e) {
+      say('The video could not be made: ' + e.message);
+    }
+  }
+  if (job) return followRender(false, job, true);
+  rendering = false;
+  show();
+}
+$('make-video').onclick = makeVideo;
+$('key-down').onclick = () => setKey(singPlayer.key - 1);
+$('key-up').onclick = () => setKey(singPlayer.key + 1);
+$('key-reset').onclick = () => setKey(0);
+singPlayer.key = C.key;
+showKey();
+singPlayer.shifting.then(() => {
+  showKey();
+  if (!singPlayer.shifts) $('key').title = 'The key cannot be changed in this browser, or without HTTPS';
+});
+// The screen is kept on while the song plays, where the browser can do that. A browser takes the lock back from
+// a page that is hidden, so it is asked for again when the page is back.
+let wakeLock = null;  // the request for it, from asking until it is given up
+function keepAwake() {
+  const wanted = !player.paused && !document.hidden;
+  if (wanted && !wakeLock) {
+    const asked = wakeLock = navigator.wakeLock?.request('screen').then(lock => {
+      lock.addEventListener('release', () => { if (wakeLock === asked) wakeLock = null; });
+      return lock;
+    }).catch(() => { wakeLock = null; });  // refused, as on a low battery: the next play asks again
+  } else if (!wanted && wakeLock) {
+    wakeLock.then(lock => lock?.release());  // it may not have been granted yet
+    wakeLock = null;
+  }
+}
+document.addEventListener('visibilitychange', keepAwake);
 // "emptied": putting another track in the player stops it without a "pause"
 for (const event of ['play', 'pause', 'emptied']) {
-  au.addEventListener(event, () => {
-    $('play').firstElementChild.textContent = au.paused ? 'Play' : 'Pause';
+  player.on(event, () => {
+    $('play').firstElementChild.textContent = $('sing-play').textContent = player.paused ? 'Play' : 'Pause';
     showMarkButton();
+    keepAwake();
   });
 }
 // a tap counts from the press: waiting for the release would make it late
@@ -2241,7 +2585,7 @@ $('track').onpointerup = e => liftFromTrack(e);
 $('track').onpointercancel = $('track').onlostpointercapture = e => liftFromTrack(e, true);
 $('track').addEventListener('wheel', wheel, {passive: false});
 // a play asked for by a person has the view follow again
-au.addEventListener('play', () => { follow = !held; held = false; });
+player.on('play', () => { follow = !held; held = false; });
 for (const edge of ['start', 'end']) {
   const handle = $('edge-' + edge);
   handle.onpointerdown = e => grab(e, edge);
@@ -2311,18 +2655,33 @@ function arrange() {
 docked.onchange = arrange;
 arrange();
 
+// with one of these focused in the sing-along player, Enter and Space are left to it
+const PRESSABLE = ['toggle', 'preview-save', 'preview-discard', 'make-video', 'full-screen'];
+const pressable = target => PRESSABLE.includes(target.id) || !!target.closest?.('#info, #key');
+
+// a button pressed with the mouse or a finger does not keep the focus, so Space goes back to playing and pausing
+for (const bar of [$('sing'), $('under')]) {
+  bar.addEventListener('click', e => { if (e.detail) e.target.closest('button')?.blur(); });
+}
+
 // capture, so the keys work and do not also seek when the audio control has focus
 addEventListener('keydown', e => {
   const marking = (e.key === 'w' || e.key === 'W') && !e.ctrlKey && !e.metaKey && !e.altKey;
-  if (!document.body.classList.contains('edit')) {  // the preview has these two keys
+  if (!document.body.classList.contains('edit')) {  // the sing-along player has these keys
     if (marking && !e.repeat) markWord();
-    // with nothing to check, or with one of these focused, Enter is left to what has the focus
-    const pressable = ['toggle', 'preview-save', 'preview-discard'].includes(e.target.id);
-    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && !pressable && words.some(toCheck)) {
+    if (!doc || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === ' ' && !pressable(e.target)) {
+      if (!e.repeat) playPause();
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.id !== 'vocal-volume') {
+      skip(e.key === 'ArrowLeft' ? -SKIP : SKIP);
+    // with nothing to check, Enter is left to what has the focus
+    } else if (e.key === 'Enter' && !pressable(e.target) && words.some(toCheck)) {
       if (!e.repeat) nextToCheck();
-      e.preventDefault();
-      e.stopPropagation();
+    } else {
+      return;
     }
+    e.preventDefault();
+    e.stopPropagation();
     return;
   }
   const arrow = e.key.startsWith('Arrow');
@@ -2374,8 +2733,8 @@ addEventListener('keydown', e => {
 
 // some browsers press a focused button when Space is let go
 addEventListener('keyup', e => {
-  if (e.key === ' ' && document.body.classList.contains('edit') && !$('lyrics').open && !$('options').open && !$('unpinned').open
-      && !$('fix-help').matches(':popover-open')) {
+  if (e.key === ' ' && (document.body.classList.contains('edit') || !pressable(e.target)) && !$('lyrics').open && !$('options').open
+      && !$('unpinned').open && !$('fix-help').matches(':popover-open')) {
     e.preventDefault();
   }
 }, true);
@@ -2421,8 +2780,9 @@ async function rebuilt() {
       location.reload();
       return false;
     }
-    // separating again brings back tracks that were cleared, too
-    const bringing = job && (job.action === 'rebuild' || job.action === 'separate' && !job.files['instrumental.wav']);
+    // separating again brings back tracks that were cleared, too, and so does making the video
+    const bringing = job && (job.action === 'rebuild' ||
+      (job.action === 'separate' || job.action === 'render') && !job.files['instrumental.wav']);
     if (job && !bringing) break;
     if (job?.status === 'done') break;
     // a separation that fails leaves them cleared: the reload that "Try again" does rebuilds them
@@ -2450,12 +2810,13 @@ rebuilt().then(async ready => {
   doc = d;
   flagged = flagKeys(d);
   $('stage').style.fontFamily = `"${C.font}", system-ui, sans-serif`;
-  au.src = C.audio;
   build();
   show();
   $('toggle').disabled = false;
   $('toggle').removeAttribute('title');
+  $('sing').inert = false;
   if (location.hash === '#edit') $('toggle').click();  // the list's links to the editor
+  else sound();
   requestAnimationFrame(tick);
   // words may be being aligned again; a render may be under way, or the last one may have failed
   try {

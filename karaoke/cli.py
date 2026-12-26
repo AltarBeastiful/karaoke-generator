@@ -5,6 +5,7 @@ import argparse
 import json
 import shutil
 import sys
+import time
 from pathlib import Path
 
 
@@ -37,12 +38,16 @@ def cmd_make(a) -> int:
 
 
 def cmd_render(a) -> int:
-    from . import pipeline, timing
+    from . import jobs, pipeline, timing
 
     out = Path(a.dir)
     doc = timing.validate(json.loads((out / "timing.json").read_text(encoding="utf-8")))
     pipeline.write_timing(out, doc)
-    pipeline.render(out, doc)
+    kept = out / "job.json"  # in a server's job folder, where the saved key is
+    read = lambda: json.loads(kept.read_text()) if kept.exists() else {}
+    semitones = pipeline.render_in_key(out, doc, key=lambda: jobs.key_of(read()))
+    if kept.exists():
+        pipeline.write_json(kept, {**read(), "video_key": semitones, "updated": time.time()})
     print(out / "karaoke.mp4")
     return 0
 

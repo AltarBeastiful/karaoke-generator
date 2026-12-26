@@ -29,3 +29,13 @@ def test_make_refuses_an_unknown_model(tmp_path, capsys):
     with pytest.raises(SystemExit):
         cli.main(["make", "song.mp3", "lyrics.txt", "-o", str(tmp_path), "--model", "kimm"])
     assert "invalid choice: 'kimm'" in capsys.readouterr().err
+
+
+def test_render_of_a_server_job_folder_is_in_the_saved_key_and_records_it(tmp_path, monkeypatch, doc):
+    (tmp_path / "timing.json").write_text(json.dumps(doc))
+    (tmp_path / "job.json").write_text(json.dumps({"id": "abc", "key": 3, "video_key": 0}))
+    asked = []
+    monkeypatch.setattr(pipeline, "render", lambda d, doc, opts=None, progress=None, semitones=0: asked.append(semitones))
+    cli.main(["render", str(tmp_path)])
+    assert asked == [3]
+    assert json.loads((tmp_path / "job.json").read_text())["video_key"] == 3

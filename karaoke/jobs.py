@@ -28,6 +28,8 @@ DAY = 24 * 3600
 DECODED = "song.wav"  # the decoded copy of the upload, only needed while processing
 STEMS = ("instrumental.wav", "vocals.wav")  # cached: cleared when space runs out, rebuilt when needed
 MIX = "mix.wav"  # the two stems as one track, for the editor: made on demand, cleared with them
+COMPRESSED = {"instrumental.mp3": STEMS[0], "vocals.mp3": STEMS[1]}  # smaller copies, for the sing-along player
+MADE = (MIX, *COMPRESSED)  # all that is made from the stems: not kept when they are cleared or replaced
 STEM_KEY = "stems.key"  # names the shared cache entry the karaoke's stems came from
 STEM_KEYS = "stems.used"  # every entry it has had tracks from, one to a line: see note_stem_key
 NEW = "new"  # where separating again makes what will replace the tracks and the video
@@ -55,6 +57,16 @@ class _Queued(NamedTuple):
 def _outcome(job: dict) -> dict:
     """How the karaoke's last processing ended, to be put back later."""
     return {k: job.get(k) for k in ("status", "action", "error")}
+
+
+def key_of(job: dict) -> int:
+    """The key the karaoke is sung in, as job.json keeps it."""
+    return job.get("key", 0)
+
+
+def video_key_of(job: dict) -> int:
+    """The key the karaoke's video is in. Videos made before there were keys are in the original."""
+    return job.get("video_key", 0)
 
 
 def stem_keys(job_dir: Path) -> set[str]:
@@ -230,7 +242,7 @@ class JobStore:
             if self._running and path.parent == self.cache_dir and path.stat().st_mtime >= self._running.since:
                 continue
             for job in holders:
-                for name in (*STEMS, MIX):
+                for name in (*STEMS, *MADE):
                     (self.dir(job["id"]) / name).unlink(missing_ok=True)
             if path.parent == self.cache_dir:
                 shutil.rmtree(path, ignore_errors=True)
@@ -244,7 +256,7 @@ class JobStore:
 
     def full(self) -> bool:
         """Whether what can never be cleared has reached the limit on its own."""
-        return sum(size for name, size in self._stored() if name not in (*STEMS, MIX, DECODED)) >= self.max_bytes
+        return sum(size for name, size in self._stored() if name not in (*STEMS, *MADE, DECODED)) >= self.max_bytes
 
     def _stored(self):
         """(name, size) of every file under the data folder, those linked twice counted once."""
