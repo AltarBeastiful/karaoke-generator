@@ -101,8 +101,8 @@ def test_pushed_words_are_not_counted_also_once_a_re_time_has_taken_their_mark_o
     expect(status(page)).to_contain_text("Aligned again")
     save(page)
     edit(page, app)
-    pin_changed(page).click()
-    expect(pinned(page)).to_have_text(["and"])
+    # "then" was only pushed, and aligning has since replaced the time "and" was given
+    expect(pin_changed(page)).to_be_disabled()
 
 
 def test_words_moved_only_by_a_re_time_or_a_switch_of_version_are_not_counted(serve, page):
@@ -161,3 +161,64 @@ def test_previous_and_next_change_go_through_starts_and_ends_biggest_first(serve
     expect(change(page)).to_have_count(0)
     button(page, "Previous change").click()
     expect(selected(page)).to_contain_text("with: ")
+
+
+def test_words_moved_as_a_group_are_hand_edits_also_those_pushed_before(serve, page):
+    for move in ("nudge", "drag"):
+        app = serve()
+        edit(page, app)
+        button(page, "Zoom out").click(click_count=2)
+        word(page, "and").click()
+        drag_block(page, "and", 0.7)  # pushes "then" along
+        if move == "nudge":
+            nudge(page, "then", "Shift+ArrowRight", 1)  # its whole line
+        else:
+            word(page, "and").click()
+            word(page, "then").click(modifiers=["Control"])
+            drag_block(page, "then", 0.3)
+        save(page)
+        edit(page, app)
+        pin_changed(page).click()
+        expect(pinned(page).filter(has_text="then")).to_have_count(1)
+
+
+def test_a_refused_alignment_takes_the_pins_back(serve, page):
+    app = serve()
+    app.aligner.error = RuntimeError("no model")
+    edit(page, app)
+    nudge(page, "there", "Control+ArrowRight", 1)
+    align_button(page).click()
+    answer(page, "Pin them and align")
+    expect(status(page)).to_contain_text("Nothing was changed")
+    expect(pinned(page)).to_have_count(0)
+    expect(pin_changed(page)).to_be_enabled()
+
+
+def test_a_saved_hand_time_that_aligning_replaced_is_no_longer_a_hand_edit(serve, page):
+    app = serve()
+    app.aligner.shift = 0.3
+    edit(page, app)
+    nudge(page, "there", "Control+ArrowRight", 1)
+    save(page)
+    align_button(page).click()
+    answer(page, "Align anyway")
+    expect(status(page)).to_contain_text("Aligned again")
+    expect(pin_changed(page)).to_be_disabled()  # before the save
+    save(page)
+    edit(page, app)
+    expect(pin_changed(page)).to_be_disabled()
+
+
+def test_hand_edits_saved_elsewhere_under_other_lyrics_are_not_laid_on_this_pages_words(serve, page):
+    app = serve()
+    app.aligner.error = RuntimeError("no model")
+    edit(page, app)
+    doc = app.http.get(f"/jobs/{app.job}/timing").json()
+    words = doc["lines"][0]["words"]
+    words[1]["start"] = 4.55
+    words.insert(0, {"text": "oh", "start": 3.5, "end": 3.9, "flags": []})
+    assert app.http.put(f"/jobs/{app.job}/timing", json=doc).status_code == 202
+    expect(pin_changed(page)).to_be_disabled()
+    align_button(page).click()
+    expect(status(page)).to_contain_text("Nothing was changed")  # the page has read the stored timing
+    expect(pin_changed(page)).to_be_disabled()

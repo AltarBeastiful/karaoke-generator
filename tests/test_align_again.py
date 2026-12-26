@@ -373,3 +373,30 @@ def test_a_previous_time_is_not_kept_where_it_would_put_the_words_out_of_order(c
     proposal = aligned(client, job_id, doc)
     assert [w["start"] for w in flat(proposal)][:3] == [4.0, 4.46, 4.58]
     assert flat(proposal)[0]["end"] == 4.46
+
+
+def test_a_hand_move_kept_by_the_0_05_s_rule_is_still_saved_as_one(client):
+    job_id, doc = made(client)
+    client.aligner.shift = 0
+    flat(doc)[1]["start"] = 4.53  # "there", moved by hand, not saved: the aligner puts it back at 4.5
+    proposal = aligned(client, job_id, doc)
+    assert flat(proposal)[1]["start"] == 4.53
+    assert save(client, job_id, proposal)["changes"][-1]["words"] == [1]
+
+
+def test_a_time_of_an_earlier_run_kept_by_the_0_05_s_rule_is_not_a_hand_move(client):
+    job_id, doc = made(client)
+    client.aligner.shift = 0.3
+    first = aligned(client, job_id, doc)
+    client.aligner.shift = 0.32
+    again = aligned(client, job_id, first)
+    assert save(client, job_id, again)["changes"][-1]["words"] == []
+
+
+def test_a_save_records_which_starts_aligning_replaced(client):
+    job_id, doc = made(client)
+    client.aligner.shift = 0
+    flat(doc)[1]["start"] = 4.7
+    doc = save(client, job_id, doc)
+    saved = save(client, job_id, aligned(client, job_id, doc))
+    assert saved["changes"][-1]["replaced"] == [1]

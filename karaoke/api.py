@@ -151,16 +151,16 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     def align_again(job_id, d, progress):
         asked = json.loads((d / ALIGN_REQUEST).read_text(encoding="utf-8"))
         stored = json.loads((d / "timing.json").read_text(encoding="utf-8"))
+        p = d / ALIGNER_STARTS  # of an earlier run whose result the page had not saved
+        earlier = json.loads(p.read_text(encoding="utf-8")) if asked.get("realigned") and p.exists() else None
         if marked := asked.get("marked"):  # asked for by name: the karaoke's AI review option has no say
             doc = pipeline.fix_marked(d, asked["timing"], stored, marked, review.CommandLLM(), progress)
-            p = d / ALIGNER_STARTS  # of an earlier run whose result the page had not saved
-            earlier = json.loads(p.read_text(encoding="utf-8")) if asked.get("realigned") and p.exists() else None
             starts = pipeline.aligner_starts(doc, marked, stored, earlier)
         else:
             llm = review.CommandLLM() if (store.get(job_id).get("options") or {}).get("llm_review") else None
             doc = pipeline.realign(d, asked["timing"], stored, asked["lyrics"], aligner or align.align, progress,
                                    llm=llm)
-            starts = doc
+            starts = pipeline.realign_starts(doc, asked["timing"], stored, earlier)
         pipeline.write_json(d / ALIGNER_STARTS, starts)
         pipeline.write_json(d / ALIGNMENT, doc)
 
@@ -536,6 +536,9 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                      "words": timing.retimed_words(doc, old, proposal)}
             flat = timing.flat_words(doc["lines"])
             saved["pushed"] = [i for i in saved["words"] if "pushed" in flat[i].get("flags", [])]
+            if realigned:  # hand times that aligning or fixing replaced: see noteSavedByHand in the player
+                saved["replaced"] = [i for i, (w, o) in enumerate(zip(flat, timing.earlier_selves(flat, old)))
+                                     if o is not None and w["start"] != o["start"] and i not in saved["words"]]
             doc["changes"] = timing.follow_words(old.get("changes", []), doc, old) + [saved]
             if differ:  # the uploaded lyrics.txt stays as it was
                 (d / "lyrics_used.txt").write_text(timing.recorded_lyrics(doc), encoding="utf-8")

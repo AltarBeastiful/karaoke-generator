@@ -147,16 +147,22 @@ function timesByHand(w) {
 // the words not pinned that have such a time
 const movedByHand = () => words.filter(w => !isPinned(w) && timesByHand(w));
 // The stored timing records the hand edits of earlier saves: an end set by hand says so ("end_set"), and the change
-// record of each save lists the words a person gave another start, those merely pushed aside apart ("pushed").
+// record of each save lists the words a person gave another start ("words"), those merely pushed aside apart
+// ("pushed"), and those whose start aligning or fixing replaced ("replaced"). The last record of a word counts.
 function noteSavedByHand(stored) {
-  const places = new Set((stored.changes || []).filter(c => c.by === 'user').flatMap(
-    c => (c.words || []).filter(i => !c.pushed?.includes(i))));
-  for (const w of words) w.savedByHand ||= places.has(w.serverAt);
+  const places = new Set();
+  for (const c of (stored.changes || []).filter(c => c.by === 'user')) {
+    for (const i of c.words || []) c.pushed?.includes(i) ? places.delete(i) : places.add(i);
+    for (const i of c.replaced || []) places.delete(i);
+  }
+  const theirs = stored.lines.flatMap(l => l.words);
+  // only of a word the stored timing has where this page does: its lyrics may have been changed elsewhere
+  for (const w of words) if (theirs[w.serverAt]?.text === w.data.text) w.savedByHand = places.has(w.serverAt);
 }
 // What Pin my edits pins and Align again warns of: the words not pinned that a person has ever moved by hand,
-// saved or not. The start and end of a word pushed since are made up.
-const editedByHand = () => words.filter(w => !isPinned(w)
-  && (timesByHand(w) || !w.data.flags?.includes('pushed') && (w.data.end_set || w.savedByHand)));
+// saved or not, and that still has a time they gave it. The start and end of a word pushed since are made up.
+const editedByHand = () => words.filter(w => !isPinned(w) && (timesByHand(w)
+  || !w.data.flags?.includes('pushed') && (w.data.end_set || w.savedByHand && w.data.start === w.saved?.start)));
 // A page reloaded during a re-time has lost its history, but the result holds what was sent: the moves by hand
 // among it are kept aside, each with the word's place in the document sent.
 const byHandKey = () => 'karaoke.by-hand.' + C.job;
@@ -1192,6 +1198,7 @@ function moveWord() {
       return change;
     });
     unflag(first);  // as for a line moved: only its first word is taken as checked
+    unpush(group);
     drag.changes = [...moved, ...push(first, -1), ...push(last, 1, last.data.end)];
   }
   show();
@@ -1262,7 +1269,10 @@ function stretchTo() {
     if (value === from) restore(w, before[k]);
     else Object.assign(w.data, {start: at(spans[k][0]), end: at(spans[k][1]), end_set: true});
   });
-  if (value !== from) unflag(group[0]);
+  if (value !== from) {
+    unflag(group[0]);
+    unpush(group);
+  }
 }
 
 // Take an edge of the selected word. It follows the pointer, stopping where a nudge would.
@@ -1366,6 +1376,13 @@ function markChecked(w) {
 // A word moved by hand has been looked at, so it is no longer flagged. Moving it does not pin it.
 function unflag(w) {
   Object.assign(w.data, {seen: true, flags: []});
+}
+
+// Words a person moves together are placed by hand, each of them: none is any longer only pushed there.
+function unpush(group) {
+  for (const w of group) {
+    if (w.data.flags?.includes('pushed')) w.data.flags = w.data.flags.filter(flag => flag !== 'pushed');
+  }
 }
 
 function pin() {
@@ -1507,6 +1524,7 @@ function nudge(group, direction, step) {
     w.data.start = ms(w.data.start + delta);
   }
   unflag(group[0]);
+  unpush(group);
   remember(changes, {byHand: group});
   anchor = 'start';
   follow = false;  // on the word, which the replay is about to leave behind
@@ -1859,12 +1877,19 @@ addEventListener('visibilitychange', () => { if (!document.hidden && blink) tabT
 async function alignAgain(lyrics = null) {
   if (aligning || saving || rendering || drag) return false;
   const n = editedByHand().length;
+  let pinning;  // the edit that pinned them for this run
   if (n) {
     const answer = await askUnpinned(n);
     if (answer !== 'pin' && answer !== 'align') return false;
-    if (answer === 'pin') pinChanged();
+    if (answer === 'pin') {
+      pinChanged();
+      pinning = history.at(-1);
+    }
   }
-  return retime({lyrics}, RUNS.align);
+  const done = await retime({lyrics}, RUNS.align);
+  // a run that was refused, failed or cancelled says that nothing was changed: take the pins back
+  if (!done && pinning && history.at(-1) === pinning) undo();
+  return done;
 }
 
 // 'pin', 'align', or anything else to leave things as they are

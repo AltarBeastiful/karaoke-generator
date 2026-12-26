@@ -158,7 +158,7 @@ def follow_words(changes: list[dict], doc: dict, stored: dict) -> list[dict]:
     old_words = flat_words(stored["lines"])
     return [c if c.get("words") is None else
             {**c, **{key: [now[id(old_words[i])] for i in c[key] if id(old_words[i]) in now]
-                     for key in ("words", "pushed") if key in c}}
+                     for key in ("words", "pushed", "replaced") if key in c}}
             for c in changes]
 
 
