@@ -40,10 +40,12 @@ __CSS__</style></head><body>
    <label>Tap correction <input id="correction" type="number" min="0" step="0.05"> s</label>
   </section>
   <div id="sound"></div>
-  <section aria-labelledby="h-check">
+  <section id="checks" aria-labelledby="h-check">
    <h2 id="h-check">To check</h2>
    <span id="flags"></span>
    <div class="buttons">
+    <button id="mark-word" aria-keyshortcuts="W" disabled><span>Mark</span></button>
+    <button id="next" aria-keyshortcuts="Enter" disabled>Next to check</button>
     <button id="pin" aria-keyshortcuts="P" disabled><span>Pin</span> <kbd aria-hidden="true">P</kbd></button>
     <button id="pin-changed" title="Pin every word you have moved by hand and not saved" disabled>Pin changed</button>
    </div>
@@ -85,23 +87,21 @@ __CSS__</style></head><body>
  </aside>
  <div id="main">
   <section id="timeline" aria-label="Timeline">
-   <button id="play" aria-keyshortcuts="Space"><span>Play</span> <kbd aria-hidden="true">Space</kbd></button>
-   <button id="mark-word" aria-keyshortcuts="W" disabled><span>Mark</span> <kbd aria-hidden="true">W</kbd></button>
-   <button id="next" aria-keyshortcuts="Enter" disabled>Next to check <kbd aria-hidden="true">Enter</kbd></button>
+   <button id="play" aria-keyshortcuts="Space"><span>Play</span></button>
    <button id="replay" aria-label="Replay line" title="Replay line: play the selected word's line from 1 s before it" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.6M4 3.5v5.1h5.1"/></svg>Replay line</button>
    <span id="speeds" role="group" aria-label="Speed"><span aria-hidden="true">Speed</span><button data-rate="0.5" aria-pressed="false" title="Play at half speed">50%</button><button
     data-rate="0.75" aria-pressed="false" title="Play at three quarters of the speed">75%</button><button data-rate="1" aria-pressed="true" title="Play at full speed">100%</button></span>
    <div class="edge" data-edge="start" role="group" aria-label="Start">
     <span class="name" aria-hidden="true">Start</span>
-    <button id="start-earlier" aria-label="Start earlier" title="Start the word 50 ms earlier (10 ms with Alt)" aria-keyshortcuts="Control+ArrowLeft Meta+ArrowLeft" disabled>◀ <kbd aria-hidden="true">Ctrl ←</kbd></button>
+    <button id="start-earlier" aria-label="Start earlier" title="Start the word 50 ms earlier (10 ms with Alt)" aria-keyshortcuts="Control+ArrowLeft Meta+ArrowLeft" disabled>◀</button>
     <output id="start">–</output>
-    <button id="start-later" aria-label="Start later" title="Start the word 50 ms later (10 ms with Alt)" aria-keyshortcuts="Control+ArrowRight Meta+ArrowRight" disabled>▶ <kbd aria-hidden="true">Ctrl →</kbd></button>
+    <button id="start-later" aria-label="Start later" title="Start the word 50 ms later (10 ms with Alt)" aria-keyshortcuts="Control+ArrowRight Meta+ArrowRight" disabled>▶</button>
    </div>
    <div class="edge" data-edge="end" role="group" aria-label="End">
     <span class="name" aria-hidden="true">End</span>
-    <button id="end-earlier" aria-label="End earlier" title="End the word 50 ms earlier (10 ms with Alt)" aria-keyshortcuts="Control+ArrowDown Meta+ArrowDown" disabled>◀ <kbd aria-hidden="true">Ctrl ↓</kbd></button>
+    <button id="end-earlier" aria-label="End earlier" title="End the word 50 ms earlier (10 ms with Alt)" aria-keyshortcuts="Control+ArrowDown Meta+ArrowDown" disabled>◀</button>
     <output id="end">–</output>
-    <button id="end-later" aria-label="End later" title="End the word 50 ms later (10 ms with Alt)" aria-keyshortcuts="Control+ArrowUp Meta+ArrowUp" disabled>▶ <kbd aria-hidden="true">Ctrl ↑</kbd></button>
+    <button id="end-later" aria-label="End later" title="End the word 50 ms later (10 ms with Alt)" aria-keyshortcuts="Control+ArrowUp Meta+ArrowUp" disabled>▶</button>
    </div>
    <button id="follow" aria-label="Follow" aria-keyshortcuts="F" title="Follow the playhead (F)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 3v18M3 12h10M9 7l5 5-5 5"/></svg></button>
    <button id="zoom-out" aria-label="Zoom out">−</button>
