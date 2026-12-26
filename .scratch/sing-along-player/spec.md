@@ -1,6 +1,6 @@
 # Sing-along player and key change
 
-Status: ready-for-agent
+Status: resolved
 
 Backlog items 2 and 3, designed together because both change how audio is played.
 
