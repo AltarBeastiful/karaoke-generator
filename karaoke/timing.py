@@ -29,6 +29,7 @@ from .lyrics import Line, to_text
 VERSION = 1
 SECTION_GAP = 4.0  # seconds of no singing that start a new on-screen section
 MIN_GAP = 0.12  # shortest highlight, and how far apart the preview page's editor keeps word starts
+SAME_TIME = 0.05  # aligning again keeps a time it would move by no more than this
 LONG_WORD = 3.0  # words that fill for longer than this get flagged
 MAX_LINE_CHARS = 56  # longer lines are split; shorter ones shrink to fit, keeping the phrase whole
 
@@ -61,6 +62,39 @@ def _hand_end(start: float, end: float, limit: float) -> float:
     if end <= start:  # its own start has reached it
         return max(round(min(start + MIN_GAP, limit), 3), start)
     return max(min(end, limit), start)  # two words never fill at once
+
+
+def same_time(a: float, b: float) -> bool:
+    return round(abs(a - b), 3) <= SAME_TIME
+
+
+def keep_small_moves(doc: dict, previous: dict) -> None:
+    """Of a document just aligned again, give each start and end that moved little its time in `previous`, the
+    document as it was, in place. A start that would then be out of order, or closer to a neighbour than aligning
+    put it, stays as aligned."""
+    words = flat_words(doc["lines"])
+    old = earlier_selves(words, previous)
+    aligned = [w["start"] for w in words]
+    kept = [o is not None and o["start"] != s and same_time(o["start"], s) for s, o in zip(aligned, old)]
+    while True:  # taking one back can leave its neighbour out of order: look again
+        starts = [o["start"] if k else s for s, o, k in zip(aligned, old, kept)]
+        bad = [j for i in range(1, len(words))
+               if starts[i] - starts[i - 1] < min(MIN_GAP, aligned[i] - aligned[i - 1]) - 1e-9
+               for j in (i - 1, i) if kept[j]]
+        if not bad:
+            break
+        for j in bad:
+            kept[j] = False
+    for w, start in zip(words, starts):
+        w["start"] = start
+    refill_ends(words, kept, doc["pauses"], doc["duration"])
+    for i, (w, o) in enumerate(zip(words, old)):
+        limit = words[i + 1]["start"] if i + 1 < len(words) else doc["duration"]
+        if o is not None and w["start"] < o["end"] <= limit and same_time(o["end"], w["end"]):
+            w["end"] = o["end"]
+            if o.get("end_set"):
+                w["end_set"] = True
+    doc["review"] = review_list(doc["lines"])
 
 
 def refill_ends(words: list[dict], moved: list[bool], pauses: list, duration: float) -> None:
@@ -123,7 +157,8 @@ def follow_words(changes: list[dict], doc: dict, stored: dict) -> list[dict]:
     now = {id(old): i for i, old in enumerate(earlier_selves(words, stored)) if old is not None}
     old_words = flat_words(stored["lines"])
     return [c if c.get("words") is None else
-            {**c, "words": [now[id(old_words[i])] for i in c["words"] if id(old_words[i]) in now]}
+            {**c, **{key: [now[id(old_words[i])] for i in c[key] if id(old_words[i]) in now]
+                     for key in ("words", "pushed") if key in c}}
             for c in changes]
 
 
@@ -149,7 +184,7 @@ def settle_ends(doc, stored: dict, realigned: bool = False) -> None:
     When the lines or words differ, the document has been aligned again and its ends are new,
     so only a word marked "end_set" has an end set by hand: every other end is recomputed.
     `realigned` says it has been aligned again even if the words are the same, and that it carries the
-    mark of every end set by hand.
+    mark of every end set by hand. An end of it that aligning again left as it was stays so.
 
     An end set by hand never runs past the next word's start (the end of the song for the
     last word), and is pushed along when the word's own start reaches it. `doc` is not
@@ -179,7 +214,11 @@ def settle_ends(doc, stored: dict, realigned: bool = False) -> None:
                 w["end"] = end
             elif differ or moved[i] or moved[i + 1]:
                 recomputed = word_end(starts[i], nxt, stored.get("pauses", []), stored["duration"])
-                w["end"] = max(recomputed, starts[i])
+                recomputed = max(recomputed, starts[i])
+                limit = stored["duration"] if nxt is None else nxt
+                as_stored = o is not None and end == o["end"] and not (moved[i] or moved[i + 1])
+                kept = realigned and starts[i] < end <= limit and (as_stored or same_time(end, recomputed))
+                w["end"] = end if kept else recomputed
     except (KeyError, TypeError, ValueError):
         return
 

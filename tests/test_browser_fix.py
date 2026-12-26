@@ -39,7 +39,7 @@ def test_marked_words_move_are_pinned_and_compared_and_the_rest_stay_marked(serv
     expect(button(page, "Unpin")).to_be_visible()
     expect(marked(page)).to_have_text(["my"])
     expect(names(page)).to_have_text(["Re-timed", "Mine"])
-    expect(page.locator("#summary")).to_have_text("1 word moved on 1 line, 0 by more than 0.5 s.")
+    expect(page.locator("#summary")).to_have_text("2 words moved on 1 line, 0 by more than 0.5 s.")  # "hello" ends later
     expect(page.locator("#changes li")).to_have_count(0)  # the summary stands in for an entry
     assert app.words()[0][1][0] == 4.5  # nothing stored
     assert app.aligner.asked == []

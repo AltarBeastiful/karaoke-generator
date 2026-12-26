@@ -289,6 +289,7 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
         if reason := review.skipped(doc["changes"]):
             doc["review_skipped"] = reason
         progress("reviewing timing")  # a cancel during the review
+    timing.keep_small_moves(doc, page)
     _as_proposal(doc, stored)
     if not llm:
         progress("aligning", 1.0)  # the last chance to cancel

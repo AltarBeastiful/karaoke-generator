@@ -1,4 +1,6 @@
 """Align again, on the preview page in a real browser, with a stubbed aligner."""
+import re
+
 from karaoke import align
 
 from .test_browser import (  # noqa: F401  (the fixtures)
@@ -15,14 +17,23 @@ def cancel_button(page):
     return page.get_by_role("button", name="Cancel")
 
 
+def past_the_warning(page):
+    """Where aligning first warns of hand edits not pinned: go on without pinning them."""
+    warning = page.get_by_role("dialog", name="Align again")
+    if warning.is_visible():
+        warning.get_by_role("button", name="Align anyway").click()
+
+
 def align_again(page):
     align_button(page).click()
+    past_the_warning(page)
     expect(status(page)).to_contain_text("Aligned again")
 
 
 def shows(page, text, start):
     word(page, text).click()
-    expect(selected(page)).to_have_text(f"{text}: {start:.2f} s")
+    # after a re-time, how far it moved the word follows
+    expect(selected(page)).to_have_text(re.compile(rf"^{text}: {start:.2f} s"))
 
 
 def test_the_result_is_unsaved_and_one_undo_takes_it_back(serve, page):
@@ -154,6 +165,7 @@ def test_cancel_gives_the_editor_back_as_it_was(serve, page):
     nudge(page, "there", "Control+ArrowRight", 1)
     app.aligner.gate.clear()
     align_button(page).click()
+    past_the_warning(page)
     cancel_button(page).click()
     expect(status(page)).to_have_text("Aligning again was cancelled. Nothing was changed.")
     expect(total(page)).to_have_text("1 unsaved change")
@@ -178,7 +190,7 @@ def test_unsure_words_are_flagged_and_old_flags_go(serve, page):
     align_again(page)
     expect(flags_left(page)).to_have_text("3 words left to check")  # "my", and two words now held into silence
     press(page, "Enter")
-    expect(selected(page)).to_have_text("my: 5.10 s")
+    expect(selected(page)).to_contain_text("my: 5.10 s")
     button(page, "Undo").click()
     expect(flags_left(page)).to_have_text("2 words left to check")
 

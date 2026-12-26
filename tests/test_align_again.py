@@ -333,3 +333,43 @@ def test_a_review_that_cannot_run_still_gives_the_alignment_and_says_why(client,
     monkeypatch.setenv("KARAOKE_LLM_CMD", "no-such-review-command")
     result = aligned(client, *made(client, llm_review="true"))
     assert result["review_skipped"] == "AI review command not found: no-such-review-command"
+
+
+def test_a_start_moved_by_0_05_s_or_less_keeps_its_previous_time(client):
+    job_id, doc = made(client)
+    client.aligner.shift = 0.05
+    flat(doc)[1]["start"] = 4.4  # "there", not saved: the aligner puts it at 4.55, further off
+    out = flat(aligned(client, job_id, doc))
+    assert [w["start"] for w in out][:4] == [4.0, 4.55, 5.0, 5.5]
+
+
+def test_an_end_moved_by_0_05_s_or_less_keeps_its_previous_time_and_a_save_keeps_it(client):
+    job_id, doc = made(client)
+    client.aligner.shift = 0
+    flat(doc)[0]["end"] = 4.47  # "hello", set by hand, not saved: aligning ends it at 4.5, where "there" starts
+    flat(doc)[1]["end"] = 4.98  # "there": likewise, at 5.0
+    proposal = aligned(client, job_id, doc)
+    assert [(w["end"], w.get("end_set")) for w in flat(proposal)[:2]] == [(4.47, True), (4.98, True)]
+    saved = flat(save(client, job_id, proposal))
+    assert [w["end"] for w in saved[:2]] == [4.47, 4.98]
+
+
+def test_an_end_the_server_worked_out_stays_through_a_save_when_it_moved_little(client):
+    job_id, doc = made(client)
+    client.aligner.shift = 0
+    stored = client.data / "jobs" / job_id / "timing.json"
+    flat(doc)[0]["end"] = 4.47  # as stored: by the rule of a new karaoke it would be 4.5
+    stored.write_text(json.dumps(doc))
+    proposal = aligned(client, job_id, doc)
+    assert flat(proposal)[0]["end"] == 4.47
+    saved = flat(save(client, job_id, proposal))[0]
+    assert saved["end"] == 4.47 and not saved.get("end_set")
+
+
+def test_a_previous_time_is_not_kept_where_it_would_put_the_words_out_of_order(client):
+    job_id, doc = made(client)
+    client.aligner.shift = 0
+    client.aligner.old[1:3] = [4.46, 4.58]  # "there" 0.04 s early, "my" far earlier: 4.5 would be 0.08 s from it
+    proposal = aligned(client, job_id, doc)
+    assert [w["start"] for w in flat(proposal)][:3] == [4.0, 4.46, 4.58]
+    assert flat(proposal)[0]["end"] == 4.46

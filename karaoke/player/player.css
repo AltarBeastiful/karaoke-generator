@@ -37,6 +37,7 @@
 #tools #aligner .buttons{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:auto}
 #tools #aligner button{padding:6px 2px}
  #selected,#flags,#total{display:block;margin-bottom:6px;font-size:16px}
+ #moved{font-size:12px;color:#bcb8c6}
  /* the unsaved changes stay at the foot of the panel: how many there are is always on screen */
  #tools #unsaved{position:sticky;bottom:-6px;flex:1 1 0;padding-bottom:14px;background:#1a1030;display:grid;
  grid-template-columns:auto 1fr;grid-template-rows:auto auto minmax(var(--list,76px),1fr) auto auto}
@@ -152,6 +153,13 @@ max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/
  color:#fff;background:#0c0a1e;border:1px solid #4a3a6e;border-radius:6px;padding:8px;font:16px/1.5 system-ui}
  #lyrics .buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
  #lyrics button{min-height:44px;min-width:88px}
+ /* the warning before aligning again */
+ #unpinned{color:#fff;background:#1a1030;border:1px solid #4a3a6e;border-radius:10px;padding:16px;
+ box-sizing:border-box;width:min(460px,calc(100vw - 24px));font:14px/1.4 system-ui}
+ #unpinned::backdrop{background:#0c0a1ecc}
+ #unpinned h2{font-size:16px;margin:0 0 8px} #unpinned p{margin:0 0 14px}
+ #unpinned .buttons{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+ #unpinned button{min-height:44px;min-width:88px} #unpinned button[value=pin]{border-color:var(--hi)}
  /* the timeline: the times of the selected word and their steps, then a stretch of the song as blocks */
  #timeline{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;
  padding:8px 10px 10px;background:#1a1030;border-radius:0 0 10px 10px;font:14px system-ui}
@@ -250,7 +258,8 @@ max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/
   #pending button{min-height:44px}
   #as-saved{width:100%;text-align:center}
   /* the first row is shared with the Back to preview button only */
-  #selected{order:-1;width:calc(100% - 175px);margin-right:175px;min-height:40px;display:flex;align-items:center}
+  #selected{order:-1;width:calc(100% - 175px);margin-right:175px;min-height:40px;display:flex;flex-wrap:wrap;
+   align-content:center;align-items:baseline;column-gap:6px}
   #tools label{margin:0}
   #tools button{min-height:44px;min-width:44px}
   #speeds button{flex:none}
@@ -319,6 +328,8 @@ max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/
     name, which the timeline shows */
  @media (max-width:500px) and (max-height:600px) and (pointer:coarse){
   #tools #selected{display:none}
+  /* but how far a change moved takes that place back, while such a word is selected */
+  #tools #selected:has(#moved){display:flex} #tools:has(#moved) label{display:none}
   #tools label{order:-1;width:calc(100% - 175px);margin-right:175px;min-height:44px;font-size:13px}
   #tools #timeline{row-gap:4px}
   /* one row for the sound and the unsaved count: "Sound wave" is cut to "Wave", and the flagged words get a

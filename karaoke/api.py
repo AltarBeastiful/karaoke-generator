@@ -534,6 +534,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                 proposal = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"lines": []}
             saved = {"by": "user", "field": "timing", "at": time.time(),
                      "words": timing.retimed_words(doc, old, proposal)}
+            flat = timing.flat_words(doc["lines"])
+            saved["pushed"] = [i for i in saved["words"] if "pushed" in flat[i].get("flags", [])]
             doc["changes"] = timing.follow_words(old.get("changes", []), doc, old) + [saved]
             if differ:  # the uploaded lyrics.txt stays as it was
                 (d / "lyrics_used.txt").write_text(timing.recorded_lyrics(doc), encoding="utf-8")
