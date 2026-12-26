@@ -537,7 +537,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
             doc["changes"] = timing.follow_words(old.get("changes", []), doc, old) + [saved]
             if differ:  # the uploaded lyrics.txt stays as it was
                 (d / "lyrics_used.txt").write_text(timing.recorded_lyrics(doc), encoding="utf-8")
-            pipeline.write_timing(d, doc)
+            pipeline.save_timing(d, doc, saved["at"])
             store.update(job_id, review=doc["review"], changes=doc["changes"])
             store.submit(job_id, RENDER, actions[RENDER])
 
