@@ -357,6 +357,21 @@ def write_timing(job_dir: Path, doc: dict) -> None:
     write_json(job_dir / "timing.json", doc)
 
 
+def save_timing(job_dir: Path, doc: dict, at: float) -> None:
+    """Write a timing a person saved, and add it to the karaoke's timing history: history/00001.json and on,
+    each {"at": time, "timing": document}. The first save also keeps, first, what was stored until then."""
+    history = job_dir / "history"
+    history.mkdir(exist_ok=True)
+    kept = len(list(history.glob("*.json")))
+    if not kept:
+        stored = job_dir / "timing.json"
+        write_json(history / "00001.json", {"at": stored.stat().st_mtime,
+                                            "timing": json.loads(stored.read_text(encoding="utf-8"))})
+        kept = 1
+    write_timing(job_dir, doc)
+    write_json(history / f"{kept + 1:05}.json", {"at": at, "timing": doc})
+
+
 def write_json(path: Path, content: dict) -> None:
     """Write a file of JSON whole, or not at all."""
     tmp = path.with_name(path.name + ".tmp")
