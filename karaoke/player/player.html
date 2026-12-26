@@ -40,18 +40,36 @@ __CSS__</style></head><body>
   </section>
   <div id="sound"></div>
   <section id="checks" aria-labelledby="h-check">
-   <h2 id="h-check">To check</h2>
+   <h2><span id="h-check">To check</span> <button id="check-help-button" class="help-button" popovertarget="check-help" aria-label="How checking works" title="How checking works">?</button></h2>
+   <div id="check-help" class="help" popover role="dialog" aria-labelledby="h-check-help">
+    <h3 id="h-check-help">How checking works</h3>
+    <p>Words to check are <b>flagged</b> (dashed red: the timing is in doubt) or <b>marked</b> by you (amber ✕).</p>
+    <ol>
+     <li><b>Listen</b> and mark each word that is off, without stopping the song.</li>
+     <li><b>Go through them</b> with <b>Next to check</b>.</li>
+     <li><b>Fix each one:</b> press <b>S</b> as you hear it, use <b>Move word here</b>, drag it, or nudge it with <b>◀ ▶</b>. Already right? <b>Pin</b> it. Moving or pinning a word takes it off the list.</li>
+     <li><b>Save</b> when it sounds right.</li>
+    </ol>
+    <dl>
+     <dt>Mark <kbd>W</kbd></dt><dd>While the song plays, marks the word just sung. While it is paused, marks or unmarks the selected word.</dd>
+     <dt>Next to check <kbd>Enter</kbd></dt><dd>Selects the next flagged or marked word and plays its line.</dd>
+     <dt>Pin <kbd>P</kbd></dt><dd>Keeps the selected word where it is when you align again (green dot). Press again to unpin.</dd>
+     <dt>Pin my edits</dt><dd>Pins every word you have moved by hand. Do it before <b>Align again</b>: moving a word does not pin it.</dd>
+    </dl>
+    <p>Many words off? <button data-help="fix-help">How to fix a song</button></p>
+    <button class="close" popovertarget="check-help" popovertargetaction="hide">Close</button>
+   </div>
    <span id="flags"></span>
    <div class="buttons">
     <button id="mark-word" aria-keyshortcuts="W" disabled><span>Mark</span> <kbd aria-hidden="true">W</kbd></button>
-    <button id="next" aria-keyshortcuts="Enter" disabled>Next to check</button>
+    <button id="next" aria-keyshortcuts="Enter" disabled>Next to check <kbd aria-hidden="true">Enter</kbd></button>
     <button id="pin" aria-keyshortcuts="P" disabled><span>Pin</span> <kbd aria-hidden="true">P</kbd></button>
     <button id="pin-changed" title="Pin every word you have moved by hand, saved or not" disabled>Pin my edits</button>
    </div>
   </section>
   <section id="aligner" aria-labelledby="h-align">
-   <h2><span id="h-align">Alignment</span> <button id="fix-help-button" popovertarget="fix-help" aria-label="How to fix a song" title="How to fix a song">?</button></h2>
-   <div id="fix-help" popover role="dialog" aria-labelledby="h-fix-help">
+   <h2><span id="h-align">Alignment</span> <button id="fix-help-button" class="help-button" popovertarget="fix-help" aria-label="How to fix a song" title="How to fix a song">?</button></h2>
+   <div id="fix-help" class="help" popover role="dialog" aria-labelledby="h-fix-help">
     <h3 id="h-fix-help">How to fix a song</h3>
     <ol>
      <li><b>A passage far off</b> (more than half a second): select its first word, press <b>S</b> as you hear it start, then <b>Align again</b>.</li>
@@ -60,7 +78,8 @@ __CSS__</style></head><body>
      <li><b>Still off, or not moved:</b> press <b>Enter</b> or <b>Next to check</b> to go through the marked and flagged words, and place each yourself with <b>Move word here</b> or <b>S</b>.</li>
     </ol>
     <p>Dragging or nudging does not pin a word, so Align again may move it back. A line made worse can be switched back with the button on its left. Save when it sounds right.</p>
-    <button popovertarget="fix-help" popovertargetaction="hide">Close</button>
+    <p>Checking words one by one? <button data-help="check-help">How checking works</button></p>
+    <button class="close" popovertarget="fix-help" popovertargetaction="hide">Close</button>
    </div>
    <div class="buttons">
     <button id="align" aria-describedby="align-hint" disabled>Align again</button>

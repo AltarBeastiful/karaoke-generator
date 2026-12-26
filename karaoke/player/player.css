@@ -40,6 +40,8 @@
  #moved{font-size:12px;color:#bcb8c6}
  /* the count shares the heading's row: the panel has no height for a row of its own above two of buttons */
  #tools #checks{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;align-items:center;padding:4px 0}
+ /* Next to check is the longer name: the wider column, to stay on one line with its key */
+ #tools #checks>.buttons{grid-template-columns:1fr 1.4fr}
  #checks>h2{grid-column:1} #checks>span{grid-area:1/2;justify-self:end;margin:0} #checks>.buttons{grid-column:1/-1}
  /* the unsaved changes stay at the foot of the panel: how many there are is always on screen */
  #tools #unsaved{position:sticky;bottom:-6px;flex:1 1 0;padding-bottom:14px;background:#1a1030;display:grid;
@@ -140,13 +142,14 @@
  max-width:min(440px,calc(100vw - 32px));font:14px/1.4 system-ui}
  #options::backdrop{background:#0c0a1ecc}
 /* how to fix a song: opened by the ? beside the aligner's name */
-#fix-help-button{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;padding:0;
+.help-button{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;padding:0;
 border-radius:50%;font:700 11px/1 system-ui;vertical-align:top}
-#fix-help{color:#fff;background:#1a1030;border:1px solid #4a3a6e;border-radius:10px;padding:18px 22px;
+.help{color:#fff;background:#1a1030;border:1px solid #4a3a6e;border-radius:10px;padding:18px 22px;
 max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/1.4 system-ui}
-#fix-help::backdrop{background:#0c0a1ecc}
-#fix-help h3{font-size:16px;margin:0 0 10px} #fix-help ol{padding-left:20px;margin:0 0 10px} #fix-help li{margin-bottom:8px}
-#fix-help p{margin:0 0 10px;opacity:.75} #fix-help>button{display:block;margin-left:auto;min-height:44px;min-width:88px}
+.help::backdrop{background:#0c0a1ecc}
+.help h3{font-size:16px;margin:0 0 10px} .help ol{padding-left:20px;margin:0 0 10px} .help li{margin-bottom:8px}
+.help p{margin:0 0 10px;opacity:.75} .help>.close{display:block;margin-left:auto;min-height:44px;min-width:88px}
+.help dl{margin:0 0 10px} .help dt{font-weight:700} .help dd{margin:0 0 8px} .help p button{font-size:13px;min-height:32px}
  #options h2{font-size:16px;margin:0 0 8px} #options p{margin:0 0 8px;opacity:.75}
  #options label{display:flex;align-items:center;gap:10px;min-height:44px}
  #options input[type=checkbox]{flex:none;width:18px;height:18px;margin:0;accent-color:var(--hi)}
@@ -170,7 +173,7 @@ max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/
  #timeline{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;
  padding:8px 10px 10px;background:#1a1030;border-radius:0 0 10px 10px;font:14px system-ui}
  #play{min-height:44px;font-size:16px;text-align:center} #play span{min-width:3.5em}  /* room for "Pause", so that it never changes width */
- #speeds{margin-right:8px} #timeline #speeds{margin-right:0}
+ #speeds{margin-right:8px}  /* sets Start apart from the speeds */
  .edge{display:flex;align-items:center;gap:6px}
  .edge .name{font-size:12px;opacity:.75}
  .edge output{min-width:3.4em;text-align:center;font-variant-numeric:tabular-nums;font-weight:700;font-size:16px}

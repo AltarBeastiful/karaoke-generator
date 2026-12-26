@@ -1248,7 +1248,8 @@ def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, p
 
 
 KEYCAPS = {"Start word now": "S", "Start line now": "L", "Pin": "P", "Line earlier": "Shift ←", "Line later": "Shift →",
-           "Undo": "Ctrl Z", "Mark": "W"}
+           "Undo": "Ctrl Z", "Mark": "W",
+           "Next to check": "Enter"}
 
 
 def test_left_and_right_go_back_and_forward_in_the_song_and_change_no_word(serve, page):
@@ -1271,7 +1272,7 @@ def test_each_button_with_a_key_shows_it_and_a_list_has_all_the_keys(serve, page
     edit(page, serve())
     for name, key in KEYCAPS.items():
         expect(button(page, name).locator("kbd")).to_have_text(key)
-    for name in ("Replay line", "Save", "Play", "Next to check", "Start earlier", "Start later", "End earlier",
+    for name in ("Replay line", "Save", "Play", "Start earlier", "Start later", "End earlier",
                  "End later"):
         expect(button(page, name).locator("kbd")).to_have_count(0)
     word(page, "friend").click()  # with no word selected, they say that instead
@@ -1285,6 +1286,23 @@ def test_each_button_with_a_key_shows_it_and_a_list_has_all_the_keys(serve, page
         expect(keys.locator("dt", has_text=re.compile(f"^{text}$"))).to_be_visible()
     button(page, "Close").click()
     expect(keys).to_be_hidden()
+
+
+def test_to_check_has_its_help_which_holds_back_the_editing_keys_and_leads_to_the_other(serve, page):
+    edit(page, serve(flagged_doc()))
+    word(page, "friend").click()
+    button(page, "How checking works").click()
+    checking = page.get_by_role("dialog", name="How checking works")
+    expect(checking).to_be_visible()
+    press(page, "Control+ArrowRight")
+    expect(selected(page)).to_have_text("friend: 5.50 s")
+    checking.get_by_role("button", name="How to fix a song").click()
+    expect(checking).to_be_hidden()
+    fixing = page.get_by_role("dialog", name="How to fix a song")
+    fixing.get_by_role("button", name="How checking works").click()
+    expect(fixing).to_be_hidden()
+    checking.get_by_role("button", name="Close").click()
+    expect(checking).to_be_hidden()
 
 
 def test_the_key_list_opens_from_the_keyboard_and_holds_back_the_editing_keys(serve, page):

@@ -2702,6 +2702,13 @@ $('count').onclick = () => {
   revealChange();
 };
 $('help').onclick = () => $('keys').showModal();
+// from one help to the other: popovertarget would open it on top of this one
+for (const link of document.querySelectorAll('[data-help]')) {
+  link.onclick = () => {
+    link.closest('.help').hidePopover();
+    $(link.dataset.help).showPopover();
+  };
+}
 
 // each control that a phone moves has a mark left where it was, to come back to
 const marked = id => {
@@ -2769,7 +2776,7 @@ addEventListener('keydown', e => {
   // Alt with left or right is Back and Forward in the browser: never while editing
   if (e.altKey && arrow) e.preventDefault();
   // with the list of keys open, keys are for the list; Alt is only for finer steps
-  if ($('keys').open || $('lyrics').open || $('options').open || $('unpinned').open || $('fix-help').matches(':popover-open') || e.altKey && !arrow) return;
+  if ($('keys').open || $('lyrics').open || $('options').open || $('unpinned').open || document.querySelector('.help:popover-open') || e.altKey && !arrow) return;
   if (drag) {  // one edit at a time
     e.preventDefault();
     return;
@@ -2812,7 +2819,7 @@ addEventListener('keydown', e => {
 // some browsers press a focused button when Space is let go
 addEventListener('keyup', e => {
   if (e.key === ' ' && (document.body.classList.contains('edit') || !pressable(e.target)) && !$('lyrics').open && !$('options').open
-      && !$('unpinned').open && !$('fix-help').matches(':popover-open')) {
+      && !$('unpinned').open && !document.querySelector('.help:popover-open')) {
     e.preventDefault();
   }
 }, true);
