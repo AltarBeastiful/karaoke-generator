@@ -38,6 +38,9 @@
 #tools #aligner button{padding:6px 2px}
  #selected,#flags,#total{display:block;margin-bottom:6px;font-size:16px}
  #moved{font-size:12px;color:#bcb8c6}
+ /* the count shares the heading's row: the panel has no height for a row of its own above two of buttons */
+ #tools #checks{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;align-items:center;padding:4px 0}
+ #checks>h2{grid-column:1} #checks>span{grid-area:1/2;justify-self:end;margin:0} #checks>.buttons{grid-column:1/-1}
  /* the unsaved changes stay at the foot of the panel: how many there are is always on screen */
  #tools #unsaved{position:sticky;bottom:-6px;flex:1 1 0;padding-bottom:14px;background:#1a1030;display:grid;
  grid-template-columns:auto 1fr;grid-template-rows:auto auto minmax(var(--list,76px),1fr) auto auto}
@@ -109,6 +112,7 @@
  button[aria-keyshortcuts]{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left}
  kbd{font:600 11px/1 system-ui;white-space:nowrap;padding:3px 5px;background:#0c0a1e;border:1px solid #6a5a92;
  border-bottom-width:2px;border-radius:4px}
+ button[aria-keyshortcuts]:not(:has(kbd)){justify-content:center}
  /* above the panel's parts: what is heard and seen while editing, as icons, and the list of keys */
  #view{position:absolute;top:8px;left:14px;display:flex;gap:6px} #view button{width:30px;height:30px;padding:0}
  #view #vocals,#view #wave-switch,#timeline #replay{font-size:0}
@@ -163,12 +167,12 @@ max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/
  /* the timeline: the times of the selected word and their steps, then a stretch of the song as blocks */
  #timeline{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;
  padding:8px 10px 10px;background:#1a1030;border-radius:0 0 10px 10px;font:14px system-ui}
- #play{min-height:44px;font-size:16px} #play span{min-width:3.5em}  /* room for "Pause", so that it never changes width */
- #timeline #mark-word,#timeline #next{min-height:44px} #speeds{margin-right:8px}
- .edge{display:flex;align-items:center;gap:6px;margin-right:14px}
+ #play{min-height:44px;font-size:16px;text-align:center} #play span{min-width:3.5em}  /* room for "Pause", so that it never changes width */
+ #speeds{margin-right:8px} #timeline #speeds{margin-right:0}
+ .edge{display:flex;align-items:center;gap:6px}
  .edge .name{font-size:12px;opacity:.75}
  .edge output{min-width:3.4em;text-align:center;font-variant-numeric:tabular-nums;font-weight:700;font-size:16px}
- .edge button{justify-content:center;min-width:52px;padding:5px 8px}
+ .edge button{justify-content:center;min-width:44px;padding:5px 8px}
  /* its place is kept while it is not offered, so that nothing moves when it is */
  #timeline #follow{margin-left:auto;justify-content:center;width:32px;height:32px;padding:0;visibility:hidden;
  color:#0c0a1e;background:#ff5fd2;border-color:#ff5fd2} #timeline #follow.shown{visibility:visible}

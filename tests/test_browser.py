@@ -852,11 +852,9 @@ def test_the_play_button_plays_and_pauses_and_follows_the_player(serve, page):
     edit(page, serve())
     timeline = region(page, "Timeline")
     play_button = timeline.get_by_role("button", name="Play", exact=True)
-    expect(play_button.locator("kbd")).to_have_text("Space")
     play_button.click()
     playing(page)
     pause_button = timeline.get_by_role("button", name="Pause", exact=True)
-    expect(pause_button.locator("kbd")).to_have_text("Space")
     pause_button.click()
     playing(page, False)
     expect(play_button).to_be_visible()
@@ -1209,12 +1207,12 @@ def test_a_long_list_of_changes_scrolls_and_covers_nothing_above_it(serve, page)
 def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, page):
     edit(page, serve(long_doc()))
     for name, controls in (("Selected word", ("Start word now", "Start line now", "Line earlier", "Line later")),
-                           ("To check", ("Pin",)),
+                           ("To check", ("Mark", "Next to check", "Pin")),
                            ("Unsaved changes", ("Undo", "Save"))):
         expect(region(page, name).get_by_role("heading", name=name)).to_be_visible()
         for control in controls:
             expect(region(page, name).get_by_role("button", name=control, exact=True)).to_be_visible()
-    for name in ("Mark", "Next to check", "Replay line", "100%"):  # beside Play
+    for name in ("Replay line", "100%"):  # beside Play
         expect(region(page, "Timeline").get_by_role("button", name=name, exact=True)).to_be_visible()
     for name in ("Vocals", "Sound wave", "?"):
         expect(button(page, name)).to_be_visible()
@@ -1229,8 +1227,8 @@ def test_a_wide_screen_has_the_lyrics_beside_a_panel_that_stays_in_view(serve, p
     assert box(page.locator("#tools"))["top"] >= 0
 
 
-KEYCAPS = {"Play": "Space", "Start word now": "S", "Start line now": "L", "Start earlier": "Ctrl ←", "Start later": "Ctrl →", "End earlier": "Ctrl ↓", "End later": "Ctrl ↑",
-           "Pin": "P", "Mark": "W", "Line earlier": "Shift ←", "Line later": "Shift →", "Next to check": "Enter", "Undo": "Ctrl Z"}
+KEYCAPS = {"Start word now": "S", "Start line now": "L", "Pin": "P", "Line earlier": "Shift ←", "Line later": "Shift →",
+           "Undo": "Ctrl Z"}
 
 
 def test_left_and_right_go_back_and_forward_in_the_song_and_change_no_word(serve, page):
@@ -1253,7 +1251,8 @@ def test_each_button_with_a_key_shows_it_and_a_list_has_all_the_keys(serve, page
     edit(page, serve())
     for name, key in KEYCAPS.items():
         expect(button(page, name).locator("kbd")).to_have_text(key)
-    for name in ("Replay line", "Save"):
+    for name in ("Replay line", "Save", "Play", "Mark", "Next to check", "Start earlier", "Start later", "End earlier",
+                 "End later"):
         expect(button(page, name).locator("kbd")).to_have_count(0)
     keys = page.get_by_role("dialog", name="Keyboard controls")
     expect(keys).to_be_hidden()
