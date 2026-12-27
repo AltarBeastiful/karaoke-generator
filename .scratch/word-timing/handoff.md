@@ -2,6 +2,24 @@
 
 Status: needs-triage
 
+## Latest: HyperSync on deux, big start mistakes (20 songs, one run each)
+
+| AI review on HyperSync + deux | Words to fix | Starts >0.5 s | >1 s | Line starts >1 s |
+|---|---|---|---|---|
+| as before (run twice) | 355, 355 | 137, 139 | 89, 92 | 18, 19 |
+| confidence fixed | 357 | 135 | 78 | 16 |
+| confidence fixed, shown MMS_FA's start where they differ by >0.3 s | 306 | 102 | 67 | 11 |
+
+- **Bug found:** HyperSync's confidence is a sum of logits (-5 to 25), and the review is told 0 to 1. All older HyperSync
+  "with review" rows have it. The fix used: `1 / (1 + exp(-(c - 12) / 2))`.
+- **New failure with the second opinion:** Tom Orlando, 3:19, the review took MMS_FA's starts 15-25 s away from
+  HyperSync's right ones. Untried: a guard on very long moves, or asking for the reason per line.
+- Still lost: Pure Mids ("aw ah" chants, 24 starts >1 s in both), Fire Inside's ending.
+- Mode 3 changes next to nothing on HyperSync (words to fix 306 to 309 with the second opinion).
+- Report: new section "1b. Big mistakes in word starts", with the worst places to click and hear.
+- Scripts: `hs-run/hs_second.py` (`base`, `fixed`, `second`), `mms_raw.py`, `level_more.py`; `hand-report/big_errors.py`.
+- Metrics and unused HyperSync options: `research-metrics-and-hypersync.md` (decoder options are the next untried lead).
+
 ## Where the user is
 
 - Wants **better metrics** before deciding anything. Looking at HyperSync in the report, they see big start mistakes
