@@ -39,6 +39,13 @@ of a line weighted higher; signed error (early against late); seconds of wrong h
   today) and deux are non-commercial too.
 - Agents' untested-with-review leads: learned word ends; "last letter, then level drop"; full-mix second listen.
 
+## Leads from the advice check (Duality vocals, no AI review; missing lines, digits and "(x2)" are simulated)
+
+- Optional `<star>` gap between lines: nothing on complete lyrics, clear gain when lines are missing from the sheet.
+- Forbid a word straddling a pause: 95.0 to 96.2% of starts, almost all from one song.
+- Text bugs: digits ("1999") become empty; "(x2)" is aligned as a word; French œ and æ are dropped ("cœur" to "cur");
+  "Couplet 1", "Pont", "(bis)" are kept as if sung.
+
 ## Where things are
 
 - Report: `~/karaoke-compare/hand-timed/index.html` (previous page: `old.html`); experiments list in `experiments.js`.
@@ -47,7 +54,6 @@ of a line weighted higher; signed error (early against late); seconds of wrong h
 - HyperSync: `~/.cache/karaoke-bench/explore-align/hs-run/` (`hs_run.py`, `hs_ai.py`, `hs_deux.py`, `hs_deux3.py`),
   Python in `../hsvenv`, model in `../models/hypersync`.
 - Agent reports: `~/.cache/karaoke-bench/explore-adaptive/report.md`, `explore-align/report.md`,
-  `explore-advice/report.md` (checking outside MMS_FA advice, e.g. the `<star>` wildcard token; asked to wrap up,
-  may be unfinished).
+  `explore-advice/report.md` (outside MMS_FA advice; finished early, unfinished parts and commands are listed there).
 - All of it is under `~/.cache`: copy out what should survive a cache cleanup.
 - Modal: run only a few calls at once (workspace limit 10 GPUs).
