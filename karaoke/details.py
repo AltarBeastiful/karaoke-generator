@@ -76,5 +76,7 @@ def details(job_dir: Path) -> dict:
     # the video's options as saved: an older karaoke has no entry for one added since
     options = {k: saved[k] for k in ("resolution", "guide_vocal", "break_bar") if k in saved}
     # the model of the tracks: all there is to say for a karaoke with no making record
-    separation = separate.model_name(saved["model"]) if "model" in saved else None
+    # a karaoke older than the choice of a model names none, and its tracks were Demucs'
+    model = saved.get("model") or (separate.DEFAULT if (job_dir / "stems.key").exists() else None)
+    separation = separate.model_name(model) if model else None
     return {"making": making, "options": options, "separation": separation, **out}

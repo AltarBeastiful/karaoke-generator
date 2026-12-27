@@ -156,3 +156,13 @@ def test_rebuilding_cleared_tracks_uses_the_model_that_made_them(client):
     assert wait(client, j["id"])["status"] == "done"
     assert (d / "vocals.wav").exists()
     assert client.separator.asked == ["resurrection", "resurrection"]
+
+
+def test_the_details_name_the_model_of_a_karaoke_older_than_the_choice(client):
+    j = made(client, model="htdemucs")
+    d = client.data / "jobs" / j["id"]
+    options = json.loads((d / "options.json").read_text())
+    del options["model"]
+    (d / "options.json").write_text(json.dumps(options))
+    (d / "making.json").unlink()
+    assert client.get(f"/jobs/{j['id']}/details").json()["separation"] == "htdemucs"
