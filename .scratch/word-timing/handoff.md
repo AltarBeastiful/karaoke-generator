@@ -8,7 +8,7 @@ Status: needs-triage
 **Word timing: Best** (Echora) **/ Faster** (HyperSync); `aligner` in the API and `--aligner` on the command line. Both run on a GPU at Modal
 (`align_echora`, `align_hypersync` in `karaoke/modal_app.py`); a local command (`KARAOKE_ECHORA_CMD`, `KARAOKE_HYPERSYNC_CMD`) is used instead when set.
 The scripts moved to `karaoke/aligners/`. Images checked under a temporary Modal app: Echora's times on HILA equal the benchmark's (all 322 words within
-0.04 s), 53 s for Echora and 42 s for HyperSync, cold start included. **Not deployed yet:** `deploy/deploy.sh` does it.
+0.04 s), 53 s for Echora and 42 s for HyperSync, cold start included. Deployed on 2026-12-29; no real karaoke has been made with it on the server yet.
 What follows was written before that: where it says the app's code is unchanged, or that the aligner is off by default, it no longer is.
 
 **HyperSync as a second aligner** is in the app, committed and pushed, **off by default** and not set up on the server.
