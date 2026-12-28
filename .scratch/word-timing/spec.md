@@ -1,6 +1,6 @@
 # Echora as second aligner, tried blind on my own French songs
 
-Status: ready-for-agent
+Status: ready-for-human (built; the trial waits for two to four more songs, see handoff.md)
 
 Steps 1 and 2 of `conclusions.md`. The app's own code does not change.
 
