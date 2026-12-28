@@ -18,6 +18,28 @@ a word takes HyperSync's end where the two agree on its start. Turn on with `KAR
 
 The session's goal (30% better, big start errors kept down) was met: 57% fewer words to fix, all 20 songs better on it.
 
+## Echora Kara 700M: tested 2026-12-28, beats HyperSync, not in the app
+
+Top pick of `research-untried-aligners.md`. Kim vocals, same 20 songs, 0.3 s; one review run each, reviewer pinned to Sonnet 5.6
+as in the earlier runs.
+
+| | Words to fix | Starts >0.3 s | Starts >1 s |
+|---|---|---|---|
+| Kim with HyperSync, reviewed (best before) | 296 | 149 | 71 |
+| Echora alone, **no review** (`acoustic_end_ms`) | 290 | 172 | 85 |
+| **Echora as second aligner** (HyperSync's role), reviewed | **237** | 110 | 48 |
+| **Echora places**, MMS_FA shown to the review | **232** | 107 | 45 |
+
+- The last two are level (one run each). As second aligner: 14 songs better, 3 worse (Embers 32 to 40), none with more starts >1 s.
+- The full mix gave 188 starts >0.3 s off, exactly the card's figure, so the setup is right. Its authors chose the checkpoint with
+  these songs in view: confirm on other songs before trusting the size of the gain.
+- Toi et Moi: "mais" and "l'bonheur" are right, where HyperSync was late. Words to fix 0 as second aligner, 3 when it places.
+- About 2 minutes a song on this CPU with two running. Weights CC BY-NC 4.0, code AGPL-3.0.
+- **Next:** the 19 French JamendoLyrics songs (word starts and ends exist), then a choice of role, then the app's code.
+- **Trap:** the review uses Claude Code's default model unless `KARAOKE_LLM_CMD` names one. Pin it when comparing runs.
+- Scripts copied to `echora-kara/` here; they run from `~/.cache/karaoke-bench/explore-align/ek-run` (Python: `../ekvenv`,
+  models in `../models/echora-kara-700m-muq` and `../models/muq`).
+
 ## What the user thinks
 
 - Does not trust HyperSync to place words: good overall, but errs on parts you cannot miss. Verified on Toi et Moi:
@@ -28,7 +50,7 @@ The session's goal (30% better, big start errors kept down) was met: 57% fewer w
 
 ## Open
 
-- **French is not measured.** Toi et Moi's reference leans to MMS_FA. "Je sais" (Shy'M, job 75633c03a6d97305) is in the
+- **French is not measured** (JamendoLyrics has 19 French songs with word times: use them). Toi et Moi's reference leans to MMS_FA. "Je sais" (Shy'M, job 75633c03a6d97305) is in the
   report unchecked; if the user corrects its timing, it becomes a real reference. Listen at 1:05 and 2:30.
 - Not asked for yet: set HyperSync up on the server (needs its own Python environment there); add deux as a separation
   choice; use HyperSync in **Align again** and **Fix marked** (both go back to the app's own ends).
