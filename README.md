@@ -124,7 +124,7 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_MAX_UPLOAD_MB` | `80` | largest accepted upload |
 | `KARAOKE_LLM_CMD` | `claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence` | command used when a karaoke asks for `llm_review`, and by **Fix marked** |
 | `KARAOKE_LLM_TIMEOUT` | `600` | seconds |
-| `KARAOKE_HYPERSYNC_CMD` | unset (off) | command that runs HyperSync, for better word ends and fewer big mistakes; see [A second aligner](#a-second-aligner-optional) |
+| `KARAOKE_HYPERSYNC_CMD` | unset (off) | command that runs a second aligner, HyperSync or Echora, for better word ends and fewer big mistakes; see [A second aligner](#a-second-aligner-optional) |
 | `KARAOKE_HYPERSYNC_TIMEOUT` | `900` | seconds |
 | `KARAOKE_DEMUCS_MODEL` | `htdemucs` | the Demucs model the `htdemucs` choice runs: any Demucs model name |
 | `AUDIO_SEPARATOR_MODEL_DIR` | `~/.cache/audio-separator` | where the RoFormer models are kept |
@@ -194,6 +194,44 @@ python -m venv ~/hypersync-env
 git clone https://github.com/HyperAGILab/HyperSync && ~/hypersync-env/bin/pip install ./HyperSync
 export KARAOKE_HYPERSYNC_CMD="$HOME/hypersync-env/bin/python $PWD/scripts/hypersync_align.py"
 ```
+
+### Echora instead
+
+[Echora Kara](https://github.com/hcx-labs/echora-kara) can take HyperSync's place, through the same setting. On the same songs, with Kim vocals and the AI review, it left fewer words to fix:
+
+| | App alone | With HyperSync | With Echora |
+|---|---|---|---|
+| 20 English songs: words to fix | 696 | 296 | 237 |
+| English: starts more than 1 s off | 122 | 71 | 48 |
+| 19 French songs: words to fix | 621 | 398 | 294 |
+| French: starts more than 1 s off | 128 | 86 | 23 |
+
+Each is one run of the review. Echora's authors chose their model with these very songs in view, so expect less on others. It took about 1 minute a French song and 2 minutes an English one on a laptop without a GPU.
+
+Its code is AGPL-3.0, so it runs as a program of its own. Its weights and those of MuQ, which it needs, are CC BY-NC 4.0: not for commercial use. To install it, with [uv](https://docs.astral.sh/uv/), Python 3.12 and espeak-ng 1.51 or 1.52 (`apt install espeak-ng`):
+
+```bash
+git clone https://github.com/hcx-labs/echora-kara ~/echora-kara && cd ~/echora-kara
+git checkout 36924a8
+uv venv -p 3.12 && uv pip install -e ".[fusion]" transformers==5.16.1
+. .venv/bin/activate && sh scripts/fetch_resources.sh   # dictionaries, and the model that recognises the language
+# the two models, 2.7 GB; making a karaoke never downloads them
+hf download hcxlabs/echora-kara-700m-muq --revision 7c0cda150c8be886ed5ff2f903460f112cf4c7a2 --local-dir models/echora
+hf download OpenMuQ/MuQ-large-msd-iter --revision 0562a57814f6f8bbd9fdea0a25921a2fce1a841a --local-dir models/muq
+```
+
+Then, for the app:
+
+```bash
+export ECHORA_ALIGN=~/echora-kara/.venv/bin/echora-kara-align
+export ECHORA_MODEL=~/echora-kara/models/echora
+export ECHORA_MUQ_MODEL=~/echora-kara/models/muq
+export KARAOKE_HYPERSYNC_CMD="python3 /path/to/this/repository/scripts/echora_align.py"
+```
+
+It recognises by itself whether the lyrics are French or English, and a line of the other language inside a song. If it cannot tell, or is wrong, set `ECHORA_LANG` to `fr` or `en`. Other languages are not supported. The making record says "HyperSync" for Echora too.
+
+### Either one
 
 It runs once, when a karaoke is made. **Align again** in the editor goes back to the app's own ends. If it fails, the karaoke is made without it, and the making record says why.
 
