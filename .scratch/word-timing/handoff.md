@@ -57,7 +57,8 @@ Without the review: MMS_FA 648, HyperSync 547, Echora 303 (starts >1 s: 142, 180
 - Echora in either role against the app today: 17 songs better, 1 the same, 1 worse (1 word to fix, then 2).
 - One song (Les files d'attente, 67 against 39) makes the whole difference between the two roles.
 - Without "Christmas avec toi", HyperSync 301, Echora 258 and 242, and starts >1 s are level (24, 23, 26).
-- Independent check and recommendation: `conclusions.md`.
+- Independent check and recommendation: `conclusions.md`. Its steps 1 and 2 (an Echora command, and a blind trial on the user's songs) are
+  specified in `spec.md`; no app code changes.
 - HyperSync's and Echora's authors both report scores on these songs.
 - In the report under Songs: French. Data and scripts: `~/.cache/karaoke-bench/french-jamendo` (`score.py`, `publish.py`; copies in `echora-kara/french/`).
 
