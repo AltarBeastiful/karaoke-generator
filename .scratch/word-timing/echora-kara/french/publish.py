@@ -8,7 +8,7 @@ from score import load
 PAGE = Path.home() / "karaoke-compare/hand-timed"
 KEYS = {"MMS_FA": "kim:mms", "HyperSync": "hypersync:frkim", "Echora": "echora:raw",
         "MMS_FA starts, HyperSync ends": "kim:mms_hs", "MMS_FA starts, Echora ends": "kim:mms_ek"}
-REVIEWED = {"second": "kim:ek_second", "places": "echora:placed"}
+REVIEWED = {"today": "kim:today", "hs": "kim:second_aligner", "second": "kim:ek_second", "places": "echora:placed"}
 def peaks(x, sr):
     m, hop = np.abs(x).max(axis=1), sr // 100
     p = np.array([m[i:i + hop].max() for i in range(0, len(m), hop)])

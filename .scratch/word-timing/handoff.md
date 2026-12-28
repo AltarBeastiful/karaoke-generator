@@ -40,24 +40,22 @@ as in the earlier runs.
 - Scripts copied to `echora-kara/` here; they run from `~/.cache/karaoke-bench/explore-align/ek-run` (Python: `../ekvenv`,
   models in `../models/echora-kara-700m-muq` and `../models/muq`).
 
-### French: 19 JamendoLyrics songs, 5,461 words, Kim vocals, no review unless named (2026-12-28)
+### French: 19 JamendoLyrics songs, 5,461 words, Kim vocals (2026-12-28)
+
+**After the AI review**, one run each, Sonnet 5.6. The reference is the app today, reviewed like the rest: the user asked for reviewed
+scores to be compared with reviewed scores only, always against the current alignment.
 
 | | Words to fix | Starts >0.3 s | Starts >1 s | Lost places |
 |---|---|---|---|---|
-| MMS_FA | 648 | 295 | 142 | 24 |
-| HyperSync | 547 | 371 | 180 | 28 |
-| **Echora** | **303** | **142** | **52** | **7** |
-| MMS_FA starts, HyperSync ends | 466 | 295 | 142 | 24 |
-| MMS_FA starts, Echora ends | 442 | 295 | 142 | 24 |
-| **AI review: Echora as second aligner** | **294** | 138 | 23 | 5 |
-| **AI review: Echora places, MMS_FA shown** | **270** | 106 | 26 | 5 |
+| App today | 621 | 268 | 128 | 21 |
+| HyperSync as second aligner | 398 | 227 | 86 | 13 |
+| **Echora as second aligner** | **294** | 138 | 23 | 5 |
+| **Echora places**, MMS_FA shown to the review | **270** | 106 | 26 | 5 |
 
-The reviewed rows are one run each, Sonnet 5.6. One song (Les files d'attente, 67 against 39) makes their whole difference. Not run in
-French: the review of today's app, and of HyperSync as second aligner.
+Without the review: MMS_FA 648, HyperSync 547, Echora 303 (starts >1 s: 142, 180, 52).
 
-- Echora against MMS_FA: 17 songs better, 1 the same, 1 worse (1 word to fix, then 2). HyperSync starts words worse than MMS_FA in
-  French, as the user had heard.
-- Of MMS_FA's 142 starts >1 s off, Echora has 87 right and HyperSync 45.
+- Echora in either role against the app today: 17 songs better, 1 the same, 1 worse (1 word to fix, then 2).
+- One song (Les files d'attente, 67 against 39) makes the whole difference between the two roles.
 - HyperSync's and Echora's authors both report scores on these songs.
 - In the report under Songs: French. Data and scripts: `~/.cache/karaoke-bench/french-jamendo` (`score.py`, `publish.py`; copies in `echora-kara/french/`).
 

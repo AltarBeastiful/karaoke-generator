@@ -1,4 +1,5 @@
-"""The app's AI review on the French songs, with Echora in each role (see ek-run/review_run.py). review_fr.py second|places"""
+"""The app's AI review on the French songs, with Echora in each role (see ek-run/review_run.py). review_fr.py second|places|today|hs
+today: the app as it is (MMS_FA, no second aligner). hs: HyperSync as second aligner, as the app does it."""
 import copy, json, sys, traceback
 from concurrent.futures import ThreadPoolExecutor
 from common import D, NAMES
@@ -13,7 +14,8 @@ def run(mode, n):
         times = json.loads((D / "songs" / n / "ek.json").read_text())
         heard = {"lines": [{"words": [{"text": w["text"], "start": t[0], "end": t[2]} if t else {"text": w["text"], "start": 0, "end": 0, "skipped": True}
                                       for w, t in zip(words, times)]}]}
-        second = hypersync.starts(doc, heard)
+        if mode == "hs": heard = json.loads((D / "songs" / n / "hs.json").read_text())
+        second = None if mode == "today" else hypersync.starts(doc, heard)
         if mode == "places":
             second = [w["start"] for w in words]
             it, aligned, last = iter(times), [], 0.0
@@ -27,7 +29,8 @@ def run(mode, n):
         llm = review.CommandLLM(timeout=1200)
         made = review.review_timing(copy.deepcopy(doc), llm, second)
         if reason := review.skipped(made["changes"]): raise RuntimeError(f"AI review skipped: {reason}")
-        made = timing.validate(made); hypersync.use_ends(made, heard)
+        made = timing.validate(made)
+        if mode != "today": hypersync.use_ends(made, heard)
         out.with_suffix(".log").write_text(json.dumps({"changes": made["changes"], "usage": llm.usage}))
         out.write_text(json.dumps([[w["start"], w["end"]] for w in timing.flat_words(made["lines"])]))
         print("RESULT", mode, n, flush=True)
