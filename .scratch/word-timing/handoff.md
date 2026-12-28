@@ -35,12 +35,12 @@ as in the earlier runs.
   these songs in view: confirm on other songs before trusting the size of the gain.
 - Toi et Moi: "mais" and "l'bonheur" are right, where HyperSync was late. Words to fix 0 as second aligner, 3 when it places.
 - About 2 minutes a song on this CPU with two running. Weights CC BY-NC 4.0, code AGPL-3.0.
-- **Next:** the review on French in both roles (second aligner, or placing), to choose the role; then the app's code.
+- **The user said not to add Echora to the app for now** (2026-12-28): it is in the report only.
 - **Trap:** the review uses Claude Code's default model unless `KARAOKE_LLM_CMD` names one. Pin it when comparing runs.
 - Scripts copied to `echora-kara/` here; they run from `~/.cache/karaoke-bench/explore-align/ek-run` (Python: `../ekvenv`,
   models in `../models/echora-kara-700m-muq` and `../models/muq`).
 
-### French: 19 JamendoLyrics songs, 5,461 words, Kim vocals, no review (2026-12-28)
+### French: 19 JamendoLyrics songs, 5,461 words, Kim vocals, no review unless named (2026-12-28)
 
 | | Words to fix | Starts >0.3 s | Starts >1 s | Lost places |
 |---|---|---|---|---|
@@ -49,11 +49,16 @@ as in the earlier runs.
 | **Echora** | **303** | **142** | **52** | **7** |
 | MMS_FA starts, HyperSync ends | 466 | 295 | 142 | 24 |
 | MMS_FA starts, Echora ends | 442 | 295 | 142 | 24 |
+| **AI review: Echora as second aligner** | **294** | 138 | 23 | 5 |
+| **AI review: Echora places, MMS_FA shown** | **270** | 106 | 26 | 5 |
+
+The reviewed rows are one run each, Sonnet 5.6. One song (Les files d'attente, 67 against 39) makes their whole difference. Not run in
+French: the review of today's app, and of HyperSync as second aligner.
 
 - Echora against MMS_FA: 17 songs better, 1 the same, 1 worse (1 word to fix, then 2). HyperSync starts words worse than MMS_FA in
   French, as the user had heard.
 - Of MMS_FA's 142 starts >1 s off, Echora has 87 right and HyperSync 45.
-- HyperSync's and Echora's authors both report scores on these songs. The review was not run.
+- HyperSync's and Echora's authors both report scores on these songs.
 - In the report under Songs: French. Data and scripts: `~/.cache/karaoke-bench/french-jamendo` (`score.py`, `publish.py`; copies in `echora-kara/french/`).
 
 ## What the user thinks
@@ -66,7 +71,7 @@ as in the earlier runs.
 
 ## Open
 
-- **French is measured without the review only** (above). Toi et Moi's reference leans to MMS_FA. "Je sais" (Shy'M, job 75633c03a6d97305) is in the
+- **French is measured** (above). Toi et Moi's reference leans to MMS_FA. "Je sais" (Shy'M, job 75633c03a6d97305) is in the
   report unchecked; if the user corrects its timing, it becomes a real reference. Listen at 1:05 and 2:30.
 - Not asked for yet: set HyperSync up on the server (needs its own Python environment there); add deux as a separation
   choice; use HyperSync in **Align again** and **Fix marked** (both go back to the app's own ends).

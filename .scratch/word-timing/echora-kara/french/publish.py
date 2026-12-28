@@ -8,6 +8,7 @@ from score import load
 PAGE = Path.home() / "karaoke-compare/hand-timed"
 KEYS = {"MMS_FA": "kim:mms", "HyperSync": "hypersync:frkim", "Echora": "echora:raw",
         "MMS_FA starts, HyperSync ends": "kim:mms_hs", "MMS_FA starts, Echora ends": "kim:mms_ek"}
+REVIEWED = {"second": "kim:ek_second", "places": "echora:placed"}
 def peaks(x, sr):
     m, hop = np.abs(x).max(axis=1), sr // 100
     p = np.array([m[i:i + hop].max() for i in range(0, len(m), hop)])
@@ -36,10 +37,14 @@ def publish():
         hand = reference(n); L = texts(n)
         for k, v in got.items(): assert len(v) == len(hand), (n, k)
         media(n)
+        got = {KEYS[k]: v for k, v in got.items()}
+        for m, k in REVIEWED.items():
+            f = D / "songs" / n / f"reviewed-{m}.json"
+            if f.exists(): got[k] = json.loads(f.read_text())
         songs.append({"id": n, "name": n.replace("_-_", " - ").replace("_", " "), "extra": False, "unchecked": False,
                       "duration": sf.info(D / "songs" / n / "song.wav").duration, "words": [w for t in L for w in t.split()],
                       "lines": [len(t.split()) for t in L], "hand": [[r(a), r(b)] for a, b in hand],
-                      "s": {KEYS[k]: [[r(a), r(b)] for a, b in v] for k, v in got.items()}})
+                      "s": {k: [[r(a), r(b)] for a, b in v] for k, v in got.items()}})
     part = PAGE / "data/fr.part"
     part.write_text(f"var FR = {json.dumps(songs, separators=(',', ':'))};\n"); part.rename(PAGE / "data/fr.js")
     return len(songs), sum("hypersync:frkim" in s["s"] for s in songs)
