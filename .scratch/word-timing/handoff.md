@@ -2,6 +2,13 @@
 
 Status: needs-triage
 
+## Report (2026-12-28)
+
+HyperSync versions have their own button row. Second French song added: "Je sais" (Shy'M), job 75633c03a6d97305, not
+hand-checked, so compared with the saved karaoke and left out of totals. Made with `hand-report/add_french.py` and
+`add_french_deux.py`. Both new paths agree with the saved starts but for 5 (Kim) and 11 (deux) words over 0.3 s. deux
+with HyperSync on the 20 songs: 312 words to fix, 66 starts over 1 s off; the app has no deux choice.
+
 ## Now in the app, off by default (2026-12-28)
 
 `KARAOKE_HYPERSYNC_CMD` (README, "A second aligner"; `karaoke/hypersync.py`): the app's starts stay, HyperSync gives the
