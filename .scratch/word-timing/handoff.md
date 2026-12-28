@@ -18,7 +18,22 @@ a word takes HyperSync's end where the two agree on its start. Turn on with `KAR
 
 The session's goal (30% better, big start errors kept down) was met: 57% fewer words to fix, all 20 songs better on it.
 
-## Echora Kara 700M: tested 2026-12-28, beats HyperSync, not in the app
+## Echora: the command is made, the blind trial waits for songs (2026-12-28)
+
+`spec.md` is built. The app's code did not change, and Echora is off unless `KARAOKE_HYPERSYNC_CMD` runs it.
+
+- **Command:** `scripts/echora_align.py`, tests in `tests/test_echora.py`, installing it in the README ("Echora instead"). Its times equal the saved
+  benchmark's exactly on Pluie d'entre deux saisons and HILA (Kim vocals, language detected).
+- **Language detection** is right on the lyrics of all 39 benchmark songs. When it recognises neither language, Echora would spell words letter by
+  letter: the command refuses that and asks for `ECHORA_LANG`.
+- **Left behind on a cancel or a timeout:** the app kills the command outright, so its small working folder (`/tmp/echora-*`, under 1 MB) then stays.
+- **Trial:** `trial/prepare.py` makes both versions, `trial/index.html` is the page. Songs go in `~/karaoke-compare/trial/songs` (audio, and a `.txt` of the same
+  name with the lyrics). Only Je sais is there: **two to four more are needed from the user**, one with many "oh" or "ah". Not Toi et Moi.
+  Then run `~/.cache/karaoke-bench/venv/bin/python .scratch/word-timing/trial/prepare.py` and open `~/karaoke-compare/trial/index.html`.
+- `key.js` there says which version is which. Do not open it, or tell the user what is in it, before the page has shown the result.
+- **Still to do:** write the outcome here, whichever way it goes.
+
+## Echora Kara 700M: tested 2026-12-28, beats HyperSync
 
 Top pick of `research-untried-aligners.md`. Kim vocals, same 20 songs, 0.3 s; one review run each, reviewer pinned to Sonnet 5.6
 (as other runs of that night; the logs do not name the model for the two English reference runs, "today" and HyperSync).
@@ -35,7 +50,7 @@ Top pick of `research-untried-aligners.md`. Kim vocals, same 20 songs, 0.3 s; on
   these songs in view: confirm on other songs before trusting the size of the gain.
 - Toi et Moi: "mais" and "l'bonheur" are right, where HyperSync was late. Words to fix 0 as second aligner, 3 when it places.
 - About 2 minutes an English song and 1 minute a French one on this CPU. Weights CC BY-NC 4.0, code AGPL-3.0.
-- **The user said not to add Echora to the app for now** (2026-12-28): it is in the report only.
+- The user then asked for the command and the trial of `spec.md`; turning Echora on waits for the trial.
 - **Trap:** the review uses Claude Code's default model unless `KARAOKE_LLM_CMD` names one. Pin it when comparing runs.
 - Scripts copied to `echora-kara/` here; they run from `~/.cache/karaoke-bench/explore-align/ek-run` (Python: `../ekvenv`,
   models in `../models/echora-kara-700m-muq` and `../models/muq`).
