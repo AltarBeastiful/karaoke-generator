@@ -2,9 +2,9 @@
 
     decode (ffmpeg) -> separate (Demucs or RoFormer, AI) -> [lyrics review (LLM, optional)]
       -> pauses (signal processing) -> align (MMS model, AI, + Viterbi)
-      -> timing rules -> [timing review (LLM, optional)] -> subtitles -> render (ffmpeg)
+      -> timing rules -> [second aligner (HyperSync, AI, optional)] -> [timing review (LLM, optional)] -> subtitles -> render (ffmpeg)
 
-Every step except the two models and the optional review is deterministic.
+Every step except the models and the optional review is deterministic.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from typing import Callable, ContextManager
 
-from . import media, record, separate, subtitles, timing
+from . import hypersync, media, record, separate, subtitles, timing
 from . import lyrics as lyr
 from .jobs import CACHED, MADE, NEW, SPLIT_STEMS, STEM_KEY, STEMS, Sound, note_stem_key
 
@@ -193,14 +193,24 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
     doc = timing.build(lines, aligned, pauses, duration, opts.title, opts.artist)
     doc["changes"] += changes
 
+    heard = None
+    if cmd := hypersync.command():
+        progress("aligning")
+        with making.step("second_alignment", "HyperSync") as step:
+            heard, why = hypersync.listen(doc, job_dir / "vocals.wav", [ln.text for ln in lines], cmd)
+            if why:
+                step["skipped"] = why
+
     if opts.llm_review:
         from . import review
 
         progress("reviewing timing")
         with making.step("review_timing", ai=True) as step:
-            review.review_timing(doc, llm)
+            review.review_timing(doc, llm, hypersync.starts(doc, heard) if heard else None)
             step.update(getattr(llm, "usage", {}))
         doc = timing.validate(doc)
+    if heard:
+        hypersync.use_ends(doc, heard)
     write_timing(job_dir, doc)
     making.timed()
 

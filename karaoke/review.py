@@ -205,7 +205,7 @@ than once usually has about the same word spacing each time, so a copy the align
 shows how to time one it guessed. Singers do vary: change a start only when the numbers clearly
 support it. Keep the words in order, and never start a word inside a pause or move a pinned one.
 
-Answer with JSON only, no prose. For each line you change give the start of every word of it:
+{note}Answer with JSON only, no prose. For each line you change give the start of every word of it:
 {{"lines": [{{"line": 3, "starts": [20.0, 20.4, 21.1], "why": "short reason"}}]}}
 Use {{"lines": []}} if nothing should change.
 
@@ -215,10 +215,27 @@ song:
 """
 
 
-def _song(doc: dict) -> str:
-    """The lines as the prompt lists them, one to a line."""
+# Added when a second aligner has listened to the song too. The wording is the one that was measured.
+SECOND_NOTE = """Other aligners, which work differently, listened to the same track. Where one starts a word more than 0.3 s
+away from the first, a fourth item gives its start, for instance {"second": 12.3} or {"second": 12.3, "third": 12.4}.
+The first one is what you are checking; any of them can be wrong. A run of words where they disagree usually means
+one of them lost its place in the song: decide which from the repeats of the line, the pauses, the spacing around
+the run and, where there are several, which of them agree. Give the starts you believe.
+
+"""
+SECOND_FAR = 0.3
+
+
+def _song(doc: dict, second: list[float | None] | None = None) -> str:
+    """The lines as the prompt lists them, one to a line. `second` is another aligner's start of each word."""
+    others = iter(second or ())
+
     def word(w):
-        return [w["text"], w["start"], w.get("confidence")] + (["pinned"] if w.get("checked") else [])
+        other = next(others, None)
+        if w.get("checked"):
+            return [w["text"], w["start"], w.get("confidence"), "pinned"]
+        far = other is not None and abs(other - w["start"]) > SECOND_FAR
+        return [w["text"], w["start"], w.get("confidence")] + ([{"second": round(other, 3)}] if far else [])
 
     return "\n".join(json.dumps({"line": i, "words": [word(w) for w in ln["words"]]}, ensure_ascii=False)
                      for i, ln in enumerate(doc["lines"]))
@@ -253,14 +270,17 @@ def problem(new: list[float], old: list[float], places: list[int], pauses: list)
     return None
 
 
-def review_timing(doc: dict, llm) -> dict:
+def review_timing(doc: dict, llm, second: list[float | None] | None = None) -> dict:
     """Show the model the whole song and apply the line timings it proposes that hold up.
+
+    `second` is another aligner's start of each word of the song, which the model is shown where the two differ.
 
     A pinned word never moves. A line whose new starts break the order of the words, or put one inside a
     pause, is left as it was. Mutates and returns doc."""
     pauses, duration = doc.get("pauses", []), doc["duration"]
     try:
-        data = extract_json(llm(TIMING_PROMPT.format(pauses=json.dumps(pauses), song=_song(doc))))
+        note = SECOND_NOTE if second else ""
+        data = extract_json(llm(TIMING_PROMPT.format(note=note, pauses=json.dumps(pauses), song=_song(doc, second))))
         items = data.get("lines")
         if not isinstance(items, list):
             raise ReviewError("'lines' is not a list")

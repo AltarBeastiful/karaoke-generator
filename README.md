@@ -124,6 +124,8 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_MAX_UPLOAD_MB` | `80` | largest accepted upload |
 | `KARAOKE_LLM_CMD` | `claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence` | command used when a karaoke asks for `llm_review`, and by **Fix marked** |
 | `KARAOKE_LLM_TIMEOUT` | `600` | seconds |
+| `KARAOKE_HYPERSYNC_CMD` | unset (off) | command that runs HyperSync, for better word ends and fewer big mistakes; see [A second aligner](#a-second-aligner-optional) |
+| `KARAOKE_HYPERSYNC_TIMEOUT` | `900` | seconds |
 | `KARAOKE_DEMUCS_MODEL` | `htdemucs` | the Demucs model the `htdemucs` choice runs: any Demucs model name |
 | `AUDIO_SEPARATOR_MODEL_DIR` | `~/.cache/audio-separator` | where the RoFormer models are kept |
 | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | unset | a [Modal](deploy/README.md#modal) token: with both set, `kim` and `resurrection` run there |
@@ -175,6 +177,25 @@ Off by default. With `llm_review=true` (or `karaoke make --llm-review`), the pip
 Anything rejected or failing leaves the automatic result untouched, and the video is still made; accepted and rejected proposals are logged in `changes`. When the review could not run at all (command missing, timeout, login or usage limit error), the karaoke's `review_skipped` field and the list at `/list` say why. An answer that ran but was rejected does not count. The review is ticked by default on the upload form; the API and the command line leave it off.
 
 The model is reached through a command that reads the prompt on stdin and prints the answer, so any CLI works. The default is headless Claude Code (`claude -p`), which uses whatever login that CLI has, for example your Claude subscription (in Docker, the `CLAUDE_CODE_OAUTH_TOKEN` [above](#docker)). **Fix marked** in the editor asks through the same command. Since the lyrics are user input, it runs with no built-in tools and no MCP servers and saves no session; a replacement `KARAOKE_LLM_CMD` should be as limited. That suits a server you run for yourself. If other people will use the service, run Claude Code with an API key (`ANTHROPIC_API_KEY`) instead, and check Anthropic's usage terms. The LLM never hears the audio: it reasons from the same numbers a person would read in `timing.json`.
+
+## A second aligner (optional)
+
+[HyperSync](https://github.com/HyperAGILab/HyperSync) listens to the song a second time and helps in two ways:
+
+- **Word ends.** The app's aligner places each word's start but only guesses where it stops. Where HyperSync starts a word within 0.3 s of the app's start, the word takes HyperSync's end.
+- **Big mistakes.** With the AI review on, the review is shown where HyperSync starts a word more than 0.3 s away, and decides.
+
+On 20 hand-timed English songs, words more than 0.3 s wrong went from 696 to 374 with the ends alone, every song better. With the review too they went to 312, and starts more than 1 s off from 122 to 66. That second figure is one run, on the deux vocals; French is not measured.
+
+Its weights are CC BY-NC-SA 4.0, so not for commercial use, and it needs its own PyTorch, so it runs as a separate program:
+
+```bash
+python -m venv ~/hypersync-env
+git clone https://github.com/HyperAGILab/HyperSync && ~/hypersync-env/bin/pip install ./HyperSync
+export KARAOKE_HYPERSYNC_CMD="$HOME/hypersync-env/bin/python $PWD/scripts/hypersync_align.py"
+```
+
+It runs once, when a karaoke is made. **Align again** in the editor goes back to the app's own ends. If it fails, the karaoke is made without it, and the making record says why.
 
 ## Performance
 

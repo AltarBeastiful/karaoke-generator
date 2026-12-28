@@ -2,6 +2,21 @@
 
 Status: needs-triage
 
+## Now in the app, off by default (2026-12-28)
+
+`KARAOKE_HYPERSYNC_CMD` (README, "A second aligner"; `karaoke/hypersync.py`): the app's starts stay, HyperSync gives the
+ends where it agrees on the start, and the AI review is shown where it does not. Not deployed, not set up on the server.
+
+| 20 songs | Words to fix | Starts >1 s |
+|---|---|---|
+| App today (Kim) | 696 | 122 |
+| + HyperSync ends, on Kim vocals (all 20 songs better) | 372 | 122 |
+| + review shown HyperSync, ends (measured on deux vocals, one run) | 312 | 66 |
+
+- HyperSync itself places "mais" (0:47, Toi et Moi) and "l'bonheur" late, under every decoding option; the app's aligner does not.
+- **Align again** and Fix marked do not use HyperSync: they go back to the app's own ends.
+- No decoding option of HyperSync's fixes its lost places; `beta_stage1` 0.7 is the best (`hs-run/score_sweep.py`).
+
 ## Latest: HyperSync on deux, big start mistakes (20 songs, one run each)
 
 | AI review on HyperSync + deux | Words to fix | Starts >0.5 s | >1 s | Line starts >1 s |
