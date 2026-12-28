@@ -1,6 +1,6 @@
 # Echora as second aligner, tried blind on my own French songs
 
-Status: ready-for-human (built; the trial waits for two to four more songs, see handoff.md)
+Status: ready-for-human (built; the trial waits for the user to listen to Je sais, see handoff.md)
 
 Steps 1 and 2 of `conclusions.md`. The app's own code does not change.
 
@@ -110,7 +110,9 @@ The result
 - **Pass rule, fixed now.** Echora passes if both hold:
   1. over all songs, it is preferred in more passages than today's app, and in no fewer in at least three quarters of the songs;
   2. it has no more "cannot miss" mistakes than today's app, over all songs.
-- Songs: three to five French ones, at least one with many "oh" or "ah", where Echora is weakest. Je sais may be one. Toi et Moi may not: its results are already known.
+- **Changed 2026-12-28:** the user has one song, Je sais, so the trial runs on it alone, with the same pass rule. The result says how little one song proves.
+  More can be added later: each is drawn afresh, and answers already shown stay locked.
+- Songs, as first planned: three to five French ones, at least one with many "oh" or "ah", where Echora is weakest. Je sais may be one. Toi et Moi may not: its results are already known.
 
 ## Testing Decisions
 

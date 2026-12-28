@@ -18,7 +18,7 @@ a word takes HyperSync's end where the two agree on its start. Turn on with `KAR
 
 The session's goal (30% better, big start errors kept down) was met: 57% fewer words to fix, all 20 songs better on it.
 
-## Echora: the command is made, the blind trial waits for songs (2026-12-28)
+## Echora: the command is made, the blind trial waits for the listener (2026-12-28)
 
 `spec.md` is built. The app's code did not change, and Echora is off unless `KARAOKE_HYPERSYNC_CMD` runs it.
 
@@ -29,8 +29,8 @@ The session's goal (30% better, big start errors kept down) was met: 57% fewer w
 - **Left behind on a cancel or a timeout:** the app kills the command outright, so its small working folder
   (`/tmp/karaoke-echora-*`, under 1 MB) then stays until a run a day or more later removes it.
 - **Trial:** `trial/prepare.py` makes both versions, `trial/index.html` is the page. Songs go in `~/karaoke-compare/trial/songs` (audio, and a `.txt` of the same
-  name with the lyrics). Only Je sais is there, already prepared (14 passages): **two to four more are needed from the user**, one with many "oh" or "ah". Not Toi et Moi.
-  Then run `~/.cache/karaoke-bench/venv/bin/python .scratch/word-timing/trial/prepare.py` and open `~/karaoke-compare/trial/index.html`.
+  name with the lyrics). Only Je sais is there, already prepared (14 passages): **the user has no other song, so the trial runs on it alone**.
+  To add one later (not Toi et Moi), run `~/.cache/karaoke-bench/venv/bin/python .scratch/word-timing/trial/prepare.py` and open `~/karaoke-compare/trial/index.html`.
 - `key.js` there says which version is which. Do not open it, or tell the user what is in it, before the page has shown the result.
 - **Still to do:** write the outcome here, whichever way it goes.
 

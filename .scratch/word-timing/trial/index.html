@@ -55,7 +55,7 @@ table{border-collapse:collapse;width:100%} td,th{text-align:left;padding:5px 8px
 <script>
 const $ = s => document.querySelector(s), a = $('#a'), SONGS = window.SONGS || [];
 const ANSWERS = {A: 'A better', B: 'B better', same: 'Same', wrong: 'Both wrong'};
-const LEAST = 3;  // songs the trial needs before its result may be seen
+const ENOUGH = 3;  // songs; with fewer, the result says how little it proves
 const STORE = 'echora-trial';
 // {answers: {song id: {"first-last": {is, missA, missB}}}, shown: ids of the songs whose names were told}
 const state = {answers: {}, shown: [], ...JSON.parse(localStorage.getItem(STORE) || '{}')};
@@ -137,10 +137,10 @@ function render() {
     if (p === passage) { const list = $('#list'); list.scrollTop = b.offsetTop - list.offsetTop - list.clientHeight / 2; }
   }
   const all = SONGS.reduce((t, s) => t + s.passages.length, 0), todo = SONGS.reduce((t, s) => t + left(s), 0);
-  $('#progress').textContent = `${all - todo} of ${all} passages answered` + (SONGS.length < LEAST ? `. The trial needs at least ${LEAST} songs: it has ${SONGS.length}` : '');
+  $('#progress').textContent = `${all - todo} of ${all} passages answered`;
   const told = SONGS.every(locked);
   $('#finish').hidden = told;
-  $('#finish').disabled = todo > 0 || SONGS.length < LEAST;
+  $('#finish').disabled = todo > 0;
   $('#finish').textContent = asked ? 'Sure? Answers can no longer be changed' : 'Show the result';
   $('#result').hidden = !told;
 }
@@ -172,6 +172,7 @@ function result() {
   box.textContent = '';
   el('h2', {textContent: 'Result'}, box);
   el('p', {id: 'verdict', textContent: passed ? 'Echora passed.' : 'Echora did not pass.'}, box);
+  if (rows.length < ENOUGH) el('p', {textContent: `From ${rows.length === 1 ? 'one song' : rows.length + ' songs'} only: enough to notice that Echora is bad here, not to know that it is better in general.`}, box);
   const table = el('table', {}, box), head = el('tr', {}, el('thead', {}, table)), body = el('tbody', {}, table);
   for (const h of ['Song', 'A was', 'B was', 'Passages', 'Echora better', 'Today better', 'Same', 'Both wrong', 'Echora “cannot miss”', 'Today “cannot miss”']) el('th', {textContent: h}, head);
   const NAMES = {echora: 'Echora', today: 'Today'};
