@@ -185,7 +185,7 @@ The model is reached through a command that reads the prompt on stdin and prints
 - **Word ends.** The app's aligner places each word's start but only guesses where it stops. Where HyperSync starts a word within 0.3 s of the app's start, the word takes HyperSync's end.
 - **Big mistakes.** With the AI review on, the review is shown where HyperSync starts a word more than 0.3 s away, and decides.
 
-On 20 hand-timed English songs with Kim vocals, words more than 0.3 s wrong went from 696 to 372 with the ends alone and to 296 with the review too, every song better. With the review, starts more than 1 s off went from 122 to 71. That is one run of the review; French is not measured.
+On 20 hand-timed English songs with Kim vocals, words more than 0.3 s wrong went from 696 to 372 with the ends alone and to 296 with the review too, every song better. With the review, starts more than 1 s off went from 122 to 71. On 19 hand-timed French songs, both with the review, words to fix went from 621 to 398 and starts more than 1 s off from 128 to 86. Each is one run of the review.
 
 Its weights are CC BY-NC-SA 4.0, so not for commercial use, and it needs its own PyTorch, so it runs as a separate program:
 

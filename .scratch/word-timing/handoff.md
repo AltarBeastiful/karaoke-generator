@@ -21,7 +21,7 @@ The session's goal (30% better, big start errors kept down) was met: 57% fewer w
 ## Echora Kara 700M: tested 2026-12-28, beats HyperSync, not in the app
 
 Top pick of `research-untried-aligners.md`. Kim vocals, same 20 songs, 0.3 s; one review run each, reviewer pinned to Sonnet 5.6
-as in the earlier runs.
+(as other runs of that night; the logs do not name the model for the two English reference runs, "today" and HyperSync).
 
 | | Words to fix | Starts >0.3 s | Starts >1 s |
 |---|---|---|---|
@@ -34,7 +34,7 @@ as in the earlier runs.
 - The full mix gave 188 starts >0.3 s off, exactly the card's figure, so the setup is right. Its authors chose the checkpoint with
   these songs in view: confirm on other songs before trusting the size of the gain.
 - Toi et Moi: "mais" and "l'bonheur" are right, where HyperSync was late. Words to fix 0 as second aligner, 3 when it places.
-- About 2 minutes a song on this CPU with two running. Weights CC BY-NC 4.0, code AGPL-3.0.
+- About 2 minutes an English song and 1 minute a French one on this CPU. Weights CC BY-NC 4.0, code AGPL-3.0.
 - **The user said not to add Echora to the app for now** (2026-12-28): it is in the report only.
 - **Trap:** the review uses Claude Code's default model unless `KARAOKE_LLM_CMD` names one. Pin it when comparing runs.
 - Scripts copied to `echora-kara/` here; they run from `~/.cache/karaoke-bench/explore-align/ek-run` (Python: `../ekvenv`,
@@ -56,6 +56,8 @@ Without the review: MMS_FA 648, HyperSync 547, Echora 303 (starts >1 s: 142, 180
 
 - Echora in either role against the app today: 17 songs better, 1 the same, 1 worse (1 word to fix, then 2).
 - One song (Les files d'attente, 67 against 39) makes the whole difference between the two roles.
+- Without "Christmas avec toi", HyperSync 301, Echora 258 and 242, and starts >1 s are level (24, 23, 26).
+- Independent check and recommendation: `conclusions.md`.
 - HyperSync's and Echora's authors both report scores on these songs.
 - In the report under Songs: French. Data and scripts: `~/.cache/karaoke-bench/french-jamendo` (`score.py`, `publish.py`; copies in `echora-kara/french/`).
 
