@@ -52,6 +52,9 @@ One song, 14 passages: today preferred in 8, Echora in 4, same in 2. No "cannot 
 | One review, told that agreement proves nothing | 3 of 5 | not run | not run |
 
 Also found: "Hein, hein" at 150.8 s in today's app and round 1's Echora is in near silence; the voice is at 147.98 and 148.45.
+In the hand-timed report these are **Echora Hold** (the first row, what the command now does) and **Echora Double-Check** (the second). They are rebuilt by
+`hand-report/hold.py` (copy in `second-look/`), then `build.py` and `publish.py`. The report's figures for Double-Check are 276 (17) and 247 (73). Je sais has no
+Echora rows there, so that the blind trial stays blind.
 Round 1 is kept in `~/karaoke-compare/trial/round-1`; round 2, with the lengthening, is on the page.
 
 ## Echora Kara 700M: tested 2026-12-28, beats HyperSync
