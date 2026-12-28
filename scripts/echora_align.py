@@ -4,7 +4,11 @@ Reads {"audio": path, "lines": [text, ...]} on stdin and prints, last,
 {"lines": [{"words": [{"text", "start", "end", "skipped"}]}]}: every word of the lyrics, in seconds. "skipped" is a
 word Echora gave no time, such as a lone "?".
 
-Echora is AGPL-3.0 and is only run, as a program of its own; this file needs no package, so any Python can run it.
+Echora is AGPL-3.0 and is only run, as a program of its own. Run this file with the app's Python: it needs numpy and
+soundfile.
+
+Echora often ends a word while the voice still holds it, so such a word is lengthened (`lengthen`). With the AI review,
+that took the words to fix on the hand-timed songs from 294 to 273 in French and from 237 to 223 in English.
 Its models must already be on the computer: nothing is downloaded.
 
     ECHORA_ALIGN      the program echora-kara-align, unless it is on the PATH
@@ -22,6 +26,9 @@ import time
 import unicodedata
 from pathlib import Path
 
+import numpy as np
+import soundfile as sf
+
 LANGUAGES = ("fr", "en")
 # The settings of its model card, which are those that were measured.
 SETTINGS = ["--model", "yohane", "--fusion", "on", "--label_rules", "v3-sung", "--head_correct", "0",
@@ -32,6 +39,9 @@ ENVIRONMENT = {"ECHORA_KARA_TEXT_BONUS": "0.4", "ECHORA_KARA_IN_LINE_GAP_COST": 
                "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
 
 
+FRAME = 0.02  # seconds, in which the loudness of the voice is measured
+HELD = 0.5  # of a word's loudest moment: above it, the word is still sung
+LONGEST = 1.0  # seconds a word is lengthened by, at most
 WORK = "karaoke-echora-"  # how the names of the working folders start
 
 
@@ -135,6 +145,28 @@ def words_of(line: str, syllables: list[dict]) -> list[dict]:
     return out
 
 
+def loudness(audio: str) -> np.ndarray:
+    """How loud each FRAME is."""
+    sound, rate = sf.read(audio, dtype="float32", always_2d=True)
+    size = round(rate * FRAME)
+    frames = len(sound) // size
+    return np.sqrt((sound.mean(axis=1)[:frames * size].reshape(frames, size) ** 2).mean(axis=1))
+
+
+def lengthen(word: dict, level: np.ndarray) -> None:
+    """Move the word's end on for as long as the voice stays about as loud as it was in the word.
+
+    It may run into the next word: the app ends it where that one starts."""
+    first, last = int(word["start"] / FRAME), round(word["end"] / FRAME)
+    if first >= min(last, len(level)):
+        return
+    enough, at = HELD * level[first:last].max(), last
+    while at < len(level) and at * FRAME < word["end"] + LONGEST and level[at] >= enough > 0:
+        at += 1
+    if at > last:
+        word["end"] = round(min(at * FRAME, word["end"] + LONGEST), 3)
+
+
 def main() -> None:
     asked = json.load(sys.stdin)
     sent = [sendable(ln) for ln in asked["lines"]]
@@ -144,6 +176,9 @@ def main() -> None:
     lines = [{"words": words_of(ln, next(heard)["tokens"] if s else [])} for ln, s in zip(asked["lines"], sent)]
     if all(w["skipped"] for ln in lines for w in ln["words"]):
         raise Failed("Echora timed no word")
+    level = loudness(asked["audio"])
+    for w in (w for ln in lines for w in ln["words"] if not w["skipped"]):
+        lengthen(w, level)
     print(json.dumps({"lines": lines}))
 
 

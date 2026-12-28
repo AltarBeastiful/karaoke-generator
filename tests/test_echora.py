@@ -5,7 +5,9 @@ import shlex
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
+import soundfile as sf
 
 from karaoke import hypersync, lyrics
 
@@ -55,7 +57,15 @@ def echora(tmp_path, monkeypatch):
     return ask
 
 
+def sing(tmp_path, *loudness):
+    """The vocals: a tone, from (seconds, how loud)."""
+    level = np.concatenate([np.full(round(s * 16000), loud) for s, loud in loudness])
+    sf.write(tmp_path / "vocals.wav", level * np.sin(np.arange(len(level)) * .2), 16000)
+
+
 def run(text, tmp_path):
+    if not (tmp_path / "vocals.wav").exists():
+        sing(tmp_path, (5, 0))
     lines = lyrics.parse(text)
     doc = {"duration": 60.0, "lines": [{"words": [{"text": w.text, "start": 0.0, "end": 1.0} for w in ln.words]}
                                        for ln in lines]}
@@ -170,3 +180,17 @@ def test_what_a_killed_run_left_is_removed_by_a_later_one(echora, tmp_path):
     os.utime(old, (0, 0))
     echora("Mais", MAIS)
     assert list((tmp_path / "tmp").iterdir()) == [running]
+
+
+def test_a_word_cut_short_goes_on_while_the_voice_stays_loud(echora, tmp_path):
+    sing(tmp_path, (1, 0), (.6, .5), (.4, .1), (3, 0))
+    heard, why = echora("Mais", MAIS)
+    assert why is None
+    (_, (start, end)), = words(heard)
+    assert start == 1.0 and end == pytest.approx(1.6, abs=.03)
+
+
+def test_a_word_is_lengthened_by_a_second_at_most(echora, tmp_path):
+    sing(tmp_path, (1, 0), (4, .5))
+    heard, _ = echora("Mais", MAIS)
+    assert words(heard) == [("Mais", (1.0, 2.2))]

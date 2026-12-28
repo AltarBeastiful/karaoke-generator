@@ -226,8 +226,10 @@ Then, for the app:
 export ECHORA_ALIGN=~/echora-kara/.venv/bin/echora-kara-align
 export ECHORA_MODEL=~/echora-kara/models/echora
 export ECHORA_MUQ_MODEL=~/echora-kara/models/muq
-export KARAOKE_HYPERSYNC_CMD="python3 /path/to/this/repository/scripts/echora_align.py"
+export KARAOKE_HYPERSYNC_CMD="/path/to/the/app's/python /path/to/this/repository/scripts/echora_align.py"
 ```
+
+Echora often ends a word while the voice still holds it, so the command lengthens such a word, by 1 s at most. That takes the 294 of the table to 273, and the 237 to 223.
 
 It recognises by itself whether the lyrics are French or English, and a line of the other language inside a song. If it cannot tell, or is wrong, set `ECHORA_LANG` to `fr` or `en`. Other languages are not supported. The making record says "HyperSync" for Echora too.
 

@@ -34,6 +34,26 @@ The session's goal (30% better, big start errors kept down) was met: 57% fewer w
 - `key.js` there says which version is which. Do not open it, or tell the user what is in it, before the page has shown the result.
 - **Still to do:** write the outcome here, whichever way it goes.
 
+## Round 1 of the trial: Echora did not pass on Je sais (2026-12-28)
+
+One song, 14 passages: today preferred in 8, Echora in 4, same in 2. No "cannot miss" was marked, but the user said Echora had some. Two causes:
+
+- **Words cut short**, most passages. `scripts/echora_align.py` now lengthens a word while the voice stays above half its loudest moment, by 1 s at most.
+  After the review, words to fix: French 294 to 273 (9 songs better, none worse), English 237 to 223 (6 better, 3 worse). The rule was chosen on these songs;
+  on Je sais, unseen, it repairs "tuer" and "hein", helps two "bien," in part, and leaves three of the four ends preferred as Echora's.
+- **"bien, hein, hein" (1:20, 2:07) starts 0.3 to 0.7 s early.** MMS_FA is wrong there too. The review repairs it from the repeats in 5 runs of 5, but in 1 of 5
+  when shown Echora, which agrees with the mistake. **Not solved.** Tried, with `echora-kara/second-look/`:
+
+| After the review, with lengthening: to fix (starts >1 s) | Je sais "hein" repaired | French | English |
+|---|---|---|---|
+| Echora second, one review (**kept**) | 1 of 5 runs | 273 (23) | 223 (48) |
+| ... then a second review without Echora | 5 of 5 | 275 (18) | 248 (73) |
+| A review without Echora, then one with it | 5 of 5 | 291 (24) | only 6 songs run |
+| One review, told that agreement proves nothing | 3 of 5 | not run | not run |
+
+Also found: "Hein, hein" at 150.8 s in today's app and round 1's Echora is in near silence; the voice is at 147.98 and 148.45.
+Round 1 is kept in `~/karaoke-compare/trial/round-1`; round 2, with the lengthening, is on the page.
+
 ## Echora Kara 700M: tested 2026-12-28, beats HyperSync
 
 Top pick of `research-untried-aligners.md`. Kim vocals, same 20 songs, 0.3 s; one review run each, reviewer pinned to Sonnet 5.6
