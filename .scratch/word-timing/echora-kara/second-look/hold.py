@@ -5,7 +5,7 @@ from pathlib import Path
 B = Path.home() / ".cache/karaoke-bench"; REPO = Path.home() / "projects/karaoke-generator"
 sys.path.insert(0, str(REPO))
 from karaoke import hypersync, timing
-spec = importlib.util.spec_from_file_location("ea", REPO / "scripts/echora_align.py"); ea = importlib.util.module_from_spec(spec); spec.loader.exec_module(ea)
+spec = importlib.util.spec_from_file_location("ea", REPO / "karaoke/aligners/echora_align.py"); ea = importlib.util.module_from_spec(spec); spec.loader.exec_module(ea)
 def held(times, raw, level):
     words = [{"text": "a", "start": s, "end": e} for s, e in times]
     heard = [{"text": "a", "start": t[0] if t else 0, "end": t[2] if t else 0, "skipped": not t} for t in raw]

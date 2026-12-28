@@ -48,7 +48,9 @@ Once given, the browser keeps it in a cookie for a year. Changing the key asks e
 ## Modal
 
 Kim and Resurrection run on a GPU at Modal when the server has a token; without one, and whenever a
-call fails, they run on the server's processor. `htdemucs` always runs on the server. Set it up once:
+call fails, they run on the server's processor. `htdemucs` always runs on the server. The second
+aligners, [Echora and HyperSync](../README.md#a-second-aligner-optional), run only at Modal: a call that
+fails leaves the karaoke without one, and its making record says why. Set it up once:
 
 1. Create an account at <https://modal.com> and add a payment method.
 2. Set the spending limit at <https://modal.com/settings/usage>: "Workspace usage limit" (everything,

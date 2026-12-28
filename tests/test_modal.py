@@ -12,7 +12,7 @@ import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
-from karaoke import media, separate
+from karaoke import hypersync, media, remote, separate
 from karaoke.api import create_app
 
 from .test_api import wait
@@ -268,3 +268,62 @@ def test_with_modal_a_new_karaoke_is_high_quality_unless_told_otherwise(client):
     assert 'value="resurrection" checked' in client.get("/new").text
     j = made(client)
     assert j["options"]["model"] == "resurrection" and client.remote.asked == ["resurrection"]
+
+
+class FakeAligner(FakeModal):
+    """A second aligner's function: hears nothing but what `heard` says, and fails as `error` says."""
+
+    heard = None
+
+    def __call__(self, audio: bytes, lines: list[str]):
+        assert sf.info(io.BytesIO(audio)).format == "FLAC"
+        self.asked.append(lines)
+        return self
+
+    def get(self, timeout=None):
+        if self.error:
+            raise self.error
+        return self.heard
+
+
+def test_the_second_aligner_at_modal_is_sent_the_vocals_and_the_lyrics(tmp_path):
+    sf.write(tmp_path / "vocals.wav", np.zeros((RATE, 2), dtype="float32"), RATE)
+    there = FakeAligner()
+    there.heard = {"lines": [{"words": [{"text": "Mais", "start": 1.0, "end": 1.5, "skipped": False}]}]}
+    doc = {"duration": 5.0, "lines": [{"words": [{"text": "Mais", "start": 1.0, "end": 3.0}]}]}
+    got = hypersync.listen(doc, tmp_path / "vocals.wav", ["Mais"], remote.Aligner(there))
+    assert got == (there.heard, None) and there.asked == [["Mais"]]
+
+
+def test_a_second_aligner_that_fails_at_modal_is_cancelled_and_says_why(tmp_path):
+    sf.write(tmp_path / "vocals.wav", np.zeros((RATE, 2), dtype="float32"), RATE)
+    there = FakeAligner()
+    there.error = RuntimeError("out of memory")
+    got, why = hypersync.listen({"lines": []}, tmp_path / "vocals.wav", ["Mais"], remote.Aligner(there))
+    assert got is None and "out of memory" in why and there.cancelled == [True]
+
+
+@pytest.mark.parametrize("asked, there, ran", [("echora", ["echora", "hypersync"], "echora"),
+                                               ("hypersync", ["echora", "hypersync"], "hypersync"),
+                                               ("echora", ["hypersync"], "hypersync"),
+                                               ("echora", [], None)])
+def test_the_aligner_asked_for_runs_or_else_the_other_one(asked, there, ran):
+    assert hypersync.choose(asked, {name: "a command" for name in there}) == ran
+
+
+def form(tmp_path, **aligners):
+    with TestClient(create_app(tmp_path, modal_function=FakeModal(), seconds=aligners)) as c:
+        return c.get("/new").text
+
+
+def test_the_form_offers_both_timings_with_echora_chosen(tmp_path, monkeypatch):
+    monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
+    page = form(tmp_path, echora=lambda *a: {}, hypersync=lambda *a: {})
+    assert 'value="echora" checked' in page and 'value="hypersync" >' in page
+
+
+def test_the_form_has_no_timing_choice_without_a_second_aligner(tmp_path, monkeypatch):
+    monkeypatch.delenv("KARAOKE_API_KEY", raising=False)
+    for name in ("KARAOKE_ECHORA_CMD", "KARAOKE_HYPERSYNC_CMD"):
+        monkeypatch.delenv(name, raising=False)
+    assert "<fieldset hidden><legend>Word timing" in form(tmp_path)

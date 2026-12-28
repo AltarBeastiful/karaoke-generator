@@ -1,16 +1,18 @@
-"""A second aligner, HyperSync, for better word ends and fewer big mistakes (optional, off by default).
+"""A second aligner, for better word ends and fewer big mistakes: Echora, or HyperSync, which is quicker (optional).
 
 The app's aligner places every start. It only guesses where a word stops: at the next pause or the
-next word. HyperSync hears the ends, so where it starts a word within AGREE of the app's start, the
-word takes HyperSync's end; this moves no start. With the AI review on, the review is also shown where
-HyperSync starts a word elsewhere, and may move it.
+next word. The second aligner hears the ends, so where it starts a word within AGREE of the app's start,
+the word takes its end; this moves no start. With the AI review on, the review is also shown where
+it starts a word elsewhere, and may move it.
 
-On 20 hand-timed songs (Kim vocals) the ends alone took the words to fix from 696 to 372, and with the
-review, to 296, the starts more than 1 s off from 122 to 71. AGREE matters little from 0.1 to 1 s.
+On 39 hand-timed songs (Kim vocals), with the review, words to fix went from 696 to 223 (English) and from
+621 to 273 (French) with Echora, whose words are lengthened where the voice still holds them, and from 696
+to 296 and from 621 to 398 with HyperSync. AGREE matters little from 0.1 to 1 s.
 
-HyperSync needs its own PyTorch, so it runs as another program: KARAOKE_HYPERSYNC_CMD reads
-{"audio": path, "lines": [text, ...]} on stdin and prints HyperSync's JSON last, as
-scripts/hypersync_align.py does. Its weights are CC BY-NC-SA 4.0: not for commercial use.
+Each needs its own PyTorch, so it runs as another program, on this computer or at Modal (see `remote`).
+On this computer it is the command in KARAOKE_ECHORA_CMD or KARAOKE_HYPERSYNC_CMD, which reads
+{"audio": path, "lines": [text, ...]} on stdin and prints HyperSync's JSON last, as the two files of
+`aligners` do. Echora's weights are CC BY-NC 4.0, HyperSync's CC BY-NC-SA 4.0: not for commercial use.
 """
 from __future__ import annotations
 
@@ -20,15 +22,31 @@ import shlex
 import subprocess
 import unicodedata
 from pathlib import Path
+from typing import Callable
 
 from . import cancel, timing
 
+ALIGNERS = {"echora": "Echora", "hypersync": "HyperSync"}  # by short name, the preferred one first
+DEFAULT = next(iter(ALIGNERS))
+# what answers for one of them: a command line, or a function of the audio and the lines, such as Modal's
+Ask = str | Callable[[Path, list[str]], dict]
 AGREE = 0.3  # seconds between the two starts, within which the end is believed
 TIMEOUT = int(os.environ.get("KARAOKE_HYPERSYNC_TIMEOUT", "900"))
 
 
-def command() -> str | None:
-    return os.environ.get("KARAOKE_HYPERSYNC_CMD") or None
+def command(name: str) -> str | None:
+    return os.environ.get(f"KARAOKE_{name.upper()}_CMD") or None
+
+
+def set_up(remote: dict[str, Ask] | None = None) -> dict[str, Ask]:
+    """What answers for each aligner there is: its command on this computer if one is set, else `remote`'s."""
+    there = remote or {}
+    return {name: ask for name in ALIGNERS if (ask := command(name) or there.get(name))}
+
+
+def choose(name: str, there: dict[str, Ask]) -> str | None:
+    """The aligner to run for a karaoke that asks for `name`: the other one rather than none."""
+    return name if name in there else next(iter(there), None)
 
 
 def _letters(text: str) -> str:
@@ -36,13 +54,13 @@ def _letters(text: str) -> str:
 
 
 def _match(words: list[dict], heard: dict) -> list[tuple[float, float] | None]:
-    """HyperSync's (start, end) for each word of the app's, or None where it gave none.
+    """The second aligner's (start, end) for each word of the app's, or None where it gave none.
 
     The two cut the song into words differently ("l'bonheur" may be two), so words are matched by the
     letters they cover. Raises ValueError if the answer's letters are not the song's."""
     theirs = [w for ln in heard["lines"] for w in ln["words"]]
     if "".join(_letters(w["text"]) for w in theirs) != "".join(_letters(w["text"]) for w in words):
-        raise ValueError("HyperSync answered about other words")
+        raise ValueError("the second aligner answered about other words")
     spans, at = [], 0
     for w in theirs:
         n = len(_letters(w["text"]))
@@ -59,7 +77,7 @@ def _match(words: list[dict], heard: dict) -> list[tuple[float, float] | None]:
 
 
 def starts(doc: dict, heard: dict) -> list[float | None]:
-    """HyperSync's start of each word, for the AI review to set beside the app's."""
+    """The second aligner's start of each word, for the AI review to set beside the app's."""
     return [t and t[0] for t in _match(timing.flat_words(doc["lines"]), heard)]
 
 
@@ -77,16 +95,18 @@ def use_ends(doc: dict, heard: dict) -> int:
     return changed
 
 
-def listen(doc: dict, audio: Path, lines: list[str], cmd: str) -> tuple[dict | None, str | None]:
-    """Run HyperSync on `audio`. Returns its answer, or None and why there is none."""
+def listen(doc: dict, audio: Path, lines: list[str], ask: Ask) -> tuple[dict | None, str | None]:
+    """Run the second aligner on `audio`. Returns its answer, or None and why there is none."""
     try:
-        asked = json.dumps({"audio": str(audio), "lines": lines})
-        r = cancel.run_program(shlex.split(cmd), input=asked, timeout=TIMEOUT, group=True)
-        if r.returncode != 0:
-            raise RuntimeError(f"exit status {r.returncode}: {r.stderr.strip()[-300:]}")
-        heard = json.loads(r.stdout.strip().splitlines()[-1])
+        if callable(ask):
+            heard = ask(audio, lines)
+        else:
+            asked = json.dumps({"audio": str(audio), "lines": lines})
+            r = cancel.run_program(shlex.split(ask), input=asked, timeout=TIMEOUT, group=True)
+            if r.returncode != 0:
+                raise RuntimeError(f"exit status {r.returncode}: {r.stderr.strip()[-300:]}")
+            heard = json.loads(r.stdout.strip().splitlines()[-1])
         _match(timing.flat_words(doc["lines"]), heard)  # an answer that cannot be used is refused here
         return heard, None
-    except (OSError, subprocess.TimeoutExpired, RuntimeError, ValueError, KeyError, TypeError, IndexError,
-            AttributeError) as e:
+    except Exception as e:  # not a cancellation, which is no Exception: a karaoke is made without it
         return None, str(e)[-300:] or type(e).__name__

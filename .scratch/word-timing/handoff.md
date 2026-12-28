@@ -4,6 +4,13 @@ Status: needs-triage
 
 ## Where things stand
 
+**Echora Hold is now the default second aligner** (2026-12-28, the user's decision, taken with round 2 of the trial unanswered). The new-karaoke form has
+**Word timing: Best** (Echora) **/ Faster** (HyperSync); `aligner` in the API and `--aligner` on the command line. Both run on a GPU at Modal
+(`align_echora`, `align_hypersync` in `karaoke/modal_app.py`); a local command (`KARAOKE_ECHORA_CMD`, `KARAOKE_HYPERSYNC_CMD`) is used instead when set.
+The scripts moved to `karaoke/aligners/`. Images checked under a temporary Modal app: Echora's times on HILA equal the benchmark's (all 322 words within
+0.04 s), 53 s for Echora and 42 s for HyperSync, cold start included. **Not deployed yet:** `deploy/deploy.sh` does it.
+What follows was written before that: where it says the app's code is unchanged, or that the aligner is off by default, it no longer is.
+
 **HyperSync as a second aligner** is in the app, committed and pushed, **off by default** and not set up on the server.
 Today's aligner (MMS_FA) places the words; the AI review is shown where HyperSync starts a word more than 0.3 s away;
 a word takes HyperSync's end where the two agree on its start. Turn on with `KARAOKE_HYPERSYNC_CMD` (README,

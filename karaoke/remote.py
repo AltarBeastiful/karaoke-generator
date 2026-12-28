@@ -1,4 +1,4 @@
-"""Running Kim and Resurrection on Modal, when it is set up.
+"""Running Kim, Resurrection and the second aligners on Modal, when it is set up.
 
 `OnModal` is a separator (see `separate`) that sends the song to the deployed function and, when
 that fails for any reason, has the separator of this computer do the work and says why.
@@ -14,9 +14,10 @@ from pathlib import Path
 
 import soundfile as sf
 
-from . import cancel, separate
+from . import cancel, hypersync, separate
 
 APP, FUNCTION = "karaoke-separator", "separate"  # what `modal_app` publishes
+ALIGNERS = {name: f"align_{name}" for name in hypersync.ALIGNERS}  # their functions there
 POLL = 1.0  # seconds between looks for a cancellation while Modal works
 GIVE_UP = 3600.0  # seconds: a call that has no result by then, waiting included, has failed
 
@@ -64,6 +65,43 @@ class _Call:
             logging.getLogger(__name__).debug("could not let go of the progress", exc_info=True)
 
 
+def aligners_from_env() -> dict[str, hypersync.Ask]:
+    """The second aligners deployed at Modal, or none when the environment holds no Modal token."""
+    if not from_env():
+        return {}
+    return {name: Aligner(_deployed_function(function)) for name, function in ALIGNERS.items()}
+
+
+def _deployed_function(name: str):
+    def spawn(*args):
+        import modal
+
+        return modal.Function.from_name(APP, name).spawn(*args)
+
+    return spawn
+
+
+class Aligner:
+    """A second aligner at Modal, as `hypersync.listen` asks one. `spawn` starts a call there."""
+
+    def __init__(self, spawn):
+        self.spawn = spawn
+
+    def __call__(self, audio: Path, lines: list[str]) -> dict:
+        samples, sr = sf.read(audio, dtype="int16", always_2d=True)
+        packed = io.BytesIO()
+        sf.write(packed, samples, sr, format="FLAC", subtype="PCM_16")
+        call = self.spawn(packed.getvalue(), lines)
+        try:
+            return _wait(call, limit=hypersync.TIMEOUT)
+        except BaseException:  # as for a separation: stop it, so that it is not paid for
+            try:
+                call.cancel(terminate_containers=True)
+            except Exception:
+                logging.getLogger(__name__).warning("could not cancel the call to Modal", exc_info=True)
+            raise
+
+
 class OnModal:
     def __init__(self, function, local: separate.Separator):
         self.function, self.local = function, local
@@ -100,15 +138,15 @@ class OnModal:
         return vocals, instrumental, rate
 
 
-def _wait(call, report=None):
-    deadline = time.monotonic() + GIVE_UP
+def _wait(call, report=None, limit: float = GIVE_UP):
+    deadline = time.monotonic() + limit
     while True:
         cancel.check()
         try:
             return call.get(timeout=POLL)
         except TimeoutError:  # the built-in one: no result yet
             if time.monotonic() > deadline:
-                raise TimeoutError(f"no result after {GIVE_UP / 60:.0f} minutes") from None
+                raise TimeoutError(f"no result after {limit / 60:.0f} minutes") from None
         done = call.progress() if report else None
         if done is not None:
             report(done)

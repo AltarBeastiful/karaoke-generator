@@ -1,7 +1,7 @@
 """HyperSync as a command, for KARAOKE_HYPERSYNC_CMD. Run it with a Python that has HyperSync installed:
 
     git clone https://github.com/HyperAGILab/HyperSync && pip install ./HyperSync
-    export KARAOKE_HYPERSYNC_CMD="/path/to/that/python /path/to/scripts/hypersync_align.py"
+    export KARAOKE_HYPERSYNC_CMD="/path/to/that/python /path/to/karaoke/aligners/hypersync_align.py"
 
 Reads {"audio": path, "lines": [text, ...]} on stdin and prints HyperSync's JSON.
 HYPERSYNC_MODEL names a local model directory; unset, the weights are downloaded from Hugging Face.

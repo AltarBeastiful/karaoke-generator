@@ -11,7 +11,7 @@ import soundfile as sf
 
 from karaoke import hypersync, lyrics
 
-COMMAND = Path(__file__).resolve().parents[1] / "scripts" / "echora_align.py"
+COMMAND = Path(__file__).resolve().parents[1] / "karaoke" / "aligners" / "echora_align.py"
 
 # Reads the lyrics Echora is given and answers with the syllables SAID for each line of it.
 STAND_IN = """#!{python}

@@ -27,7 +27,7 @@ BENCH = Path.home() / ".cache/karaoke-bench/explore-align"
 os.environ.setdefault("ECHORA_ALIGN", str(BENCH / "ekvenv/bin/echora-kara-align"))
 os.environ.setdefault("ECHORA_MODEL", str(BENCH / "models/echora-kara-700m-muq"))
 os.environ.setdefault("ECHORA_MUQ_MODEL", str(BENCH / "models/muq"))
-ECHORA = shlex.join([sys.executable, str(REPO / "scripts/echora_align.py")])
+ECHORA = shlex.join([sys.executable, str(REPO / "karaoke/aligners/echora_align.py")])
 
 REVIEWER = "claude-sonnet-5-6"  # pinned: the default model of Claude Code changes
 DIFFERENT = 0.3  # seconds between the two versions' starts or ends

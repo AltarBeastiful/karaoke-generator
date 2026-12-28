@@ -59,7 +59,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from . import align, details, finder, media, pipeline, record, remote, review, separate, subtitles, timing, web, youtube as yt
+from . import align, details, finder, hypersync, media, pipeline, record, remote, review, separate, subtitles, timing, web, youtube as yt
 from .jobs import (ACTIVE, ALIGN, COMPRESSED, FOR_UPLOAD, MIX, REBUILD, RENDER, RUN, SEPARATE, SPLIT, STEMS, UPLOAD,
                    JobStore, Sound, missing_tracks, sound_of, video_sound_of)
 from .lyrics import LyricsError, parse
@@ -105,7 +105,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
                fetch_lyrics: Callable | None = None,
                clean_every: float = 3600, rebuild: Runner | None = None,
                separator: separate.Separator | None = None, modal_function=None,
-               better: bool | None = None, aligner: Callable | None = None, google=None) -> FastAPI:
+               better: bool | None = None, aligner: Callable | None = None, google=None,
+               seconds: dict | None = None) -> FastAPI:
     data = Path(data_dir or os.environ.get("KARAOKE_DATA", "data"))
     store = JobStore(data, failed_days=float(os.environ.get("KARAOKE_FAILED_DAYS", "7")),
                      max_bytes=float(os.environ.get("KARAOKE_STORAGE_GB", "40")) * 1e9)
@@ -117,6 +118,9 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
     # Kim and Resurrection are offered only with Modal: on a processor they take far too long.
     better = bool(function) if better is None else better
     preferred = "resurrection" if better else separate.DEFAULT  # of a new karaoke
+    if seconds is None:  # the second aligners that are not commands on this computer
+        seconds = {} if modal_function else remote.aligners_from_env()
+    timers = hypersync.set_up(seconds)  # those a new karaoke can ask for
 
     def offered(model: str) -> None:
         if not better and separate.MODELS[model].roformer:
@@ -141,7 +145,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
 
     def default_run(job_id, d, progress):
         doc = pipeline.run(d, store.cache_dir, progress, lock=store.lock, separator=separator,
-                           sound=partial(sound_to_render, job_id), made_in=partial(made_in, job_id), **about_modal(job_id))
+                           sound=partial(sound_to_render, job_id), made_in=partial(made_in, job_id), seconds=seconds,
+                           **about_modal(job_id))
         store.update(job_id, review=doc["review"], changes=doc["changes"],
                      review_skipped=review.skipped(doc["changes"]))
         steps = (record.load(d) or {}).get("steps", [])
@@ -359,7 +364,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
 
     @app.get("/new", response_class=HTMLResponse)
     def form():
-        return web.form_html(better)
+        return web.form_html(better, timers)
 
     @app.get("/music-metadata.js")
     def tag_reader():
@@ -444,6 +449,7 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         text_color: str = Form("#FFFFFF"),
         break_bar: bool = Form(True),
         model: str = Form(""),
+        second_aligner: str = Form("", alias="aligner"),
         background: UploadFile | None = File(None),
         stock_background: str = Form(""),
     ):
@@ -452,14 +458,17 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         if len(lyrics) > MAX_LYRICS:
             raise HTTPException(400, "lyrics are too long")
         model = model or preferred
+        timer = second_aligner or hypersync.choose(hypersync.DEFAULT, timers) or hypersync.DEFAULT
         try:
             parse(lyrics)
             opts = pipeline.Options(title=title, artist=artist, guide_vocal=guide_vocal, resolution=resolution,
                                     llm_review=llm_review, highlight=highlight, text_color=text_color,
-                                    break_bar=break_bar, model=model).check()
+                                    break_bar=break_bar, model=model, aligner=timer).check()
         except (LyricsError, ValueError) as e:
             raise HTTPException(400, str(e)) from None
         offered(model)
+        if second_aligner and second_aligner not in timers:
+            raise HTTPException(400, f"{hypersync.ALIGNERS[second_aligner]} is not set up on this server")
         ext = Path(audio.filename or "").suffix.lower()
         if ext not in AUDIO_EXT:
             raise HTTPException(400, f"audio must be one of {sorted(AUDIO_EXT)}")

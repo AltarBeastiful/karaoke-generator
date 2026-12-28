@@ -39,8 +39,8 @@ def list_html(better: bool, youtube: bool) -> str:
             .replace("__YOUTUBE__", "true" if youtube else "false"))
 
 
-def form_html(better: bool) -> str:
-    """The form for a new karaoke; `better` as in `list_html`."""
+def form_html(better: bool, timers=()) -> str:
+    """The form for a new karaoke; `better` as in `list_html`, `timers` the second aligners that can be chosen."""
     note = "" if better else NEEDS_MODAL
     html = _FORM_HTML.replace("__NOBETTER__", "" if better else "disabled").replace("__MODELNOTE__", note)
     preferred = 'value="resurrection"' if better else 'value="htdemucs"'
@@ -48,6 +48,12 @@ def form_html(better: bool) -> str:
                     f'<img src="stock-backgrounds/{name}.jpg" alt="" loading="lazy">{media.STOCK_NAMES[name]}</label>'
                     for name in media.stock_backgrounds())
     html = html.replace("__STOCK__", stock)
+    html = html.replace("__NOTIMING__", "" if timers else "hidden")
+    for name in ("echora", "hypersync"):
+        html = html.replace(f"__NO{name.upper()}__", "" if name in timers else "disabled")
+    if timers:
+        first = f'name="aligner" value="{next(n for n in ("echora", "hypersync") if n in timers)}"'
+        html = html.replace(first, first + " checked")
     return html.replace(preferred, preferred + " checked")
 
 

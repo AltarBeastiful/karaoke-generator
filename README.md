@@ -77,7 +77,7 @@ The image includes the Claude Code CLI for the optional AI review. To let it use
 | Method | Path | |
 |---|---|---|
 | `POST` | `/lyrics/search` | multipart form, all optional: `title`, `artist`, and either `audio` (file) or what was read from it: `tag_artist`, `tag_title`, `filename`, `duration` (seconds). The upload form reads these in the browser, so searching does not upload the song. Returns the `artist` and `title` searched for (yours, else from the file's tags, else from its `Artist - Title` name), `guessed` and up to 8 `matches` with their `lyrics`: those under that artist and title first, then by closeness to the audio's duration. A match is `exact` when the names agree and the duration is within 5 s; the upload form fills in only an exact one and otherwise lists them to pick from, and a picked match also gives its artist if you typed none. When neither is yours and no tag says which part of an `Artist - Title` text is which, both orders are looked up, the one with more results wins (the written one on a tie), `guessed` is `true` and the form offers to swap the two. Only the artist and title are sent to LRCLIB |
-| `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `model` (`resurrection`, `htdemucs` or `kim`; `resurrection` by default, `htdemucs` when Modal is not set up, and then the only one accepted), `background` (image file). Returns `202` with the job. |
+| `POST` | `/jobs` | multipart form: `audio` (file), `lyrics` (text), `rights_confirmed=true` (required), optional `title`, `artist`, `guide_vocal` (0–0.6), `resolution` (`1080p`/`720p`), `llm_review` (bool), `highlight`, `text_color` (`#RRGGBB`), `break_bar` (bool, on by default; `false` turns the break bar off), `model` (`resurrection`, `htdemucs` or `kim`; `resurrection` by default, `htdemucs` when Modal is not set up, and then the only one accepted), `aligner` (`echora`, the default, or `hypersync`, quicker: the [second aligner](#a-second-aligner-optional), when one is set up), `background` (image file). Returns `202` with the job. |
 | `GET` | `/jobs/{id}` | `status` (`queued`/`running`/`done`/`failed`/`cancelled`), `stage`, `fraction` (of the current step, where it can be measured), `started` and `elapsed` while running, `position` in the queue, `cancelling`, `cancelled_at` (when it was last cancelled), `error`, `review` (flagged words), `changes`, `review_skipped` (why the AI review could not run, else `null`), `fixing` (the last `align` job was **Fix marked**), `files`, `player` |
 | `POST` | `/jobs/{id}/cancel` | stops a queued or running job (`409` for any other). A new karaoke ends as `cancelled`; a re-render, rebuild or separating again puts back the outcome it had, and saved timing edits stay. A step that reports rarely takes a moment to stop, with `cancelling` true meanwhile |
 | `GET` | `/jobs/{id}/timing` | the timing document |
@@ -124,11 +124,11 @@ curl -H "X-API-Key: $KEY" http://localhost:8000/jobs/<id>
 | `KARAOKE_MAX_UPLOAD_MB` | `80` | largest accepted upload |
 | `KARAOKE_LLM_CMD` | `claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence` | command used when a karaoke asks for `llm_review`, and by **Fix marked** |
 | `KARAOKE_LLM_TIMEOUT` | `600` | seconds |
-| `KARAOKE_HYPERSYNC_CMD` | unset (off) | command that runs a second aligner, HyperSync or Echora, for better word ends and fewer big mistakes; see [A second aligner](#a-second-aligner-optional) |
-| `KARAOKE_HYPERSYNC_TIMEOUT` | `900` | seconds |
+| `KARAOKE_ECHORA_CMD`, `KARAOKE_HYPERSYNC_CMD` | unset | commands that run a [second aligner](#a-second-aligner-optional) on this computer, in place of Modal |
+| `KARAOKE_HYPERSYNC_TIMEOUT` | `900` | seconds a second aligner may take |
 | `KARAOKE_DEMUCS_MODEL` | `htdemucs` | the Demucs model the `htdemucs` choice runs: any Demucs model name |
 | `AUDIO_SEPARATOR_MODEL_DIR` | `~/.cache/audio-separator` | where the RoFormer models are kept |
-| `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | unset | a [Modal](deploy/README.md#modal) token: with both set, `kim` and `resurrection` run there |
+| `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | unset | a [Modal](deploy/README.md#modal) token: with both set, `kim`, `resurrection` and the [second aligners](#a-second-aligner-optional) run there |
 | `KARAOKE_YOUTUBE_CLIENT_ID`, `KARAOKE_YOUTUBE_CLIENT_SECRET` | unset | a Google OAuth client (type "Web application") of a project with the YouTube Data API on: with both set, the list offers **Connect YouTube**. The channel's refresh token is kept in `youtube.json` in the data folder, readable by the app's user only |
 | `KARAOKE_VERSION` | the checkout's git commit | the app version shown in a karaoke's details; set when the Docker image is built (`--build-arg KARAOKE_VERSION=...`) |
 
@@ -180,35 +180,34 @@ The model is reached through a command that reads the prompt on stdin and prints
 
 ## A second aligner (optional)
 
-[HyperSync](https://github.com/HyperAGILab/HyperSync) listens to the song a second time and helps in two ways:
+A second aligner listens to the song again and helps in two ways:
 
-- **Word ends.** The app's aligner places each word's start but only guesses where it stops. Where HyperSync starts a word within 0.3 s of the app's start, the word takes HyperSync's end.
-- **Big mistakes.** With the AI review on, the review is shown where HyperSync starts a word more than 0.3 s away, and decides.
+- **Word ends.** The app's aligner places each word's start but only guesses where it stops. Where the second aligner starts a word within 0.3 s of the app's start, the word takes its end.
+- **Big mistakes.** With the AI review on, the review is shown where the second aligner starts a word more than 0.3 s away, and decides.
 
-On 20 hand-timed English songs with Kim vocals, words more than 0.3 s wrong went from 696 to 372 with the ends alone and to 296 with the review too, every song better. With the review, starts more than 1 s off went from 122 to 71. On 19 hand-timed French songs, both with the review, words to fix went from 621 to 398 and starts more than 1 s off from 128 to 86. Each is one run of the review.
+There are two, and a new karaoke chooses between them under **Word timing**:
 
-Its weights are CC BY-NC-SA 4.0, so not for commercial use, and it needs its own PyTorch, so it runs as a separate program:
+- **Best**, the default: [Echora Kara](https://github.com/hcx-labs/echora-kara). Echora often ends a word while the voice still holds it, so such a word is lengthened, by 1 s at most.
+- **Faster**: [HyperSync](https://github.com/HyperAGILab/HyperSync), the second best.
 
-```bash
-python -m venv ~/hypersync-env
-git clone https://github.com/HyperAGILab/HyperSync && ~/hypersync-env/bin/pip install ./HyperSync
-export KARAOKE_HYPERSYNC_CMD="$HOME/hypersync-env/bin/python $PWD/scripts/hypersync_align.py"
-```
+With Kim vocals and the AI review, on hand-timed songs:
 
-### Echora instead
-
-[Echora Kara](https://github.com/hcx-labs/echora-kara) can take HyperSync's place, through the same setting. On the same songs, with Kim vocals and the AI review, it left fewer words to fix:
-
-| | App alone | With HyperSync | With Echora |
+| | App alone | Faster | Best |
 |---|---|---|---|
-| 20 English songs: words to fix | 696 | 296 | 237 |
+| 20 English songs: words to fix | 696 | 296 | 223 |
 | English: starts more than 1 s off | 122 | 71 | 48 |
-| 19 French songs: words to fix | 621 | 398 | 294 |
+| 19 French songs: words to fix | 621 | 398 | 273 |
 | French: starts more than 1 s off | 128 | 86 | 23 |
 
-Each is one run of the review. Echora's authors chose their model with these very songs in view, so expect less on others. It took about 1 minute a French song and 2 minutes an English one on a laptop without a GPU.
+Each is one run of the review. Echora's authors chose their model with these very songs in view, and the lengthening rule was chosen on them too, so expect less on others. On a laptop without a GPU, Echora took about 1 minute a French song and 2 minutes an English one, HyperSync 34 to 60 s a French one.
 
-Its code is AGPL-3.0, so it runs as a program of its own. Its weights and those of MuQ, which it needs, are CC BY-NC 4.0: not for commercial use. To install it, with [uv](https://docs.astral.sh/uv/), Python 3.12 and espeak-ng 1.51 or 1.52 (`apt install espeak-ng`):
+**With [Modal](deploy/README.md#modal)** there is nothing to install: both run there on a GPU, on the vocals. Echora's code is AGPL-3.0, so it runs as a program of its own. Its weights and those of MuQ, which it needs, are CC BY-NC 4.0, and HyperSync's are CC BY-NC-SA 4.0: none is for commercial use.
+
+Without Modal, install either or both on the computer that runs the app. A command set this way is used in place of Modal.
+
+### Echora on this computer
+
+To install it, with [uv](https://docs.astral.sh/uv/), Python 3.12 and espeak-ng 1.51 or 1.52 (`apt install espeak-ng`):
 
 ```bash
 git clone https://github.com/hcx-labs/echora-kara ~/echora-kara && cd ~/echora-kara
@@ -226,16 +225,24 @@ Then, for the app:
 export ECHORA_ALIGN=~/echora-kara/.venv/bin/echora-kara-align
 export ECHORA_MODEL=~/echora-kara/models/echora
 export ECHORA_MUQ_MODEL=~/echora-kara/models/muq
-export KARAOKE_HYPERSYNC_CMD="/path/to/the/app's/python /path/to/this/repository/scripts/echora_align.py"
+export KARAOKE_ECHORA_CMD="/path/to/the/app's/python /path/to/this/repository/karaoke/aligners/echora_align.py"
 ```
 
-Echora often ends a word while the voice still holds it, so the command lengthens such a word, by 1 s at most. That takes the 294 of the table to 273, and the 237 to 223.
+It recognises by itself whether the lyrics are French or English, and a line of the other language inside a song. If it cannot tell, or is wrong, set `ECHORA_LANG` to `fr` or `en`. Other languages are not supported.
 
-It recognises by itself whether the lyrics are French or English, and a line of the other language inside a song. If it cannot tell, or is wrong, set `ECHORA_LANG` to `fr` or `en`. Other languages are not supported. The making record says "HyperSync" for Echora too.
+### HyperSync on this computer
+
+It needs its own PyTorch:
+
+```bash
+python -m venv ~/hypersync-env
+git clone https://github.com/HyperAGILab/HyperSync && ~/hypersync-env/bin/pip install ./HyperSync
+export KARAOKE_HYPERSYNC_CMD="$HOME/hypersync-env/bin/python $PWD/karaoke/aligners/hypersync_align.py"
+```
 
 ### Either one
 
-It runs once, when a karaoke is made. **Align again** in the editor goes back to the app's own ends. If it fails, the karaoke is made without it, and the making record says why.
+It runs once, when a karaoke is made. If the chosen one is not set up, the other runs. **Align again** in the editor goes back to the app's own ends. If it fails, the karaoke is made without it, and the making record says why.
 
 ## Performance
 

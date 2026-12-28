@@ -1,4 +1,4 @@
-"""Echora Kara as a second aligner, for KARAOKE_HYPERSYNC_CMD. See "A second aligner" in the README to install it.
+"""Echora Kara as a second aligner, for KARAOKE_ECHORA_CMD. See "A second aligner" in the README to install it.
 
 Reads {"audio": path, "lines": [text, ...]} on stdin and prints, last,
 {"lines": [{"words": [{"text", "start", "end", "skipped"}]}]}: every word of the lyrics, in seconds. "skipped" is a

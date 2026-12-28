@@ -2,7 +2,7 @@
 
     decode (ffmpeg) -> separate (Demucs or RoFormer, AI) -> [lyrics review (LLM, optional)]
       -> pauses (signal processing) -> align (MMS model, AI, + Viterbi)
-      -> timing rules -> [second aligner (HyperSync, AI, optional)] -> [timing review (LLM, optional)] -> subtitles -> render (ffmpeg)
+      -> timing rules -> [second aligner (Echora or HyperSync, AI, optional)] -> [timing review (LLM, optional)] -> subtitles -> render (ffmpeg)
 
 Every step except the models and the optional review is deterministic.
 """
@@ -39,12 +39,15 @@ class Options:
     font: str = "auto"
     break_bar: bool = True
     model: str = separate.DEFAULT  # the separation model, by its short name
+    aligner: str = hypersync.DEFAULT  # the second aligner, by its short name, where one is set up
 
     def check(self) -> "Options":
         if self.resolution not in media.RESOLUTIONS:
             raise ValueError(f"resolution must be one of {sorted(media.RESOLUTIONS)}")
         if self.model not in separate.MODELS:
             raise ValueError(f"model must be one of {list(separate.MODELS)}")
+        if self.aligner not in hypersync.ALIGNERS:
+            raise ValueError(f"aligner must be one of {list(hypersync.ALIGNERS)}")
         if not 0 <= self.guide_vocal <= 0.6:
             raise ValueError("guide_vocal must be between 0 and 0.6")
         subtitles.ass_color(self.highlight)
@@ -153,11 +156,11 @@ def split_vocals(folder: Path, cache_dir: Path, progress: Progress = _silent,
 def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
         lock: ContextManager | None = None, separator: separate.Separator | None = None,
         sound: Callable[[], Sound] = Sound, made_in: Callable[[Sound], None] = lambda sound: None,
-        **modal) -> dict:
+        seconds: dict[str, hypersync.Ask] | None = None, **modal) -> dict:
     """Run the whole pipeline in job_dir (which holds input.*, lyrics.txt, options.json).
 
     `sound` is asked, when the video is about to be rendered, how it is to sound; `made_in` is told that once
-    the video is there.
+    the video is there. `seconds` answers for the second aligners that are not commands on this computer.
     """
     import soundfile as sf
 
@@ -194,10 +197,11 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
     doc["changes"] += changes
 
     heard = None
-    if cmd := hypersync.command():
+    there = hypersync.set_up(seconds)
+    if name := hypersync.choose(opts.aligner, there):
         progress("aligning")
-        with making.step("second_alignment", "HyperSync") as step:
-            heard, why = hypersync.listen(doc, job_dir / "vocals.wav", [ln.text for ln in lines], cmd)
+        with making.step("second_alignment", hypersync.ALIGNERS[name]) as step:
+            heard, why = hypersync.listen(doc, job_dir / "vocals.wav", [ln.text for ln in lines], there[name])
             if why:
                 step["skipped"] = why
 
