@@ -5,8 +5,8 @@ next word. HyperSync hears the ends, so where it starts a word within AGREE of t
 word takes HyperSync's end; this moves no start. With the AI review on, the review is also shown where
 HyperSync starts a word elsewhere, and may move it.
 
-On 20 hand-timed songs the ends alone took the words to fix from 696 to 374 (much the same for any AGREE
-from 0.1 to 1 s), and with the review, to 312, the starts more than 1 s off from 122 to 66.
+On 20 hand-timed songs (Kim vocals) the ends alone took the words to fix from 696 to 372, and with the
+review, to 296, the starts more than 1 s off from 122 to 71. AGREE matters little from 0.1 to 1 s.
 
 HyperSync needs its own PyTorch, so it runs as another program: KARAOKE_HYPERSYNC_CMD reads
 {"audio": path, "lines": [text, ...]} on stdin and prints HyperSync's JSON last, as

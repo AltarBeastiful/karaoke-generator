@@ -11,7 +11,9 @@ ends where it agrees on the start, and the AI review is shown where it does not.
 |---|---|---|
 | App today (Kim) | 696 | 122 |
 | + HyperSync ends, on Kim vocals (all 20 songs better) | 372 | 122 |
-| + review shown HyperSync, ends (measured on deux vocals, one run) | 312 | 66 |
+| + review shown HyperSync, ends (the app's code on Kim vocals, one run; `hs-run/app_path.py`) | **296** | **71** |
+
+HILA alone has more starts over 1 s off (1 to 6). omniASR in the review: not worth it (`hs-run/views.py`).
 
 - HyperSync itself places "mais" (0:47, Toi et Moi) and "l'bonheur" late, under every decoding option; the app's aligner does not.
 - **Align again** and Fix marked do not use HyperSync: they go back to the app's own ends.
