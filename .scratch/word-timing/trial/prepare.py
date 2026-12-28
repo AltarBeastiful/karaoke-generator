@@ -53,6 +53,8 @@ def check(llm: review.CommandLLM, changes: list[dict]) -> None:
     """A review that did not run, or by another model, would not be a fair comparison."""
     if why := review.skipped(changes):
         raise RuntimeError(f"AI review skipped: {why}")
+    if why := next((c["rejected"] for c in changes if c["field"] == "timing" and "rejected" in c), None):
+        raise RuntimeError(f"the AI review gave no usable answer, run this again: {why}")
     if llm.usage.get("model") != REVIEWER:
         raise RuntimeError(f"AI review by {llm.usage.get('model')}, not {REVIEWER}")
 

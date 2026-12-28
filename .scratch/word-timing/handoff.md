@@ -26,7 +26,8 @@ The session's goal (30% better, big start errors kept down) was met: 57% fewer w
   benchmark's exactly on Pluie d'entre deux saisons and HILA (Kim vocals, language detected).
 - **Language detection** is right on the lyrics of all 39 benchmark songs. When it recognises neither language, Echora would spell words letter by
   letter: the command refuses that and asks for `ECHORA_LANG`.
-- **Left behind on a cancel or a timeout:** the app kills the command outright, so its small working folder (`/tmp/echora-*`, under 1 MB) then stays.
+- **Left behind on a cancel or a timeout:** the app kills the command outright, so its small working folder
+  (`/tmp/karaoke-echora-*`, under 1 MB) then stays until a run a day or more later removes it.
 - **Trial:** `trial/prepare.py` makes both versions, `trial/index.html` is the page. Songs go in `~/karaoke-compare/trial/songs` (audio, and a `.txt` of the same
   name with the lyrics). Only Je sais is there: **two to four more are needed from the user**, one with many "oh" or "ah". Not Toi et Moi.
   Then run `~/.cache/karaoke-bench/venv/bin/python .scratch/word-timing/trial/prepare.py` and open `~/karaoke-compare/trial/index.html`.

@@ -15,6 +15,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2
 kbd{font:12px ui-monospace,monospace;border:1px solid currentColor;border-radius:4px;padding:0 4px;opacity:.7;margin-left:4px}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0} .sep{flex:1}
 #sing{background:var(--card);border-radius:10px;padding:18px;text-align:center;font-size:30px;font-weight:600;min-height:2.9em;line-height:1.45}
+#sing div{min-height:1.45em}
 #sing .w{background-clip:text;-webkit-background-clip:text;color:transparent}
 #sing .odd{border-bottom:2px dotted var(--dim)}
 #seek{width:100%}
@@ -58,7 +59,7 @@ const LEAST = 3;  // songs the trial needs before its result may be seen
 const STORE = 'echora-trial';
 // {answers: {song id: {"first-last": {is, missA, missB}}}, shown: ids of the songs whose names were told}
 const state = {answers: {}, shown: [], ...JSON.parse(localStorage.getItem(STORE) || '{}')};
-let song, passage, version = 'A', sound = 'song', until = null, lineAt = -1, asked = false, loading = null;  // loading: where to go on, {at, play}, once the sound is there
+let song, passage, version = 'A', sound = 'song', until = null, shown = '', asked = false, loading = null;  // loading: where to go on, {at, play}, once the sound is there
 
 const el = (tag, props, parent) => { const e = Object.assign(document.createElement(tag), props); parent?.append(e); return e; };
 const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -66,7 +67,7 @@ const idOf = p => `${p.first}-${p.last}`;
 const answerOf = (s, p) => state.answers[s.id]?.[idOf(p)] || {};
 const left = s => s.passages.filter(p => !answerOf(s, p).is).length;
 const locked = s => state.shown.includes(s.id);
-const wordsOf = s => s.words ??= s.lines.flat();
+const textOf = (s, p) => s.lines.flat().slice(p.first, p.last + 1).join(' ');
 const save = () => localStorage.setItem(STORE, JSON.stringify(state));
 
 function change(fields) {
@@ -77,10 +78,10 @@ function change(fields) {
 function miss(v) { if (passage) change({['miss' + v]: !answerOf(song, passage)['miss' + v]}); }
 function load(s, p = s.passages[0]) {
   if (s !== song) {
-    song = s; lineAt = -1; $('#seek').max = s.duration;
+    song = s; until = null; $('#seek').max = s.duration;
     a.pause(); source(0);
   }
-  passage = p; asked = false; lineAt = -1; render();
+  passage = p; asked = false; shown = ''; render();
 }
 function open(p) { load(song, p); replay(); }
 function source(at, playing) {
@@ -100,7 +101,7 @@ function step(by) {
   const p = song.passages[song.passages.indexOf(passage) + by];
   if (p) open(p);
 }
-function setVersion(v) { version = v; lineAt = -1; render(); }
+function setVersion(v) { version = v; render(); }
 function setSound() { sound = sound === 'song' ? 'vocals' : 'song'; source(loading ? loading.at : a.currentTime, loading ? loading.play : !a.paused); render(); }
 
 function render() {
@@ -115,7 +116,7 @@ function render() {
   $('#answers').textContent = $('#misses').textContent = $('#list').textContent = '';
   if (passage) {
     const got = answerOf(song, passage), n = song.passages.indexOf(passage) + 1;
-    $('#which').textContent = `Passage ${n} of ${song.passages.length}: “${wordsOf(song).slice(passage.first, passage.last + 1).join(' ')}”`;
+    $('#which').textContent = `Passage ${n} of ${song.passages.length}: “${textOf(song, passage)}”`;
     Object.entries(ANSWERS).forEach(([is, name], i) => {
       const b = el('button', {textContent: name, disabled: locked(song), onclick: () => change({is})}, $('#answers'));
       el('kbd', {textContent: i + 1}, b); b.ariaPressed = String(got.is === is);
@@ -130,7 +131,7 @@ function render() {
     const b = el('button', {onclick: () => open(p)}, $('#list'));
     b.ariaCurrent = String(p === passage);
     el('span', {className: 't', textContent: clock(p.at)}, b);
-    el('span', {className: 'words', textContent: wordsOf(song).slice(p.first, p.last + 1).join(' ')}, b);
+    el('span', {className: 'words', textContent: textOf(song, p)}, b);
     el('small', {textContent: [p.starts && 'starts', p.ends && 'ends'].filter(Boolean).join(' and ') + ' differ'}, b);
     el('span', {textContent: (got.is ? ANSWERS[got.is] : '–') + (got.missA ? ' · A cannot miss' : '') + (got.missB ? ' · B cannot miss' : '')}, b);
     if (p === passage) { const list = $('#list'); list.scrollTop = b.offsetTop - list.offsetTop - list.clientHeight / 2; }
@@ -186,7 +187,7 @@ function result() {
 }
 function download() {
   const songs = SONGS.map(s => ({id: s.id, name: s.name, ...window.KEY[s.id], passages: s.passages.map(p => ({
-    at: p.at, words: wordsOf(s).slice(p.first, p.last + 1).join(' '), starts: p.starts, ends: p.ends, answer: answerOf(s, p).is,
+    at: p.at, words: textOf(s, p), starts: p.starts, ends: p.ends, answer: answerOf(s, p).is,
     cannot_miss: ['A', 'B'].filter(v => answerOf(s, p)['miss' + v]).map(v => window.KEY[s.id][v])}))}));
   const url = URL.createObjectURL(new Blob([JSON.stringify({saved: new Date().toISOString(), result: count(), songs}, null, 1)], {type: 'application/json'}));
   el('a', {href: url, download: 'echora-trial-answers.json'}).click();
@@ -205,18 +206,23 @@ function frame() {
   $('#clock').textContent = `${clock(t)} / ${clock(song.duration)}`;
   if (document.activeElement !== $('#seek') || !a.paused) $('#seek').value = t;
   const times = song[version];
-  let i = 0, first = 0;
-  while (i + 1 < song.lines.length && times[first + song.lines[i].length][0] - .6 <= t) first += song.lines[i++].length;
-  if (lineAt !== i) {
-    lineAt = i; $('#sing').textContent = '';
-    let n = first;
-    for (const line of song.lines.slice(i, i + 2)) {  // the line being sung, and the next
+  // Two lines, and none moves while it is there: even ones above, odd ones below. The one before stays until the
+  // line after it is under way, so that its last word is seen to its end and a word cut short is seen to stop.
+  const lines = song.lines, starts = song.starts ??= lines.map((_, i) => lines.slice(0, i).flat().length);
+  let i = 0;
+  while (i + 1 < lines.length && times[starts[i + 1]][0] <= t) i++;
+  const next = i + 1 < lines.length ? times[starts[i + 1]][0] : Infinity;
+  const other = i && (next === Infinity || t < Math.min(times[starts[i]][0] + .5, next - .3)) ? i - 1 : i + 1;
+  const pair = i % 2 ? [other, i] : [i, other];
+  if (shown !== pair.join()) {
+    shown = pair.join(); $('#sing').textContent = '';
+    for (const k of pair) {
       const row = el('div', {}, $('#sing'));
-      for (const text of line) {
-        const odd = song.passages.some(p => n >= p.first && n <= p.last);
-        el('span', {className: odd ? 'w odd' : 'w', textContent: text}, row).dataset.n = n++;
+      (lines[k] || []).forEach((text, j) => {
+        const n = starts[k] + j, odd = song.passages.some(p => n >= p.first && n <= p.last);
+        el('span', {className: odd ? 'w odd' : 'w', textContent: text}, row).dataset.n = n;
         row.append(' ');
-      }
+      });
     }
   }
   for (const w of document.querySelectorAll('#sing .w')) {

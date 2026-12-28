@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 from pathlib import Path
 
@@ -29,6 +30,9 @@ SETTINGS = ["--model", "yohane", "--fusion", "on", "--label_rules", "v3-sung", "
             "--blank_free_tokens", "--background_decoding", "--inline_backing"]
 ENVIRONMENT = {"ECHORA_KARA_TEXT_BONUS": "0.4", "ECHORA_KARA_IN_LINE_GAP_COST": "0.2",
                "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
+
+
+WORK = "karaoke-echora-"  # how the names of the working folders start
 
 
 class Failed(Exception):
@@ -68,16 +72,29 @@ def sendable(line: str) -> str:
     return " ".join(line.translate(dict.fromkeys(map(ord, "{}[]|"), " ")).split())  # its marks for readings
 
 
+def clear_old_work() -> None:
+    """The app kills a run that is cancelled or takes too long, which then cannot remove its working folder."""
+    for folder in Path(tempfile.gettempdir()).glob(WORK + "*"):
+        try:
+            if folder.stat().st_mtime < time.time() - 86400:
+                shutil.rmtree(folder, ignore_errors=True)
+        except FileNotFoundError:  # another run removed it
+            pass
+
+
 def run_echora(audio: str, lines: list[str]) -> list[dict]:
     """Echora's answer for each line, in syllables."""
     argv = [program(), *SETTINGS, "--hf_model_path", model("ECHORA_MODEL"),
             "--fusion_model", model("ECHORA_MUQ_MODEL"), *language()]
-    with tempfile.TemporaryDirectory(prefix="echora-") as work:
+    clear_old_work()
+    with tempfile.TemporaryDirectory(prefix=WORK) as work:
         (Path(work) / "i.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         r = subprocess.run([*argv, "--path_io", work, "--input_audio", os.path.abspath(audio), "--input_text", "i.txt"],
                            env={**os.environ, **ENVIRONMENT}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True, errors="replace")
         print(r.stdout, file=sys.stderr)
+        if "need fastText" in r.stdout or "nltk.download('cmudict')" in r.stdout:
+            raise Failed("Echora lacks its dictionaries or its language model: run its scripts/fetch_resources.sh")
         answer = Path(work) / "o.alignment.json"
         if r.returncode != 0 or not answer.exists():
             said = r.stdout.strip().splitlines() or [f"exit status {r.returncode}"]
@@ -92,6 +109,7 @@ def run_echora(audio: str, lines: list[str]) -> list[dict]:
 
 
 def letters(text: str) -> str:
+    """What counts of a word when it is matched, as in karaoke/hypersync.py, which checks the answer the same way."""
     return "".join(c for c in unicodedata.normalize("NFC", text).lower() if c.isalnum())
 
 

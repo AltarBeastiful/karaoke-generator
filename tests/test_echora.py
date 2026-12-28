@@ -1,5 +1,6 @@
 """The Echora command, run as the app runs a second aligner, with a stand-in for the Echora program."""
 import json
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -37,7 +38,6 @@ def echora(tmp_path, monkeypatch):
     for name in ("ECHORA_MODEL", "ECHORA_MUQ_MODEL"):
         folder = tmp_path / name
         folder.mkdir()
-        (folder / "config.json").touch()
         (folder / "model.safetensors").touch()
         monkeypatch.setenv(name, str(folder))
     monkeypatch.delenv("ECHORA_LANG", raising=False)
@@ -153,3 +153,20 @@ def test_a_forced_language_echora_was_not_tried_on_is_refused(echora, monkeypatc
 def test_no_working_file_is_left_behind(echora, tmp_path, extra):
     echora("Mais", MAIS, extra)
     assert list((tmp_path / "tmp").iterdir()) == []
+
+
+@pytest.mark.parametrize("extra", [  # the ends of what it says
+    "raise SystemExit('RuntimeError: label rules v3 need fastText lid.176.ftz: set ECHORA_KARA_LID_MODEL')",
+    "raise SystemExit(chr(10).join(['>>> nltk.download(' + repr('cmudict') + ')', chr(27) + '[0m', '*' * 70]))"])
+def test_missing_dictionaries_are_told_with_what_installs_them(echora, extra):
+    heard, why = echora("Mais", MAIS, extra)
+    assert heard is None and "fetch_resources.sh" in why
+
+
+def test_what_a_killed_run_left_is_removed_by_a_later_one(echora, tmp_path):
+    old, running = tmp_path / "tmp" / "karaoke-echora-old", tmp_path / "tmp" / "karaoke-echora-running"
+    old.mkdir()
+    running.mkdir()
+    os.utime(old, (0, 0))
+    echora("Mais", MAIS)
+    assert list((tmp_path / "tmp").iterdir()) == [running]
