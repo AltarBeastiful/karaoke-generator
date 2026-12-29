@@ -1,0 +1,57 @@
+
+en: 20 songs | words, to fix, starts>.3, starts>1, lost, ends>.3
+  the app, reviewed          Kim           [5693, 223, 110, 48, 5, 192]
+  the app, reviewed          Resurrection  [5693, 263, 158, 108, 6, 240]
+  Echora alone, no review    Kim           [5693, 290, 172, 85, 14, 244]
+  Echora alone, no review    Resurrection  [5693, 1158, 165, 78, 12, 1117]
+  MMS_FA alone, no review    Kim           [5693, 748, 273, 172, 22, 691]
+  MMS_FA alone, no review    Resurrection  [5693, 851, 337, 246, 17, 797]
+  Resurrection against Kim, to fix: better 8 same 5 worse 7
+    Pure_Mids_-_The_Leader                     to fix  30 ->  57   starts>1  18 ->  54  of 114
+    Tom_Orlando_-_The_One__feat._Tina_G_       to fix  30 ->  44   starts>1  12 ->  24  of 498
+    Songwriterz_-_Back_In_Time                 to fix   6 ->  15   starts>1   0 ->   0  of 238
+    Color_Out_-_Falling_Star                   to fix   7 ->  14   starts>1   0 ->  10  of 224
+    Ridgway_-_Fire_Inside                      to fix  16 ->  22   starts>1   9 ->  11  of 304
+    The_Rinn_-_Voices__2017_Version_           to fix   5 ->   8   starts>1   0 ->   0  of 203
+    LUNABLIND_-_Vision__Radio_Edit_            to fix   4 ->   5   starts>1   0 ->   0  of 288
+    Quentin_Hannappe_-_Keep_On                 to fix   5 ->   5   starts>1   0 ->   0  of 175
+    The.madpix.project_-_One_Way_Street        to fix   1 ->   1   starts>1   0 ->   0  of 183
+    Wordsmith_-_The_Statement                  to fix   3 ->   3   starts>1   0 ->   0  of 581
+    JASON_MILLER_-_CROWD_PLEASER               to fix   5 ->   5   starts>1   0 ->   0  of 521
+    Rxbyn_-_Bad_Side                           to fix  19 ->  19   starts>1   3 ->   4  of 440
+    Kinematic_-_Peyote                         to fix   2 ->   1   starts>1   0 ->   0  of 147
+    Explosive_Ear_Candy_-_Like_The_Sun         to fix   2 ->   1   starts>1   0 ->   0  of 265
+    Cortez_-_Feel__Stripped_                   to fix   5 ->   4   starts>1   0 ->   1  of 355
+    Moon_I_Mean_-_Wrong_Concept                to fix  12 ->  10   starts>1   1 ->   1  of 272
+    Slingshot_Miracle_-_Whistler               to fix   8 ->   6   starts>1   4 ->   0  of 162
+    HILA_-_Give_Me_the_Same                    to fix  21 ->  17   starts>1   0 ->   0  of 322
+    Lower_Loveday_-_Is_It_Right_               to fix   8 ->   1   starts>1   0 ->   0  of 212
+    Avercage_-_Embers                          to fix  34 ->  25   starts>1   1 ->   3  of 189
+
+fr: 19 songs | words, to fix, starts>.3, starts>1, lost, ends>.3
+  the app, reviewed          Kim           [5461, 273, 138, 23, 5, 244]
+  the app, reviewed          Resurrection  [5461, 278, 148, 37, 9, 241]
+  Echora alone, no review    Kim           [5461, 303, 142, 52, 7, 274]
+  Echora alone, no review    Resurrection  [5461, 689, 163, 72, 10, 667]
+  MMS_FA alone, no review    Kim           [5461, 652, 295, 142, 24, 599]
+  MMS_FA alone, no review    Resurrection  [5461, 721, 304, 148, 26, 659]
+  Resurrection against Kim, to fix: better 5 same 4 worse 10
+    DON_VALDES_-_Tu_sais_Man                   to fix  33 ->  46   starts>1   0 ->   0  of 505
+    Mes_Larmes_-_kobzx2z                       to fix  44 ->  51   starts>1   6 ->   5  of 388
+    l'abandon_-_flo                            to fix   5 ->  10   starts>1   0 ->   0  of 341
+    Pluie_d'entre_deux_saisons_-_Midnight_Pref to fix  30 ->  33   starts>1   7 ->  17  of 134
+    Séculaire_feat._Nÿme_-_saru                to fix   2 ->   5   starts>1   0 ->   4  of 345
+    En_liberté_-_tom.leyak                     to fix   4 ->   7   starts>1   0 ->   1  of 266
+    Libre_by_CybeR_AttaCK_-_CyberAttacK        to fix   0 ->   2   starts>1   0 ->   0  of 397
+    Pas_que_tes_pas_-_AZUL                     to fix   4 ->   6   starts>1   0 ->   0  of 268
+    Capotes_à_un_Franc_-_elmanu                to fix   1 ->   2   starts>1   0 ->   0  of 245
+    POIGNEE_DE_MAIN_-_Cabbac                   to fix   8 ->   9   starts>1   0 ->   0  of 146
+    Culture_&_Co._-_cool.cavemen               to fix   1 ->   1   starts>1   0 ->   0  of 132
+    Les_files_d'attente_-_Law'                 to fix  64 ->  64   starts>1   1 ->   2  of 319
+    Une_Vie_De_Roi_-_david                     to fix   5 ->   5   starts>1   0 ->   0  of 311
+    Le_royaume_des_glous_glous_-_Raoul_de_QSM  to fix   0 ->   0   starts>1   0 ->   0  of 202
+    de_bonne_humeur_-_Le_Nez_Tordu             to fix   2 ->   1   starts>1   0 ->   0  of 266
+    Le_musée_d'air_contemporain_-_KPTN         to fix   2 ->   1   starts>1   0 ->   0  of 256
+    Confession_-_Quesabe                       to fix  28 ->  26   starts>1   9 ->   8  of 336
+    Mère_nature_-_Law'                         to fix   9 ->   4   starts>1   0 ->   0  of 254
+    CHRISTMAS_AVEC_TOI_-_imfreshyourepretty    to fix  31 ->   5   starts>1   0 ->   0  of 350
