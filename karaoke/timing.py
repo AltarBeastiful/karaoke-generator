@@ -57,6 +57,25 @@ def _word_ends(words: list[dict], pauses: list, duration: float) -> None:
         w["end"] = word_end(w["start"], nxt, pauses, duration)
 
 
+NUDGE = 1.0  # seconds: a start moved by no more is a correction, after which the word's end still holds
+
+
+def _kept_end(start: float, nxt: float | None, end: float, limit: float, old: dict,
+              old_next: float | None) -> float | None:
+    """The stored end of a word after a start near it was corrected, or None if it must be recalculated.
+
+    Ends are measured by the second aligner, so one that still fits is better than the rule of `word_end`.
+    One that ran into the next word goes where that word's start goes."""
+    if abs(start - old["start"]) > NUDGE:
+        return None
+    if nxt is not None and old_next is not None and abs(nxt - old_next) > NUDGE:
+        return None
+    if old_next is not None and old["end"] >= old_next - 0.001:
+        return None
+    end = min(end, limit)
+    return end if end > start else None
+
+
 def _hand_end(start: float, end: float, limit: float) -> float:
     """An end set by hand, kept inside its word's place: after its start, and not past `limit`."""
     if end <= start:  # its own start has reached it
@@ -179,7 +198,8 @@ def settle_ends(doc, stored: dict, realigned: bool = False) -> None:
 
     With the same lines and words as `stored`, an end that differs from the stored one was set
     by hand: its word records that ("end_set") and the end is kept by later saves. Any other
-    end is recomputed when its word, or the word after it, got a new start.
+    end is recomputed when its word, or the word after it, got a new start, unless that start was
+    only corrected and the end still holds (see `_kept_end`).
 
     When the lines or words differ, the document has been aligned again and its ends are new,
     so only a word marked "end_set" has an end set by hand: every other end is recomputed.
@@ -218,6 +238,10 @@ def settle_ends(doc, stored: dict, realigned: bool = False) -> None:
                 limit = stored["duration"] if nxt is None else nxt
                 as_stored = o is not None and end == o["end"] and not (moved[i] or moved[i + 1])
                 kept = realigned and starts[i] < end <= limit and (as_stored or same_time(end, recomputed))
+                if not differ and o is not None:  # starts corrected: the end measured before still counts
+                    old_next = old[i + 1]["start"] if i + 1 < len(old) else None
+                    if (held := _kept_end(starts[i], nxt, end, limit, o, old_next)) is not None:
+                        end, kept = held, True
                 w["end"] = end if kept else recomputed
     except (KeyError, TypeError, ValueError):
         return

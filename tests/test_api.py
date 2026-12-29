@@ -11,6 +11,7 @@ import soundfile as sf
 from fastapi.testclient import TestClient
 
 from karaoke import finder
+from karaoke import timing
 from karaoke.api import create_app
 
 from .conftest import make_doc
@@ -336,19 +337,37 @@ def times(doc, line):
     return [(w["start"], w["end"]) for w in doc["lines"][line]["words"]]
 
 
+def run_ends(client, job_id, doc):
+    """Store the job with every word lit until the next word or pause, as without a second aligner."""
+    timing._word_ends(timing.flat_words(doc["lines"]), doc["pauses"], doc["duration"])
+    client.app.state.store.dir(job_id).joinpath("timing.json").write_text(json.dumps(doc))
+
+
 def test_moved_start_recalculates_that_word_and_the_previous_one(client):
     job_id, doc = finished_job(client)
+    run_ends(client, job_id, doc)
     doc["lines"][0]["words"][1]["start"] = 4.6  # "there", was 4.5-4.9
     saved = save(client, job_id, doc)
-    # both words now last until the next word; every other word keeps its times
-    assert times(saved, 0) == [(4.0, 4.6), (4.6, 5.0), (5.0, 5.4), (5.5, 5.9)]
-    assert times(saved, 1) == [(6.5, 6.9), (7.0, 7.4), (7.5, 7.9), (8.0, 8.4)]
+    # both words still last until the next word
+    assert times(saved, 0)[:2] == [(4.0, 4.6), (4.6, 5.0)]
+
+
+def test_a_corrected_start_keeps_the_ends_that_were_measured(client):
+    job_id, doc = finished_job(client)
+    doc["lines"][0]["words"][1]["start"] = 4.6  # "there", was 4.5-4.9; "Hello" ends at 4.4
+    assert times(save(client, job_id, doc), 0) == [(4.0, 4.4), (4.6, 4.9), (5.0, 5.4), (5.5, 5.9)]
+
+
+def test_a_measured_end_is_cut_where_the_next_word_now_starts(client):
+    job_id, doc = finished_job(client)
+    doc["lines"][0]["words"][1]["start"] = 4.3
+    assert times(save(client, job_id, doc), 0)[:2] == [(4.0, 4.3), (4.3, 4.9)]
 
 
 def test_start_moved_past_the_old_end_is_accepted(client):
     job_id, doc = finished_job(client)
     doc["lines"][0]["words"][1]["start"] = 4.95  # the old end was 4.9
-    assert times(save(client, job_id, doc), 0)[:2] == [(4.0, 4.95), (4.95, 5.0)]
+    assert times(save(client, job_id, doc), 0)[:2] == [(4.0, 4.4), (4.95, 5.0)]
 
 
 @pytest.mark.parametrize("line,word,start,end", [
@@ -357,6 +376,7 @@ def test_start_moved_past_the_old_end_is_accepted(client):
 ])
 def test_recalculated_end_stops_at_the_next_pause(client, line, word, start, end):
     job_id, doc = finished_job(client)
+    run_ends(client, job_id, doc)
     doc["lines"][line]["words"][word]["start"] = start
     assert times(save(client, job_id, doc), line)[word] == (start, end)
 
@@ -364,7 +384,7 @@ def test_recalculated_end_stops_at_the_next_pause(client, line, word, start, end
 def test_recalculated_end_of_a_held_word_runs_to_the_next_word(client):
     job_id, doc = finished_job(client)
     doc["pauses"] = []
-    client.app.state.store.dir(job_id).joinpath("timing.json").write_text(json.dumps(doc))
+    run_ends(client, job_id, doc)
     doc["lines"][1]["words"][3]["start"] = 8.2  # the next word is at 13.0
     assert times(save(client, job_id, doc), 1)[3] == (8.2, 13.0)
 

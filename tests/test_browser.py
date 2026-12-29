@@ -238,13 +238,13 @@ def test_select_nudge_undo_and_save_twice(serve, page):
     page.get_by_role("button", name="Undo").click()
     expect(selected(page)).to_have_text("there: 4.60 s")
     save(page)
-    assert app.words()[0] == [(4.0, 4.6), (4.6, 5.0), (5.0, 5.4), (5.5, 5.9)]
+    assert app.words()[0] == [(4.0, 4.4), (4.6, 4.9), (5.0, 5.4), (5.5, 5.9)]
 
     press(page, "Control+ArrowLeft")
     save(page)
-    assert app.words()[0] == [(4.0, 4.55), (4.55, 5.0), (5.0, 5.4), (5.5, 5.9)]
-    # the second save was sent with the ends the server worked out after the first
-    assert [(w["start"], w["end"]) for w in bodies[1]["lines"][0]["words"][:2]] == [(4.0, 4.6), (4.55, 5.0)]
+    assert app.words()[0] == [(4.0, 4.4), (4.55, 4.9), (5.0, 5.4), (5.5, 5.9)]
+    # the second save was sent with the ends the server gave back after the first
+    assert [(w["start"], w["end"]) for w in bodies[1]["lines"][0]["words"][:2]] == [(4.0, 4.4), (4.55, 4.9)]
 
 
 def status(page):
@@ -1911,7 +1911,7 @@ def test_up_and_down_move_the_end_of_the_selected_word_and_replay_the_line(serve
     assert app.words()[0][1] == (4.5, 4.8)
     press(page, "Control+ArrowRight")  # a later save that moves the word keeps the end
     save(page)
-    assert app.words()[0][:2] == [(4.0, 4.55), (4.55, 4.8)]
+    assert app.words()[0][:2] == [(4.0, 4.4), (4.55, 4.8)]
 
 
 def test_an_end_stops_at_the_shortest_highlight_and_at_the_next_word(serve, page):
