@@ -15,3 +15,16 @@ the saved runs. Totals and per song: `results.txt`. Ignore the ends of "Echora a
 - Not tried: timing on Kim vocals while keeping Resurrection for the sound. It should give the Kim figures.
 
 `run.py` calls Modal from inside the server's app container, which holds the token. Its data: `~/.cache/karaoke-bench/resurrection`.
+
+## deux, the same way (2026-12-29)
+
+All 39 songs. Totals and per song: `deux_results.txt` (scripts `deux_*.py`, the separation's `deux_modal.py`).
+
+| App, reviewed (words to fix / starts >1 s) | Kim | Resurrection | deux |
+|---|---|---|---|
+| English | 223 / 48 | 263 / 108 | 244 / 60 |
+| French | 273 / 23 | 278 / 37 | 260 / 28 |
+| All 39 | 496 / 71 | 541 / 145 | 504 / 88 |
+
+deux's lead on French words to fix is one song (Christmas avec toi, 31 to 8): without it, 252 against Kim's 242.
+Kim stays: High quality now times its words on Kim's vocals (`models.TIMED_ON`).
