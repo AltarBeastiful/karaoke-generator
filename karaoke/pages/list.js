@@ -19,7 +19,7 @@ const num = n => n.toLocaleString('en-US');
 // ------------------------------------------------- a karaoke's details
 // Fetched when opened, and again once it has changed since.
 const opened = new Set(), known = new Map();
-const STEPS = {separate: 'Separate vocals', review_lyrics: 'Review lyrics', align: 'Align words',
+const STEPS = {separate: 'Separate vocals', separate_timing: 'Vocals for word timing', review_lyrics: 'Review lyrics', align: 'Align words',
                review_timing: 'Review timing', render: 'Render'};
 const WHERE = {modal: 'on Modal', server: 'on the server'};
 const video = o => [o.resolution || 'resolution not recorded', 'guide vocal ' + (o.guide_vocal ?? 'not recorded'),
