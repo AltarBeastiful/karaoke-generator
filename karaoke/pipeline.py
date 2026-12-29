@@ -215,6 +215,9 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
         doc = timing.validate(doc)
     if heard:
         hypersync.use_ends(doc, heard)
+        if name == "echora":
+            hypersync.flag_disagreements(doc, heard)
+            doc["review"] = timing.review_list(doc["lines"])
     write_timing(job_dir, doc)
     making.timed()
 

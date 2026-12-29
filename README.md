@@ -148,6 +148,7 @@ Each save of the timing is also kept, in the karaoke's `history/` folder: `00001
 
 - `split_across_pause`: the aligner put part of a word before a clear pause and the rest after; the pipeline already moved the start to where the pause ends, but it is worth a look;
 - `not_alignable`: the word has no Latin letters (e.g. a number), so it was placed next to its neighbours;
+- `aligners_differ`: Echora, the [second aligner](#a-second-aligner-optional), starts the word more than 0.3 s from where it starts. On hand-timed songs about half of these starts were wrong (41% in English, 58% in French), and they were over half of all the wrong ones. The timing is not changed by it.
 - `long_word`: a single word fills for more than 3 seconds. A held note can be that long; check that the voice really holds it.
 
 The aligner is a speech model applied to singing. On the test song every word was within about 0.1 s of a hand-checked timing except one, which came out 0.25–0.5 s off depending on the run and was **not** flagged. Listen in `/player`, fix such words in `timing.json`, `PUT` it back.

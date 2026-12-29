@@ -2,7 +2,7 @@ import json
 import shlex
 import sys
 
-from karaoke import hypersync, review
+from karaoke import hypersync, review, timing
 
 
 def doc(*words, duration=20.0):
@@ -86,3 +86,19 @@ def test_the_review_is_shown_the_second_start_only_where_it_differs():
     assert '["a", 1.0, null]' in asked[0] and '["b", 2.0, null, {"second": 2.9}]' in asked[0]
     review.review_timing(d, llm)
     assert "Other aligners" in asked[0] and "Other aligners" not in asked[1]
+
+
+def test_a_word_echora_starts_elsewhere_is_flagged_for_review_and_keeps_its_times():
+    d = doc(("Mais", 1.0, 1.5), ("oui", 3.0, 3.5), ("?", 4.0, 4.1))
+    for w in d["lines"][0]["words"]:
+        w["flags"] = []
+    assert hypersync.flag_disagreements(d, heard(("Mais", 1.2, 1.6), ("oui", 3.4, 3.8))) == 1
+    assert [w["flags"] for w in d["lines"][0]["words"]] == [[], ["aligners_differ"], []]
+    assert times(d) == [(1.0, 1.5), (3.0, 3.5), (4.0, 4.1)]
+    assert [(r["text"], r["reasons"]) for r in timing.review_list(d["lines"])] == [("oui", ["aligners_differ"])]
+
+
+def test_a_word_a_person_confirmed_is_not_flagged():
+    d = doc(("oui", 3.0, 3.5))
+    d["lines"][0]["words"][0].update(flags=[], checked=True)
+    assert hypersync.flag_disagreements(d, heard(("oui", 4.0, 4.4))) == 0

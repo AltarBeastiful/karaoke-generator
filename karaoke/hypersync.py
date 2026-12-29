@@ -30,6 +30,7 @@ ALIGNERS = {"echora": "Echora", "hypersync": "HyperSync"}  # by short name, the 
 DEFAULT = next(iter(ALIGNERS))
 # what answers for one of them: a command line, or a function of the audio and the lines, such as Modal's
 Ask = str | Callable[[Path, list[str]], dict]
+DIFFER = "aligners_differ"  # the flag of a word Echora starts elsewhere
 AGREE = 0.3  # seconds between the two starts, within which the end is believed
 TIMEOUT = int(os.environ.get("KARAOKE_HYPERSYNC_TIMEOUT", "900"))
 
@@ -79,6 +80,21 @@ def _match(words: list[dict], heard: dict) -> list[tuple[float, float] | None]:
 def starts(doc: dict, heard: dict) -> list[float | None]:
     """The second aligner's start of each word, for the AI review to set beside the app's."""
     return [t and t[0] for t in _match(timing.flat_words(doc["lines"]), heard)]
+
+
+def flag_disagreements(doc: dict, heard: dict) -> int:
+    """Flag for review the words Echora starts more than AGREE from where they start. Returns how many.
+
+    On the hand-timed songs, about half of these starts were more than 0.3 s wrong (41% English, 58% French),
+    and they were over half of all that were. With HyperSync far fewer were, so it is not used for this."""
+    words = timing.flat_words(doc["lines"])
+    flagged = 0
+    for w, t in zip(words, _match(words, heard)):
+        if t is None or abs(t[0] - w["start"]) <= AGREE or w.get("checked"):
+            continue
+        w["flags"] = [f for f in w.get("flags", []) if f != DIFFER] + [DIFFER]
+        flagged += 1
+    return flagged
 
 
 def use_ends(doc: dict, heard: dict) -> int:
