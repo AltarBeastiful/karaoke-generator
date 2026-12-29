@@ -22,6 +22,7 @@ settle_marks.
 from __future__ import annotations
 
 from difflib import SequenceMatcher
+from typing import Callable
 
 from .align import TimedWord
 from .lyrics import Line, to_text
@@ -87,10 +88,10 @@ def same_time(a: float, b: float) -> bool:
     return round(abs(a - b), 3) <= SAME_TIME
 
 
-def keep_small_moves(doc: dict, previous: dict) -> None:
+def keep_small_moves(doc: dict, previous: dict, hear_ends: Callable[[dict], None] | None = None) -> None:
     """Of a document just aligned again, give each start and end that moved little its time in `previous`, the
     document as it was, in place. A start that would then be out of order, or closer to a neighbour than aligning
-    put it, stays as aligned."""
+    put it, stays as aligned. `hear_ends` gives the words the ends a second aligner heard, between the two."""
     words = flat_words(doc["lines"])
     old = earlier_selves(words, previous)
     aligned = [w["start"] for w in words]
@@ -107,6 +108,8 @@ def keep_small_moves(doc: dict, previous: dict) -> None:
     for w, start in zip(words, starts):
         w["start"] = start
     refill_ends(words, kept, doc["pauses"], doc["duration"])
+    if hear_ends:
+        hear_ends(doc)
     for i, (w, o) in enumerate(zip(words, old)):
         limit = words[i + 1]["start"] if i + 1 < len(words) else doc["duration"]
         if o is not None and w["start"] < o["end"] <= limit and same_time(o["end"], w["end"]):
@@ -192,7 +195,7 @@ def settle_marks(doc: dict, stored: dict) -> None:
             w["marked"] = True
 
 
-def settle_ends(doc, stored: dict, realigned: bool = False) -> None:
+def settle_ends(doc, stored: dict, realigned: bool = False, proposal: dict | None = None) -> None:
     """Settle every word's end after an edit, in place: recalculate the ones the edit made stale, keep the ones
     set by hand.
 
@@ -204,7 +207,9 @@ def settle_ends(doc, stored: dict, realigned: bool = False) -> None:
     When the lines or words differ, the document has been aligned again and its ends are new,
     so only a word marked "end_set" has an end set by hand: every other end is recomputed.
     `realigned` says it has been aligned again even if the words are the same, and that it carries the
-    mark of every end set by hand. An end of it that aligning again left as it was stays so.
+    mark of every end set by hand. An end of it that aligning again left as it was stays so, and so does one
+    that `proposal`, the last alignment's result, gave: a second aligner may have heard it. A start corrected
+    since keeps it as `_kept_end` says.
 
     An end set by hand never runs past the next word's start (the end of the song for the
     last word), and is pushed along when the word's own start reaches it. `doc` is not
@@ -214,6 +219,9 @@ def settle_ends(doc, stored: dict, realigned: bool = False) -> None:
         differ = realigned or words_differ(doc, stored)
         words = flat_words(doc["lines"])
         old = earlier_selves(words, stored)
+        theirs = flat_words(proposal["lines"]) if proposal else []
+        given = earlier_selves(words, proposal) if proposal else [None] * len(words)
+        after = {id(w): theirs[k + 1]["start"] if k + 1 < len(theirs) else None for k, w in enumerate(theirs)}
         starts = [round(float(w["start"]), 3) for w in words]
         moved = [o is None or s != o["start"] for s, o in zip(starts, old)] + [False]
         for i, (w, o) in enumerate(zip(words, old)):
@@ -241,6 +249,11 @@ def settle_ends(doc, stored: dict, realigned: bool = False) -> None:
                 if not differ and o is not None:  # starts corrected: the end measured before still counts
                     old_next = old[i + 1]["start"] if i + 1 < len(old) else None
                     if (held := _kept_end(starts[i], nxt, end, limit, o, old_next)) is not None:
+                        end, kept = held, True
+                if (p := given[i]) is not None and end == p["end"]:
+                    if (starts[i], nxt) == (p["start"], after[id(p)]) and starts[i] < end <= limit:
+                        kept = True
+                    elif (held := _kept_end(starts[i], nxt, end, limit, p, after[id(p)])) is not None:
                         end, kept = held, True
                 w["end"] = end if kept else recomputed
     except (KeyError, TypeError, ValueError):

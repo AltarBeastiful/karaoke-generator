@@ -67,6 +67,16 @@ def test_with_no_hand_edit_it_runs_at_once(serve, page):
     expect(warning(page)).to_be_hidden()
 
 
+def test_it_says_when_the_second_aligner_did_not_run(serve, page, monkeypatch):
+    monkeypatch.setenv("KARAOKE_ECHORA_CMD", "no-such-echora")
+    app = serve()
+    edit(page, app)
+    align_button(page).click()
+    expect(status(page)).to_contain_text("Aligned again")
+    expect(status(page)).to_contain_text("Echora did not run: ")
+    expect(status(page)).to_contain_text("Word ends are estimates.")
+
+
 def test_saved_hand_edits_count_and_pin_my_edits_pins_them(serve, page):
     app = serve()
     edit(page, app)

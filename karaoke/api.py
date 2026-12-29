@@ -81,6 +81,7 @@ MAX_IMAGE = 15 * 1024 * 1024
 MAX_LYRICS = 20000
 ALIGN_REQUEST = "align_request.json"  # what was asked to be aligned again, on disk to outlast a restart
 ALIGNMENT = "alignment.json"  # and the timing that proposes, until the next one
+ALIGNED = "aligned.json"  # the last result of either that there was, for a save to keep its ends
 ALIGNER_STARTS = "aligner_starts.json"  # where aligning and fixing put the words, for a save to tell hand moves by
 
 
@@ -193,9 +194,10 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         else:
             llm = review.CommandLLM() if (store.get(job_id).get("options") or {}).get("llm_review") else None
             doc = pipeline.realign(d, asked["timing"], stored, asked["lyrics"], aligner or align.align, progress,
-                                   llm=llm)
+                                   llm=llm, seconds=seconds)
             starts = pipeline.realign_starts(doc, asked["timing"], stored, earlier)
         pipeline.write_json(d / ALIGNER_STARTS, starts)
+        pipeline.write_json(d / ALIGNED, doc)
         pipeline.write_json(d / ALIGNMENT, doc)
 
     def video_of(job_id, d, name, sound, progress) -> Path:
@@ -567,7 +569,9 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         old = json.loads((d / "timing.json").read_text(encoding="utf-8"))
         try:
             realigned = isinstance(doc, dict) and bool(doc.pop("realigned", False))
-            timing.settle_ends(doc, old, realigned)  # before validating: a start may have passed its old end
+            p = d / ALIGNED
+            proposal = json.loads(p.read_text(encoding="utf-8")) if realigned and p.exists() else None
+            timing.settle_ends(doc, old, realigned, proposal)  # before validating: a start may have passed its old end
             doc = timing.validate(doc, duration=old["duration"])
         except (ValueError, timing.TimingError) as e:
             raise HTTPException(400, f"invalid timing: {e}") from None

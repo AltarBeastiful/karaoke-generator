@@ -3,7 +3,7 @@
 The app's aligner places every start. It only guesses where a word stops: at the next pause or the
 next word. The second aligner hears the ends, so where it starts a word within AGREE of the app's start,
 the word takes its end; this moves no start. With the AI review on, the review is also shown where
-it starts a word elsewhere, and may move it.
+it starts a word elsewhere, and may move it. A new karaoke and Align again both use it this way (`apply`).
 
 On 39 hand-timed songs (Kim vocals), with the review, words to fix went from 696 to 223 (English) and from
 621 to 273 (French) with Echora, whose words are lengthened where the voice still holds them, and from 696
@@ -97,12 +97,22 @@ def flag_disagreements(doc: dict, heard: dict) -> int:
     return flagged
 
 
+def apply(doc: dict, heard: dict, name: str) -> None:
+    """Use on `doc` what the aligner `name` heard, once its starts are settled: the ends, and with Echora the
+    flags of the words it starts elsewhere."""
+    use_ends(doc, heard)
+    if name == "echora":
+        flag_disagreements(doc, heard)
+        doc["review"] = timing.review_list(doc["lines"])
+
+
 def use_ends(doc: dict, heard: dict) -> int:
-    """Give the words of `doc` the ends of `heard` where their starts agree. Returns how many changed."""
+    """Give the words of `doc` the ends of `heard` where their starts agree, but for ends set by hand.
+    Returns how many changed."""
     words = timing.flat_words(doc["lines"])
     changed = 0
     for i, (w, t) in enumerate(zip(words, _match(words, heard))):
-        if t is None or abs(t[0] - w["start"]) > AGREE:
+        if t is None or abs(t[0] - w["start"]) > AGREE or w.get("end_set"):
             continue
         limit = words[i + 1]["start"] if i + 1 < len(words) else doc["duration"]
         end = round(max(w["start"] + timing.MIN_GAP, min(t[1], limit)), 3)

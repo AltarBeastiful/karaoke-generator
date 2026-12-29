@@ -25,6 +25,7 @@ from .jobs import CACHED, MADE, NEW, SPLIT_STEMS, STEM_KEY, STEMS, Sound, note_s
 MAX_SECONDS = float(os.environ.get("KARAOKE_MAX_SECONDS", str(12 * 60)))
 
 Progress = Callable[..., None]  # progress(stage, fraction=None)
+HEARD = "heard.json"  # what the second aligner last answered, and about what
 
 
 @dataclass
@@ -201,7 +202,7 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
     if name := hypersync.choose(opts.aligner, there):
         progress("aligning")
         with making.step("second_alignment", hypersync.ALIGNERS[name]) as step:
-            heard, why = hypersync.listen(doc, job_dir / "vocals.wav", [ln.text for ln in lines], there[name])
+            heard, why = second_opinion(job_dir, doc, [ln.text for ln in lines], name, there[name])
             if why:
                 step["skipped"] = why
 
@@ -214,10 +215,7 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
             step.update(getattr(llm, "usage", {}))
         doc = timing.validate(doc)
     if heard:
-        hypersync.use_ends(doc, heard)
-        if name == "echora":
-            hypersync.flag_disagreements(doc, heard)
-            doc["review"] = timing.review_list(doc["lines"])
+        hypersync.apply(doc, heard, name)
     write_timing(job_dir, doc)
     making.timed()
 
@@ -225,6 +223,25 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
         as_made = render_as_asked(job_dir, doc, opts, progress, sound)
     made_in(as_made)
     return doc
+
+
+def second_opinion(job_dir: Path, doc: dict, lines: list[str], name: str,
+                   ask: hypersync.Ask) -> tuple[dict | None, str | None]:
+    """`hypersync.listen`, keeping the answer with the karaoke: the aligner `name` is asked again only about
+    other lines or other vocals. It takes no pins, so nothing else changes what it answers."""
+    named = job_dir / STEM_KEY
+    about = {"aligner": name, "lines": lines, "vocals": named.read_text() if named.exists() else None}
+    kept = job_dir / HEARD
+    try:
+        earlier = json.loads(kept.read_text(encoding="utf-8"))
+        if earlier["about"] == about:
+            return earlier["answer"], None
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # none kept, or none that can be read: ask
+    heard, why = hypersync.listen(doc, job_dir / "vocals.wav", lines, ask)
+    if heard:
+        write_json(kept, {"about": about, "answer": heard})
+    return heard, why
 
 
 def separate_again(job_dir: Path, cache_dir: Path, model: str, progress: Progress = _silent,
@@ -293,14 +310,17 @@ def rebuild(job_dir: Path, cache_dir: Path, progress: Progress = _silent, lock: 
 
 
 def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner: Callable,
-            progress: Progress = _silent, llm=None) -> dict:
+            progress: Progress = _silent, llm=None, seconds: dict[str, hypersync.Ask] | None = None) -> dict:
     """Time the words again around the pinned ones, and return that as a new timing document. Nothing is stored.
 
     `page` is the document as the editor has it, `stored` the saved one, and `lyrics` the new text if it was
     edited. Each word of the result that was in `page` says where, in "was": counted through the song. One that
     is in `stored` says where there in "was_saved", which is what a page that has since been reloaded goes by.
 
-    With `llm`, the AI timing review then looks over the result. If it could not run, "review_skipped" says why.
+    The karaoke's second aligner is then used as for a new one, `seconds` answering for it as in `run`. If it
+    could not run, "second_skipped" says why.
+
+    With `llm`, the AI timing review looks over the result. If it could not run, "review_skipped" says why.
     """
     import soundfile as sf
 
@@ -334,15 +354,23 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
             flat[i].flags.append("added")
     doc = timing.build(lines, aligned, pauses, stored["duration"], page.get("title", ""), page.get("artist", ""),
                        keep=keep)
+    heard = None
+    there = hypersync.set_up(seconds)
+    if there and (name := hypersync.choose(Options.load(job_dir).aligner, there)):
+        progress("aligning")
+        heard, why = second_opinion(job_dir, doc, [ln.text for ln in lines], name, there[name])
+        if why:
+            doc["second_skipped"] = f"{hypersync.ALIGNERS[name]} did not run: {why}"
     if llm:
         from . import review
 
         progress("reviewing timing")
-        review.review_timing(doc, llm)  # what it records is only for this answer: a save keeps the stored log
+        second = hypersync.starts(doc, heard) if heard else None
+        review.review_timing(doc, llm, second)  # what it records is only for this answer: a save keeps the stored log
         if reason := review.skipped(doc["changes"]):
             doc["review_skipped"] = reason
         progress("reviewing timing")  # a cancel during the review
-    timing.keep_small_moves(doc, page)
+    timing.keep_small_moves(doc, page, heard and (lambda d: hypersync.apply(d, heard, name)))
     _as_proposal(doc, stored)
     if not llm:
         progress("aligning", 1.0)  # the last chance to cancel

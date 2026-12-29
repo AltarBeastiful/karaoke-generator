@@ -2200,9 +2200,12 @@ async function followAlign(first, reloaded) {
       if (result.unfixed) takeFix(result, reloaded);
       else {
         const skipped = result.review_skipped;
-        delete result.review_skipped;  // said once here: it is no part of the document
+        const unheard = result.second_skipped;
+        delete result.review_skipped;  // said once here: neither is part of the document
+        delete result.second_skipped;
         const moved = takeAligned(result, reloaded);
         say((moved ? 'Aligned again. Check the result, then save.' : 'Aligned again: no word moved.')
+          + (unheard ? ` ${unheard}. Word ends are estimates.` : '')
           + (skipped ? ` The AI review was skipped: ${skipped}` : ''));
         keepDraft(null);  // the lyrics have moved on from what was typed
       }

@@ -121,7 +121,9 @@ Without the review: MMS_FA 648, HyperSync 547, Echora 303 (starts >1 s: 142, 180
 - **French is measured** (above). Toi et Moi's reference leans to MMS_FA. "Je sais" (Shy'M, job 75633c03a6d97305) is in the
   report unchecked; if the user corrects its timing, it becomes a real reference. Listen at 1:05 and 2:30.
 - Not asked for yet: set HyperSync up on the server (needs its own Python environment there); add deux as a separation
-  choice; use HyperSync in **Align again** and **Fix marked** (both go back to the app's own ends).
+  choice; use a second aligner in **Fix marked** (the words it moves, and the word before each, get the app's own ends).
+- **Align again** uses the second aligner since 2026-12-29, as a new karaoke does, and reuses the answer kept in the job's
+  `heard.json` (tests: `tests/test_align_second.py`). Not measured with pinned words.
 - HILA is the one song with more starts >1 s (1 to 6).
 - Text bugs, still unfixed: digits ("1999") reach the aligner empty, "(x2)" is aligned as a word, œ and æ are dropped.
 - Two tests fail on `main` without these changes: `test_a_finger_drags_an_edge_on_a_phone_...[small]` and `[sideways]`.
