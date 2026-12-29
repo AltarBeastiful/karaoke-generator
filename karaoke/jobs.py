@@ -33,7 +33,8 @@ MIX = "mix.wav"  # the two stems as one track, for the editor: made on demand, c
 # smaller copies, for the sing-along player
 COMPRESSED = {"instrumental.mp3": STEMS[0], "vocals.mp3": STEMS[1],
               "lead.mp3": SPLIT_STEMS[0], "backing.mp3": SPLIT_STEMS[1]}
-MADE = (MIX, *COMPRESSED)  # all that is made from the stems: not kept when they are cleared or replaced
+TIMING_VOCALS = "vocals-timing.flac"  # another model's vocals, for the words to be timed on: see pipeline.TIMED_ON
+MADE = (MIX, *COMPRESSED, TIMING_VOCALS)  # all that is made from the stems: not kept when they are cleared or replaced
 STEM_KEY = "stems.key"  # names the shared cache entry the karaoke's stems came from
 STEM_KEYS = "stems.used"  # every entry it has had tracks from, one to a line: see note_stem_key
 NEW = "new"  # where separating again makes what will replace the tracks and the video

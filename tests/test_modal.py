@@ -84,7 +84,7 @@ def separation(client, job):
 def test_the_better_models_run_on_modal(client, model):
     j = made(client, model=model)
     assert j["status"] == "done", j["error"]
-    assert client.remote.asked == [model] and client.separator.asked == []
+    assert client.remote.asked == [model] + (["kim"] if model == "resurrection" else []) and client.separator.asked == []
     assert separation(client, j)["where"] == "modal"
     assert j["separation_fallback"] is None
 
@@ -267,7 +267,7 @@ def test_without_modal_the_better_models_cannot_be_chosen(tmp_path, monkeypatch)
 def test_with_modal_a_new_karaoke_is_high_quality_unless_told_otherwise(client):
     assert 'value="resurrection" checked' in client.get("/new").text
     j = made(client)
-    assert j["options"]["model"] == "resurrection" and client.remote.asked == ["resurrection"]
+    assert j["options"]["model"] == "resurrection" and client.remote.asked == ["resurrection", "kim"]
 
 
 class FakeAligner(FakeModal):

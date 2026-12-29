@@ -75,7 +75,7 @@ def test_a_new_karaoke_is_high_quality_unless_another_model_is_named(client):
     j = made(client)
     assert j["status"] == "done", j["error"]
     assert j["options"]["model"] == "resurrection"
-    assert client.separator.asked == ["resurrection"]
+    assert client.separator.asked == ["resurrection", "kim"]
 
 
 def test_the_retired_model_can_no_longer_be_chosen(client):
@@ -103,7 +103,7 @@ def test_a_karaoke_made_by_the_retired_model_still_opens_and_is_remade_by_its_su
     j = wait(client, j["id"])
     assert j["status"] == "done", j["error"]
     assert (d / "vocals.wav").exists()
-    assert client.separator.asked == ["resurrection", "resurrection"]
+    assert client.separator.asked == ["resurrection", "kim", "resurrection"]
 
 
 @pytest.mark.parametrize("model", ["kim", "resurrection"])
@@ -111,7 +111,7 @@ def test_the_api_takes_the_model(client, model):
     j = made(client, model=model)
     assert j["status"] == "done", j["error"]
     assert j["options"]["model"] == model
-    assert client.separator.asked == [model]
+    assert client.separator.asked == [model] + (["kim"] if model == "resurrection" else [])
 
 
 def test_an_unknown_model_is_refused(client):
@@ -124,7 +124,7 @@ def test_an_unknown_model_is_refused(client):
 def test_another_model_separates_the_same_song_afresh_and_the_same_one_uses_the_cache(client):
     for model in ("htdemucs", "kim", "kim", "htdemucs", "resurrection"):
         assert made(client, model=model)["status"] == "done"
-    assert client.separator.asked == ["htdemucs", "kim", "resurrection"]
+    assert client.separator.asked == ["htdemucs", "kim", "resurrection", "kim"]
 
 
 @pytest.mark.parametrize("model,name", [("htdemucs", "htdemucs"), ("kim", "Kim Mel-Band RoFormer"),
@@ -155,7 +155,7 @@ def test_rebuilding_cleared_tracks_uses_the_model_that_made_them(client):
     assert client.get(f"/jobs/{j['id']}/player").status_code == 200
     assert wait(client, j["id"])["status"] == "done"
     assert (d / "vocals.wav").exists()
-    assert client.separator.asked == ["resurrection", "resurrection"]
+    assert client.separator.asked == ["resurrection", "kim", "resurrection"]
 
 
 def test_the_details_name_the_model_of_a_karaoke_older_than_the_choice(client):

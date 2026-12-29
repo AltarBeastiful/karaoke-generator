@@ -30,6 +30,11 @@ MODELS = {  # by short name
     "resurrection": Model("BS-RoFormer Instrumental Resurrection",
                           "bs_roformer_instrumental_resurrection_unwa.ckpt"),
 }
+# By the model that makes the tracks, the one on whose vocals the words are timed, where that is another. With
+# the AI review, on the hand-timed songs, Resurrection's vocals left 108 starts more than 1 s off in English
+# and 37 in French, Kim's 48 and 23.
+TIMED_ON = {"resurrection": "kim"}
+
 # no longer offered, but still what made the tracks of older karaoke: what each was called, and what
 # separates those now
 RETIRED = {"duality": ("InstVoc Duality v2", "resurrection")}

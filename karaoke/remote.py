@@ -118,6 +118,10 @@ class OnModal:
         here = separate.Separated(*self.local(song_wav, model, report))
         return here._replace(origin={"where": "server", "fallback": why})
 
+    def only_there(self, song_wav: Path, model: str, report=None):
+        """On Modal or not at all: for what is not worth this computer's time."""
+        return separate.Separated(*self._there(song_wav, model, report), {"where": "modal"})
+
     def _there(self, song_wav: Path, model: str, report=None):
         audio, sr = sf.read(song_wav, dtype="int16", always_2d=True)
         packed = io.BytesIO()

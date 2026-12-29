@@ -57,6 +57,8 @@ Each new karaoke is separated with the model chosen on the form (**Separation**)
 | High quality | `resurrection` | unwa's BS-RoFormer Instrumental Resurrection |
 | Alternative | `kim` | Kim Mel-Band RoFormer |
 
+With High quality the words are timed on Kim's vocals, which time them better (on hand-timed songs, with the AI review, 48 starts more than 1 s off in English instead of 108, and 23 in French instead of 37), while what you hear is Resurrection's. That takes a second separation, about a minute more on Modal; if it fails there, the words are timed on Resurrection's vocals and the making record says why. Without Modal (on the command line) both run on this computer.
+
 The RoFormer models sound better and take many times longer on a processor: on the 2-core server, Kim took 29 minutes for a song of just under 4 minutes. The percentage shown with the step counts the chunks of the song done, on the server as on Modal. On Modal, for a song of that length, Alternative took about 65 s; High quality has not been timed there since it moved to Resurrection.
 
 On the server, High quality and Alternative can be chosen only when Modal is set up. High quality is then the default, on the form and in the API; without Modal it is Fast. The command line offers all three, on its own computer, with Fast as the default. With `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` set, the server runs the two RoFormer models on a GPU at [Modal](https://modal.com) instead (setup: [deploy/README.md](deploy/README.md#modal)); `htdemucs` stays on the server. When a call to Modal fails for any reason, the server's processor does the work, and the list and the karaoke's details say why. Cancelling the karaoke cancels the call. The command line always uses the computer it runs on.

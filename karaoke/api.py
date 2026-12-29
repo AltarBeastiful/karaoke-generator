@@ -194,7 +194,8 @@ def create_app(data_dir: str | Path | None = None, run: Runner | None = None, re
         else:
             llm = review.CommandLLM() if (store.get(job_id).get("options") or {}).get("llm_review") else None
             doc = pipeline.realign(d, asked["timing"], stored, asked["lyrics"], aligner or align.align, progress,
-                                   llm=llm, seconds=seconds)
+                                   llm=llm, seconds=seconds,
+                                   separator=separator)
             starts = pipeline.realign_starts(doc, asked["timing"], stored, earlier)
         pipeline.write_json(d / ALIGNER_STARTS, starts)
         pipeline.write_json(d / ALIGNED, doc)

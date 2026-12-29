@@ -20,7 +20,8 @@ from typing import Callable, ContextManager
 
 from . import hypersync, media, record, separate, subtitles, timing
 from . import lyrics as lyr
-from .jobs import CACHED, MADE, NEW, SPLIT_STEMS, STEM_KEY, STEMS, Sound, note_stem_key
+from .jobs import CACHED, MADE, NEW, SPLIT_STEMS, STEM_KEY, STEMS, TIMING_VOCALS, Sound, note_stem_key
+from .models import TIMED_ON
 
 MAX_SECONDS = float(os.environ.get("KARAOKE_MAX_SECONDS", str(12 * 60)))
 
@@ -135,6 +136,38 @@ def separate_song(job_dir: Path, cache_dir: Path, progress: Progress = _silent,
     return duration, made
 
 
+def timing_vocals(job_dir: Path, progress: Progress = _silent,
+                  separator: separate.Separator | None = None) -> tuple[Path, str | None]:
+    """The vocals to time the words on, and why they are the karaoke's own where another model's were wanted.
+
+    Those are made here when they are not there (see `models.TIMED_ON`), on Modal when it is set up: without
+    them the karaoke's own do, sooner than waiting for this computer to make them."""
+    import soundfile as sf
+
+    own = job_dir / "vocals.wav"
+    other = TIMED_ON.get(Options.load(job_dir).model) if (job_dir / "options.json").exists() else None
+    if not other:
+        return own, None
+    kept = job_dir / TIMING_VOCALS
+    if kept.exists():
+        return kept, None
+    progress("separating")
+    song, part = job_dir / "song.wav", job_dir / f"{TIMING_VOCALS}.part"
+    try:
+        media.decode(find_input(job_dir), song, MAX_SECONDS)
+        make = getattr(separator, "only_there", separator or separate.run_model)
+        made = separate.Separated(*make(song, other, lambda f: progress("separating", f)))
+        vocals, _ = separate.rescaled(made.vocals, made.instrumental)
+        sf.write(part, vocals, made.rate, format="FLAC", subtype="PCM_16")
+        part.replace(kept)
+    except Exception as e:  # not a cancellation, which is no Exception
+        return own, " ".join(f"{type(e).__name__}: {e}".split())[:200]
+    finally:
+        song.unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
+    return kept, None
+
+
 def split_vocals(folder: Path, cache_dir: Path, progress: Progress = _silent,
                  separator: separate.Separator | None = None) -> dict:
     """Put lead.wav and backing.wav beside the vocals in `folder`, from the cache when possible.
@@ -189,9 +222,17 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
     lines = lyr.parse(raw_lyrics)
     (job_dir / "lyrics_used.txt").write_text(lyr.to_text(lines), encoding="utf-8")
 
+    timed_on = job_dir / "vocals.wav"
+    if other := TIMED_ON.get(opts.model):
+        (job_dir / TIMING_VOCALS).unlink(missing_ok=True)  # of an earlier run
+        with making.step("separate_timing", separate.model_name(other)) as step:
+            timed_on, why = timing_vocals(job_dir, progress, separator)
+            if why:
+                step["skipped"] = why
+
     progress("aligning")
     with making.step("align", align.MODEL):
-        vocals, sr = sf.read(job_dir / "vocals.wav", dtype="float32")
+        vocals, sr = sf.read(timed_on, dtype="float32")
         pauses = vad.pauses(vocals, sr)
         aligned = align.align(vocals, sr, lines, pauses, report=lambda f: progress("aligning", f))
     doc = timing.build(lines, aligned, pauses, duration, opts.title, opts.artist)
@@ -202,7 +243,7 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
     if name := hypersync.choose(opts.aligner, there):
         progress("aligning")
         with making.step("second_alignment", hypersync.ALIGNERS[name]) as step:
-            heard, why = second_opinion(job_dir, doc, [ln.text for ln in lines], name, there[name])
+            heard, why = second_opinion(job_dir, timed_on, doc, [ln.text for ln in lines], name, there[name])
             if why:
                 step["skipped"] = why
 
@@ -225,12 +266,14 @@ def run(job_dir: Path, cache_dir: Path, progress: Progress = _silent, llm=None,
     return doc
 
 
-def second_opinion(job_dir: Path, doc: dict, lines: list[str], name: str,
+def second_opinion(job_dir: Path, vocals: Path, doc: dict, lines: list[str], name: str,
                    ask: hypersync.Ask) -> tuple[dict | None, str | None]:
     """`hypersync.listen`, keeping the answer with the karaoke: the aligner `name` is asked again only about
     other lines or other vocals. It takes no pins, so nothing else changes what it answers."""
     named = job_dir / STEM_KEY
     about = {"aligner": name, "lines": lines, "vocals": named.read_text() if named.exists() else None}
+    if vocals.name == TIMING_VOCALS:
+        about["timed_on"] = TIMING_VOCALS
     kept = job_dir / HEARD
     try:
         earlier = json.loads(kept.read_text(encoding="utf-8"))
@@ -238,7 +281,7 @@ def second_opinion(job_dir: Path, doc: dict, lines: list[str], name: str,
             return earlier["answer"], None
     except (OSError, ValueError, KeyError, TypeError):
         pass  # none kept, or none that can be read: ask
-    heard, why = hypersync.listen(doc, job_dir / "vocals.wav", lines, ask)
+    heard, why = hypersync.listen(doc, vocals, lines, ask)
     if heard:
         write_json(kept, {"about": about, "answer": heard})
     return heard, why
@@ -310,7 +353,8 @@ def rebuild(job_dir: Path, cache_dir: Path, progress: Progress = _silent, lock: 
 
 
 def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner: Callable,
-            progress: Progress = _silent, llm=None, seconds: dict[str, hypersync.Ask] | None = None) -> dict:
+            progress: Progress = _silent, llm=None, seconds: dict[str, hypersync.Ask] | None = None,
+            separator: separate.Separator | None = None) -> dict:
     """Time the words again around the pinned ones, and return that as a new timing document. Nothing is stored.
 
     `page` is the document as the editor has it, `stored` the saved one, and `lyrics` the new text if it was
@@ -326,6 +370,7 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
 
     from . import vad
 
+    timed_on, _ = timing_vocals(job_dir, progress, separator)
     progress("aligning")
     lines = lyr.parse(lyrics if lyrics is not None else _lyrics_of(job_dir, page, stored))
     texts = [{"text": text} for text in lyr.words_of(lines)]
@@ -345,7 +390,7 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
             keep[i]["added"] = True
         if old is not None and "marked" in old:  # a mark the request changed, or the whole of them
             keep[i]["marked"] = old["marked"]
-    vocals, sr = sf.read(job_dir / "vocals.wav", dtype="float32")
+    vocals, sr = sf.read(timed_on, dtype="float32")
     pauses = vad.pauses(vocals, sr)
     aligned = aligner(vocals, sr, lines, pauses, report=lambda f: progress("aligning", f), pins=pins)
     flat = [w for words in aligned for w in words]
@@ -358,7 +403,7 @@ def realign(job_dir: Path, page: dict, stored: dict, lyrics: str | None, aligner
     there = hypersync.set_up(seconds)
     if there and (name := hypersync.choose(Options.load(job_dir).aligner, there)):
         progress("aligning")
-        heard, why = second_opinion(job_dir, doc, [ln.text for ln in lines], name, there[name])
+        heard, why = second_opinion(job_dir, timed_on, doc, [ln.text for ln in lines], name, there[name])
         if why:
             doc["second_skipped"] = f"{hypersync.ALIGNERS[name]} did not run: {why}"
     if llm:
@@ -395,7 +440,8 @@ def fix_marked(job_dir: Path, page: dict, stored: dict, marked: list[int], llm,
     from . import fix
 
     progress("fixing words")
-    vocals, sr = sf.read(job_dir / "vocals.wav", dtype="float32")
+    timed_on = job_dir / TIMING_VOCALS  # as aligning heard the song, where they are still there
+    vocals, sr = sf.read(timed_on if timed_on.exists() else job_dir / "vocals.wav", dtype="float32")
     doc, unfixed = fix.fix_marked(page, marked, vocals, sr, llm, lambda: progress("fixing words"))
     words = timing.flat_words(doc["lines"])
     places = {id(old): k for k, old in enumerate(timing.flat_words(stored["lines"]))}
