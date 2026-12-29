@@ -21,6 +21,11 @@
  #editor{display:none;width:100%}
  body.edit{display:block;height:auto;min-height:100vh;font-size:20px}
  .edit #stage,.edit #info{display:none}
+ /* full screen with the song playing and nothing touched: the picture alone. See wake() in player.js. */
+ #sing,#toggle,#under,#pending{transition:opacity .4s}
+ body.idle{cursor:none} body.idle :is(#sing,#toggle,#under,#pending){opacity:0;pointer-events:none}
+ body.no-review:not(.edit) :is(#mark-word,#next){display:none}
+ body:not(.edit) #options .editing,.edit #options .singing{display:none}
  /* the lyrics, with the panel of controls on their right, staying in view above the audio control */
  .edit #editor{display:grid;grid-template-columns:minmax(0,1fr) 360px;align-items:start;gap:0 24px;
  padding:0 0 0 24px;box-sizing:border-box}
@@ -82,7 +87,7 @@
  #under{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 8px;margin-top:8px}
  #under button{min-width:9em;justify-content:center;min-height:44px;font-size:16px}
  #told{font:600 14px system-ui;min-height:18px;width:100%;text-align:center}
- #under [hidden],.edit #make-video,.edit #split,.edit #video-backing{display:none}
+ #under [hidden],.edit #make-video,.edit #video-backing,#split[hidden]{display:none}
 #video-backing{display:flex;align-items:center;gap:8px;min-height:44px;font:600 14px system-ui;cursor:pointer}
 #video-backing input{width:20px;height:20px;margin:0;accent-color:var(--hi)}
  .edit #under{margin:0} .edit #told{width:auto;position:fixed;left:50%;bottom:80px;transform:translateX(-50%);z-index:3;
@@ -254,16 +259,25 @@ max-width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);font:14px/
  #key{display:flex;gap:4px} #key button{min-width:44px;min-height:44px;font-size:18px}
  #key-reset{min-width:5.5em;font-variant-numeric:tabular-nums}
  #key-reset:disabled{opacity:.7}  /* at the original it is read more than pressed */
- #full-screen{width:44px;height:44px;padding:0} #full-screen svg{display:block}
+ #full-screen,#sing-settings{width:44px;height:44px;padding:0} #full-screen svg,#sing-settings svg{display:block}
+ #sing-settings svg{width:20px;height:20px;margin:auto;fill:none;stroke:currentColor;stroke-width:1.6}
+ #split{min-height:44px}
  #full-screen[hidden],#backing-label[hidden]{display:none}
  /* too narrow for one row: the vocals and the key get their own */
  @media (max-width:1099px){ #sing-sound{width:100%;justify-content:center} body:not(.edit){padding-bottom:112px} }
  /* two vocal sliders would leave no room for the position: they get a row of their own at any width */
 body.split #sing-sound{width:100%;justify-content:center} body.split:not(.edit){padding-bottom:112px}
+/* the button to split them takes as much room, until they are */
+body:has(#split:not([hidden])) #sing-sound{width:100%;justify-content:center}
+body:not(.edit):has(#split:not([hidden])){padding-bottom:112px}
 /* and then one each, with Full screen beside the vocals */
  @media (max-width:599px){ #sing{left:8px;width:calc(100% - 16px);bottom:8px} #sing label{flex:1 1 calc(100% - 60px)} #vocal-volume,#backing-volume{flex:1;min-width:0}
-  #key{order:1}
-  body:not(.edit){padding-bottom:160px} body.split:not(.edit){padding-bottom:208px} }
+  #key,#split,#sing-settings{order:1}
+  body:not(.edit){padding-bottom:160px}
+  body.split:not(.edit),body:not(.edit):has(#split:not([hidden])){padding-bottom:208px} }
+ /* a phone held sideways: the bar takes the whole width, to keep the sound and its buttons on one row */
+ @media (max-height:500px) and (min-width:600px){ #sing{left:8px;width:calc(100% - 16px);bottom:8px}
+  #sing-sound{column-gap:8px} #vocal-volume,#backing-volume{width:90px} #split{font-size:12px;padding:0 8px} }
  #tools [aria-pressed=true]{border-color:var(--hi)}
  #correction{font:inherit;padding:5px 6px;width:5em} #tap,#tap-line,#mark-word{touch-action:none}
  /* a phone: the tools stay at the top, and the buttons are large and stay under the thumbs, above the audio

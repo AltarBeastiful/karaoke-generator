@@ -1536,13 +1536,18 @@ def test_a_cleared_karaoke_is_rebuilt_and_the_preview_carries_on(serve, page):
     expect(info).to_contain_text("Rebuilding")
     app.gate.set()
     expect(toggle).to_be_enabled()
-    expect(info).to_contain_text("flagged")
+    expect(info).to_have_text("")
     toggle.click()
     word(page, "there").click()
     expect(selected(page)).to_have_text("there: 4.50 s")
 
 
 # --------------------------------------------------------------- the karaoke list
+
+
+def opened(page):
+    """The song or the form open over the list."""
+    return page.frame_locator("#view iframe")
 
 
 def entries(page):
@@ -1609,18 +1614,17 @@ def test_list_links_work_with_an_access_key(serve, page, monkeypatch):
     download = page.get_by_role("link", name="Download")
     expect(download).to_have_attribute("href", re.compile(re.escape(f"/jobs/{app.job}/files/karaoke.mp4{key}") + "$"))
     preview = page.get_by_role("link", name="Sing")
-    expect(preview).to_have_attribute("href", re.compile(re.escape(f"/jobs/{app.job}/player{key}") + "$"))
+    expect(preview).to_have_attribute("href", "#sing/" + app.job)
     with page.expect_download() as got:
         download.click()
     assert got.value.path().read_bytes() == b"mp4"
-    with page.expect_popup() as popup:
-        preview.click()
-    expect(popup.value.get_by_role("button", name="Edit timing")).to_be_visible()
+    preview.click()  # the song opened over the list is asked for with the key
+    expect(opened(page).get_by_role("button", name="Edit timing")).to_be_visible()
+    page.get_by_role("button", name="Back").click()
     pencil = page.get_by_role("link", name="Edit timing")
-    expect(pencil).to_have_attribute("href", re.compile(re.escape(f"/jobs/{app.job}/player{key}#edit") + "$"))
-    with page.expect_popup() as popup:
-        pencil.click()
-    editing(popup.value)
+    expect(pencil).to_have_attribute("href", "#edit/" + app.job)
+    pencil.click()
+    editing(opened(page))
 
 
 def editing(page):
@@ -1635,13 +1639,12 @@ def test_the_pencil_icon_opens_the_editor_and_sing_the_player(serve, page):
     pencil = page.get_by_role("link", name="Edit timing")
     expect(pencil).to_have_attribute("title", "Edit timing")
     expect(pencil).to_have_text("")  # an icon alone
-    with page.expect_popup() as popup:
-        pencil.click()
-    editing(popup.value)
-    with page.expect_popup() as popup:
-        page.get_by_role("link", name="Sing").click()
-    expect(popup.value.get_by_role("button", name="Edit timing")).to_be_enabled()
-    expect(word(popup.value, "there")).to_be_hidden()
+    pencil.click()
+    editing(opened(page))
+    page.get_by_role("button", name="Back").click()
+    page.get_by_role("link", name="Sing").click()
+    expect(opened(page).get_by_role("button", name="Edit timing")).to_be_enabled()
+    expect(word(opened(page), "there")).to_be_hidden()
 
 
 def test_to_check_opens_the_editor(serve, page):
@@ -1649,9 +1652,8 @@ def test_to_check_opens_the_editor(serve, page):
     doc["review"] = [{"line": 0, "word": 0}, {"line": 1, "word": 1}]
     serve_ = serve(doc)
     page.goto(serve_.url + "/list")
-    with page.expect_popup() as popup:
-        page.get_by_role("link", name="2 to check").click()
-    editing(popup.value)
+    page.get_by_role("link", name="2 to check").click()
+    editing(opened(page))
 
 
 def test_to_check_is_plain_text_without_a_player_page(serve, page):
@@ -1721,8 +1723,8 @@ def test_form_and_list_link_to_each_other(serve, page):
     app = serve()
     page.goto(app.url)
     page.get_by_role("link", name="New karaoke").click()
-    expect(page).to_have_url(app.url + "/new")
-    page.get_by_role("link", name="Back to list").click()
+    expect(page).to_have_url(app.url + "/#new")
+    page.get_by_role("button", name="Back").click()
     expect(entries(page)).to_have_count(1)
 
 
@@ -2148,7 +2150,7 @@ def test_an_empty_list_invites_a_first_karaoke(serve, page):
     assert app.http.delete(f"/jobs/{app.job}").status_code == 204
     page.goto(app.url)
     page.get_by_role("link", name="Make your first karaoke").click()
-    expect(page).to_have_url(app.url + "/new")
+    expect(page).to_have_url(app.url + "/#new")
 
 
 # --------------------------------------------------------------- the access key

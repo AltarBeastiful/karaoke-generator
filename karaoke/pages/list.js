@@ -133,29 +133,34 @@ function button(to, j, name, text, cls) {
   return b;
 }
 function links(to, j) {
-  if (j.files['karaoke.mp4']) {
-    const a = add(to, 'a', 'Download', 'btn');
-    a.href = j.files['karaoke.mp4'] + query();
-    a.dataset.f = j.id + ':download';
-  }
   if (j.player) {
     const a = add(to, 'a', 'Sing', 'btn');
-    a.href = j.player + query();
-    a.target = '_blank';
+    a.href = '#sing/' + j.id;
     a.dataset.f = j.id + ':preview';
-    const pencil = editorLink(to, j, 'edit', '', 'btn');
-    pencil.title = 'Edit timing';
-    pencil.setAttribute('aria-label', pencil.title);
-    pencil.innerHTML = PENCIL;
+    iconOnly(editorLink(to, j, 'edit', '', 'btn'), 'Edit timing', PENCIL);
+  }
+  if (j.files['karaoke.mp4']) {
+    const a = add(to, 'a', '', 'btn');
+    a.href = j.files['karaoke.mp4'] + query();
+    a.dataset.f = j.id + ':download';
+    iconOnly(a, 'Download', DOWNLOAD);
   }
 }
-const PENCIL = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" ' +
-  'stroke-linejoin="round" aria-hidden="true"><path d="M11 2l3 3-9 9H2v-3zM9 4l3 3"/></svg>';
+// its name is what a tooltip and a screen reader say
+function iconOnly(e, name, icon) {
+  e.title = name;
+  e.setAttribute('aria-label', name);
+  e.innerHTML = icon;
+}
+const svg = d => '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" ' +
+  'stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>';
+const PENCIL = svg('M11 2l3 3-9 9H2v-3zM9 4l3 3');
+const DOWNLOAD = svg('M8 2v8M4.5 7L8 10.5 11.5 7M2.5 13.5h11');
+const YOUTUBE_ICON = svg('M3.5 3.5h9a2 2 0 012 2v5a2 2 0 01-2 2h-9a2 2 0 01-2-2v-5a2 2 0 012-2zM6.5 5.8L10.5 8l-4 2.2z');
 // the preview page, opened in edit mode
 function editorLink(to, j, name, text, cls) {
   const a = add(to, 'a', text, cls);
-  a.href = j.player + query() + '#edit';
-  a.target = '_blank';
+  a.href = '#edit/' + j.id;
   a.dataset.f = j.id + ':' + name;
   return a;
 }
@@ -431,8 +436,11 @@ function finished(ul, j) {
   const acts = add(row, 'div', '', 'acts');
   links(acts, j);
   if (j.player && (j.key !== j.video_key || j.backing !== j.video_backing)) videoButton(acts, j);
-  if (connected && j.files['karaoke.mp4'])
-    button(acts, j, 'upload', 'Upload to YouTube').onclick = () => openUpload(j);
+  if (connected && j.files['karaoke.mp4']) {
+    const b = button(acts, j, 'upload', '');
+    iconOnly(b, 'Upload to YouTube', YOUTUBE_ICON);
+    b.onclick = () => openUpload(j);
+  }
   if (j.status === 'cancelled') deleteButton(acts, j);
   more(li, acts, j);
 }
@@ -550,6 +558,66 @@ async function load() {
   // slowly when nothing is going on: a rebuild or an upload may be started elsewhere
   timer = setTimeout(load, jobs.some(busy) ? 2000 : 30000);
 }
+// ------------------------------------------------- a song or the form, opened over the list
+// The address says which: #sing/<id>, #edit/<id> or #new. So the browser's back and forward work, and a reload
+// opens the same one. Each is its own page in a frame, and the list stays as it was underneath.
+const VIEW = /^#(?:(sing|edit)\/([\w-]+)|new)$/;
+let frame = null, viewing = '', titles;
+const TITLE = document.title;
+function address(hash) {
+  const [, mode, id] = VIEW.exec(hash);
+  return id ? 'jobs/' + id + '/player' + query() + (mode === 'edit' ? '#edit' : '') : 'new' + query();
+}
+// what the page inside calls itself, such as the step under way, is what the tab says
+function sayTitle() {
+  const title = frame.contentDocument?.querySelector('title');
+  if (!title) return;
+  const say = () => { document.title = title.textContent; };
+  titles?.disconnect();
+  titles = new MutationObserver(say);
+  titles.observe(title, {childList: true});
+  say();
+}
+function route() {
+  const hash = VIEW.test(location.hash) ? location.hash : '';
+  if (hash === viewing) return;
+  if (frame?.contentWindow.unsavedWork?.() && !confirm('Leave without saving your changes?')) {
+    history.pushState({fromList: true}, '', viewing);
+    return;
+  }
+  // marks the entry as one that back leads to the list from
+  if (hash && !viewing && !history.state && routed) history.replaceState({fromList: true}, '');
+  viewing = hash;
+  titles?.disconnect();
+  frame?.remove();  // its sound stops with it
+  frame = null;
+  $('view').hidden = !hash;
+  $('home').inert = !!hash;
+  document.body.classList.toggle('viewing', !!hash);
+  if (!hash) {
+    document.title = TITLE;
+    load();
+    return;
+  }
+  // a new frame each time: changing the address of one would add to the browser's history
+  frame = document.createElement('iframe');
+  frame.title = hash === '#new' ? 'New karaoke' : 'Song';
+  frame.allow = 'autoplay; fullscreen; screen-wake-lock';
+  frame.onload = () => { sayTitle(); frame.contentWindow.focus(); };
+  frame.src = address(hash);
+  $('view').append(frame);
+}
+function goBack() {
+  if (history.state?.fromList) return history.back();
+  history.replaceState(null, '', location.pathname + location.search);  // opened directly: there is no list behind
+  route();
+}
+$('back').onclick = goBack;
+let routed = false;
+addEventListener('hashchange', route);
+route();
+routed = true;
+
 onKey(load);
 onfocus = load;
 document.onvisibilitychange = () => { if (!document.hidden) load(); };

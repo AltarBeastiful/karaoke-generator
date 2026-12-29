@@ -141,6 +141,13 @@ for (const radio of backdrops) radio.onchange = () => { bg.value = ''; showBackg
 $('bgreset').onclick = () => { bg.value = ''; backdrops[0].checked = true; showBackground(); bg.focus(); };
 showBackground();  // a browser may bring the choice back with the page
 
+// ------------------------------------------------- leaving
+const framed = parent !== window;  // opened over the list, which then has the way back
+if (framed) document.querySelector('header a').hidden = true;
+let sent = false;
+// asked by the list before it closes the form
+function unsavedWork() { return !sent && !!(el('audio').files.length || el('lyrics').value.trim()); }
+
 // ------------------------------------------------- sending it
 // XMLHttpRequest, because fetch cannot say how much of an upload has gone
 f.onsubmit = e => {
@@ -156,7 +163,12 @@ f.onsubmit = e => {
   x.onerror = () => failed('could not reach the server');
   x.onload = () => {
     askForKey(x.status === 401);
-    if (x.status === 202) { location.assign('./'); return; }
+    if (x.status === 202) {
+      sent = true;
+      if (framed) parent.goBack();
+      else location.assign('./');
+      return;
+    }
     let why = x.status;
     try { why = JSON.parse(x.responseText).detail || why; } catch { /* not from the app */ }
     failed(why);

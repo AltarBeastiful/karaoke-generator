@@ -61,6 +61,42 @@ def test_the_full_screen_button_fits_the_bar_on_a_phone(serve, phone):
     assert under["y"] + under["height"] <= box(phone.locator("#sing"))["y"]
 
 
+def faded(page, is_faded):
+    for part in ("#sing", "#toggle", "#under"):
+        expect(page.locator(part)).to_have_css("opacity", "0" if is_faded else "1")
+
+
+def test_full_screen_the_controls_go_away_while_the_song_plays(serve, page):
+    preview(page, serve())
+    loaded(page)
+    button(page, "Full screen").click()
+    page.wait_for_function("document.fullscreenElement")
+    page.wait_for_timeout(3500)
+    faded(page, False)  # paused: they stay
+    play(page)
+    faded(page, True)
+    page.keyboard.press("w")  # marking does not bring them back
+    faded(page, True)
+    page.mouse.move(200, 200)
+    faded(page, False)
+
+
+def test_the_review_buttons_can_be_put_away(serve, page):
+    app = serve()
+    preview(page, app)
+    loaded(page)
+    button(page, "Settings").click()
+    page.get_by_role("checkbox", name="Show Mark and Next to check while singing").uncheck()
+    button(page, "Close").click()
+    for name in ("Mark", "Next to check"):
+        expect(button(page, name)).to_be_hidden()
+    page.reload()
+    loaded(page)
+    expect(button(page, "Mark")).to_be_hidden()
+    button(page, "Edit timing").click()  # the editor keeps its own
+    expect(button(page, "Mark")).to_be_visible()
+
+
 # Headless Chromium grants no wake lock, so the browser's is stood in for: it counts the locks held.
 WAKE_LOCK = """
 window.screenLocks = [];

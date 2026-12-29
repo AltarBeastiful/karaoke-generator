@@ -13,7 +13,7 @@ karaoke.130.110.243.27.sslip.io {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "no-referrer"
-		X-Frame-Options "DENY"
+		X-Frame-Options "SAMEORIGIN"  # the list opens a song in a frame
 		-Server
 	}
 

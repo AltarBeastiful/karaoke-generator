@@ -2444,7 +2444,19 @@ for (const box of $('options').querySelectorAll('input[data-row]')) {
     drawTimeline();
   };
 }
-$('settings').onclick = () => $('options').showModal();
+$('settings').onclick = $('sing-settings').onclick = () => $('options').showModal();
+// Mark and Next to check can be put away in the sing-along player, for those who only sing. Their keys stay.
+const NO_REVIEW = 'karaoke-no-review-buttons';
+function showReviewButtons(on) {
+  $('review-buttons').checked = on;
+  document.body.classList.toggle('no-review', !on);
+}
+try { showReviewButtons(!localStorage.getItem(NO_REVIEW)); } catch (e) {}  // storage may be turned off
+$('review-buttons').onchange = () => {
+  const on = $('review-buttons').checked;
+  showReviewButtons(on);
+  try { on ? localStorage.removeItem(NO_REVIEW) : localStorage.setItem(NO_REVIEW, '1'); } catch (e) {}
+};
 // the track's size varies with the screen, and it has none while the preview is shown
 new ResizeObserver(drawWave).observe($('track'));
 for (const b of $('speeds').querySelectorAll('button')) b.onclick = () => { speed = +b.dataset.rate; sound(); };
@@ -2471,7 +2483,23 @@ fullScreen.onclick = () => {
 document.addEventListener('fullscreenchange', () => {
   fullScreen.title = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
   fullScreen.setAttribute('aria-label', fullScreen.title);
+  wake();
 });
+// Full screen, the controls of the sing-along player go away while the song plays and nothing is touched.
+let idleTimer;
+function wake() {
+  clearTimeout(idleTimer);
+  document.body.classList.remove('idle');
+  idleTimer = setTimeout(() => {
+    if (document.fullscreenElement && !player.paused && !document.body.classList.contains('edit') && !$('options').open) {
+      document.body.classList.add('idle');
+    }
+  }, 3000);
+}
+for (const event of ['pointermove', 'pointerdown', 'keydown']) {
+  // marking a word by its key does not call for the controls
+  addEventListener(event, e => { if (e.key !== 'w' && e.key !== 'W') wake(); }, true);
+}
 $('seek').oninput = () => {
   follow = true;
   player.time = +$('seek').value;
@@ -2641,6 +2669,7 @@ for (const event of ['play', 'pause', 'emptied']) {
     $('play').firstElementChild.textContent = $('sing-play').textContent = player.paused ? 'Play' : 'Pause';
     showMarkButton();
     keepAwake();
+    wake();
   });
 }
 // a tap counts from the press: waiting for the release would make it late
@@ -2745,7 +2774,8 @@ docked.onchange = arrange;
 arrange();
 
 // with one of these focused in the sing-along player, Enter and Space are left to it
-const PRESSABLE = ['toggle', 'preview-save', 'preview-discard', 'split', 'make-video', 'video-backing-box', 'full-screen'];
+const PRESSABLE = ['toggle', 'preview-save', 'preview-discard', 'split', 'make-video', 'video-backing-box', 'sing-settings',
+  'full-screen'];
 const pressable = target => PRESSABLE.includes(target.id) || !!target.closest?.('#info, #key');
 
 // what is pressed with the mouse or a finger does not take the focus, so Space goes on playing and pausing
@@ -2757,6 +2787,7 @@ for (const bar of [$('sing'), $('under')]) {
 addEventListener('keydown', e => {
   const marking = (e.key === 'w' || e.key === 'W') && !e.ctrlKey && !e.metaKey && !e.altKey;
   if (!document.body.classList.contains('edit')) {  // the sing-along player has these keys
+    if ($('options').open) return;
     if (marking && !e.repeat) markWord();
     if (!doc || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === ' ' && !pressable(e.target)) {
@@ -2825,8 +2856,10 @@ addEventListener('keyup', e => {
   }
 }, true);
 
+// asked by the list too, before it closes a song opened over it
+function unsavedWork() { return !!(aligning || dirty()); }
 addEventListener('beforeunload', e => {
-  if (aligning || dirty()) {
+  if (unsavedWork()) {
     e.preventDefault();
     e.returnValue = '';
   }
