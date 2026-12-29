@@ -908,7 +908,6 @@ const whyWaiting = () =>
 function showWaiting(n) {
   const why = whyWaiting();
   const busy = aligning || saving || rendering;
-  const word = aligning && !!selected;
   const waiting = new Set();
   for (const [ids, waits] of [
     [['align', 'edit-lyrics'], busy],
@@ -917,8 +916,7 @@ function showWaiting(n) {
     [['discard', 'preview-discard'], (aligning || saving) && !!n],
     [['undo'], aligning ? !!history.length : !!undoWaits()],
     [['tap', 'tap-line', 'move-here', 'pin', 'line-earlier', 'line-later',
-      'start-earlier', 'start-later', 'end-earlier', 'end-later'], word],
-    [['mark-word'], aligning && !!(selected || !au.paused)],
+      'start-earlier', 'start-later', 'end-earlier', 'end-later', 'mark-word'], aligning],
     [['pin-changed'], aligning && !!editedByHand().length],
   ]) {
     for (const id of ids) if (waits) waiting.add(id);

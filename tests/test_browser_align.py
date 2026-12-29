@@ -92,6 +92,19 @@ def test_edits_on_top_of_the_result_undo_back_to_it(serve, page):
     expect(page.locator("#end")).to_have_text("5.40")
 
 
+def test_the_word_buttons_wait_from_the_start_with_no_word_selected(serve, page):
+    app = serve()
+    edit(page, app)
+    app.aligner.gate.clear()
+    align_button(page).click()
+    for name in ("Start word now", "Start line now", "Move word here", "Line earlier", "Line later",
+                 "Start earlier", "Start later", "End earlier", "End later", "Mark", "Pin"):
+        expect(button(page, name)).to_be_disabled()
+        expect(button(page, name)).to_have_attribute("title", "Aligning again: back when it is done")
+    app.aligner.gate.set()
+    expect(button(page, "Pin")).to_have_attribute("title", "Select a word first")
+
+
 def test_editing_is_locked_while_it_runs_and_playback_is_not(serve, page):
     app = serve()
     edit(page, app)
