@@ -118,7 +118,8 @@ Without the review: MMS_FA 648, HyperSync 547, Echora 303 (starts >1 s: 142, 180
 
 ## Open
 
-- **Resurrection (the default) times words worse than Kim**, which all the other figures here use: `resurrection/README.md`.
+- **High quality times its words on Kim's vocals** since 2026-12-29 (deployed): Resurrection's own were worse, deux close but
+  not better: `resurrection/README.md`. Not yet tried on a real song on the server.
 - **French is measured** (above). Toi et Moi's reference leans to MMS_FA. "Je sais" (Shy'M, job 75633c03a6d97305) is in the
   report unchecked; if the user corrects its timing, it becomes a real reference. Listen at 1:05 and 2:30.
 - Not asked for yet: set HyperSync up on the server (needs its own Python environment there); add deux as a separation
